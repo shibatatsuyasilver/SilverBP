@@ -1,0 +1,134 @@
+package com.silverbp.android.di
+
+import com.silverbp.android.BuildConfig
+import com.silverbp.android.backup.BackupManager
+import com.silverbp.android.backup.auto.AutoBackupScheduler
+import com.silverbp.android.backup.auto.GoogleAuthClient
+import com.silverbp.android.backup.auto.GoogleDriveBackupClient
+import okhttp3.OkHttpClient
+import com.silverbp.android.sync.CombinedRoomSyncSink
+import com.silverbp.android.sync.CombinedRoomSyncSource
+
+/** Application-scoped backup services, owned by [ServiceLocator]. */
+internal class BackupModule(private val services: ServiceLocator) {
+    private val context get() = services.context
+
+    /**
+     * Shared OkHttp client for the Drive REST upload/list/delete/download
+     * calls. Has its own dispatcher pool — we don't share with any other
+     * subsystem because Drive uploads can stall on slow networks and we
+     * don't want them blocking unrelated HTTP work.
+     */
+    private val driveHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
+
+    val googleAuthClient: GoogleAuthClient by lazy { GoogleAuthClient(context) }
+    val googleDriveBackupClient: GoogleDriveBackupClient by lazy {
+        GoogleDriveBackupClient(driveHttpClient)
+    }
+    val autoBackupScheduler: AutoBackupScheduler by lazy { AutoBackupScheduler(context) }
+
+    val backupManager: BackupManager by lazy {
+        with(services) {
+            BackupManager(
+                database = database,
+                sourceFactory = {
+                    CombinedRoomSyncSource(
+                        bpDao = database.bpDao(),
+                        exerciseDao = database.exerciseDao(),
+                        medicationDao = database.medicationDao(),
+                        medicationScheduleDao = database.medicationScheduleDao(),
+                        medicationDoseDao = database.medicationDoseDao(),
+                        achievementDao = database.achievementDao(),
+                        coachPlanDao = database.coachPlanDao(),
+                        sleepDao = database.sleepDao(),
+                        dietDao = database.dietDao(),
+                        bpMapper = bpReadingSyncMapper,
+                        exerciseSessionMapper = exerciseSessionSyncMapper,
+                        routePointMapper = routePointSyncMapper,
+                        medicationMapper = medicationSyncMapper,
+                        medicationScheduleMapper = medicationScheduleSyncMapper,
+                        medicationDoseMapper = medicationDoseSyncMapper,
+                        dailyStepLogMapper = dailyStepLogSyncMapper,
+                        achievementMapper = achievementSyncMapper,
+                        coachPlanMapper = coachPlanSyncMapper,
+                        coachTaskMapper = coachTaskSyncMapper,
+                        sleepLogMapper = sleepLogSyncMapper,
+                        dietCheckMapper = dietCheckSyncMapper,
+                        clock = syncCoordinator.clock,
+                        exerciseLibraryDao = database.exerciseLibraryDao(),
+                        strengthWorkoutDao = database.strengthWorkoutDao(),
+                        exerciseCatalogItemMapper = exerciseCatalogItemSyncMapper,
+                        strengthWorkoutSessionMapper = strengthWorkoutSessionSyncMapper,
+                        setLogMapper = setLogSyncMapper,
+                        chatDao = database.chatDao(),
+                        chatSessionMapper = chatSessionSyncMapper,
+                        chatMessageMapper = chatMessageSyncMapper,
+                        syncDao = database.syncDao(),
+                        bpWorkoutAssociationDao = database.bpWorkoutAssociationDao(),
+                        bpWorkoutAssociationMapper = bpWorkoutAssociationSyncMapper,
+                        foodLogDao = database.foodLogDao(),
+                        foodLogMapper = foodLogSyncMapper,
+                        memberDao = database.memberDao(),
+                        memberMapper = memberSyncMapper,
+                        glucoseDao = database.glucoseDao(),
+                        glucoseMapper = glucoseReadingSyncMapper,
+                        weightDao = database.weightDao(),
+                        weightMapper = weightReadingSyncMapper,
+                        localSyncDao = database.localSyncMutationDao(),
+                    )
+                },
+                sinkFactory = {
+                    CombinedRoomSyncSink(
+                        bpMapper = bpReadingSyncMapper,
+                        exerciseSessionMapper = exerciseSessionSyncMapper,
+                        routePointMapper = routePointSyncMapper,
+                        medicationMapper = medicationSyncMapper,
+                        medicationScheduleMapper = medicationScheduleSyncMapper,
+                        medicationDoseMapper = medicationDoseSyncMapper,
+                        dailyStepLogMapper = dailyStepLogSyncMapper,
+                        achievementMapper = achievementSyncMapper,
+                        coachPlanMapper = coachPlanSyncMapper,
+                        coachTaskMapper = coachTaskSyncMapper,
+                        sleepLogMapper = sleepLogSyncMapper,
+                        dietCheckMapper = dietCheckSyncMapper,
+                        exerciseCatalogItemMapper = exerciseCatalogItemSyncMapper,
+                        strengthWorkoutSessionMapper = strengthWorkoutSessionSyncMapper,
+                        setLogMapper = setLogSyncMapper,
+                        chatSessionMapper = chatSessionSyncMapper,
+                        chatMessageMapper = chatMessageSyncMapper,
+                        settingsKvMapper = settingsKvSyncMapper,
+                        bpWorkoutAssociationMapper = bpWorkoutAssociationSyncMapper,
+                        foodLogMapper = foodLogSyncMapper,
+                        memberMapper = memberSyncMapper,
+                        glucoseMapper = glucoseReadingSyncMapper,
+                        weightMapper = weightReadingSyncMapper,
+                        // B6 LWW gate: import compares record.hlc vs the local row's
+                        // hlcUpdatedAt + tombstone hlc before applying.
+                        syncDao = database.syncDao(),
+                    )
+                },
+                settingsKvMapper = settingsKvSyncMapper,
+                hlcClock = syncCoordinator.clock,
+                localNodeIdHex = "%016x".format(pairingKeyStore.loadOrCreateNodeId()),
+                appVersionName = BuildConfig.VERSION_NAME,
+                appVersionCode = BuildConfig.VERSION_CODE,
+                // 向後相容:匯入 pre-v18 (無 member 表) 備份時合成 owner,
+                // 讓無 memberId 的讀數歸 owner。
+                ensureOwnerId = { memberRepository.ownerId() },
+                // Replace 模式清空 member 表後,丟掉 MemberRepository 記憶體中的
+                // owner id 快取,否則冷啟動暖好的舊 id 會繼續被回傳(findings 1 & 4)。
+                invalidateOwnerCache = { memberRepository.invalidateOwnerCache() },
+                // 匯入後把「memberId 對應不到任何成員」的孤兒用藥歸回本機擁有者,
+                // 避免匯入把用藥卡在看不到、也刪不掉的外來成員底下。
+                reconcileOrphanMedications = { medicationRepository.reconcileOrphans() },
+                careGrants = careGrantRepository,
+            )
+        }
+    }
+}

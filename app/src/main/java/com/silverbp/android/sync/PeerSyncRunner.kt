@@ -4,6 +4,9 @@ import android.content.Context
 import com.silverbp.android.core.db.SyncDeviceEntity
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.sync.engine.Hlc
+import com.silverbp.android.sync.protocol.SyncRecordSink
+import com.silverbp.android.sync.protocol.SyncRecordSource
+import com.silverbp.android.sync.transport.FrameChannel
 import com.silverbp.android.sync.transport.NsdDiscovery
 import com.silverbp.android.sync.transport.StreamFrameChannel
 import kotlinx.coroutines.CancellationException
@@ -53,25 +56,19 @@ class PeerSyncRunner(
         return try {
             withContext(Dispatchers.IO) {
                 withTimeoutOrNull(windowMs) {
-                    if (localDeviceId < device.deviceId) {
+                    val socket = if (localDeviceId < device.deviceId) {
                         // Initiator: find THIS peer on the LAN, connect, sync.
                         nsd.startBrowsing()
                         var peer = nsd.waitForPeer()
                         while (peer.deviceId != device.deviceId) peer = nsd.waitForPeer()
-                        val socket = nsd.connect(peer)
-                        val channel = StreamFrameChannel(socket.getInputStream(), socket.getOutputStream())
-                        coordinator.runSessionAsInitiator(
-                            device.pubKey, channel, source, sink, getWatermark, setWatermark,
-                        )
+                        nsd.connect(peer)
                     } else {
                         // Responder: advertise + accept the initiator's connection.
                         nsd.startAdvertising(localDeviceId, fingerprint(coordinator.staticPublicKey))
-                        val socket = nsd.acceptIncoming()
-                        val channel = StreamFrameChannel(socket.getInputStream(), socket.getOutputStream())
-                        coordinator.runSessionAsResponder(
-                            device.pubKey, channel, source, sink, getWatermark, setWatermark,
-                        )
+                        nsd.acceptIncoming()
                     }
+                    val channel = StreamFrameChannel(socket.getInputStream(), socket.getOutputStream())
+                    syncOverChannel(localDeviceId, device, coordinator, channel, source, sink, getWatermark, setWatermark)
                     true
                 } ?: false
             }
@@ -91,5 +88,21 @@ class PeerSyncRunner(
 
     companion object {
         private const val DEFAULT_WINDOW_MS = 25_000L
+
+        /** Shared session path for LAN sockets and JVM in-memory peers. */
+        internal suspend fun syncOverChannel(
+            localDeviceId: String,
+            device: SyncDeviceEntity,
+            coordinator: SyncCoordinator,
+            channel: FrameChannel,
+            source: SyncRecordSource,
+            sink: SyncRecordSink,
+            getWatermark: suspend () -> Hlc,
+            setWatermark: suspend (Hlc) -> Unit,
+        ): Hlc = if (localDeviceId < device.deviceId) {
+            coordinator.runSessionAsInitiator(device.pubKey, channel, source, sink, getWatermark, setWatermark)
+        } else {
+            coordinator.runSessionAsResponder(device.pubKey, channel, source, sink, getWatermark, setWatermark)
+        }
     }
 }

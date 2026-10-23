@@ -1,6 +1,5 @@
 package com.silverbp.android.care
 
-import androidx.room.withTransaction
 import com.silverbp.android.core.db.CareGrantEntity
 import com.silverbp.android.core.db.SilverBpDatabase
 import com.silverbp.android.sync.care.CareAction
@@ -29,15 +28,22 @@ data class CareGrantState(val grant: CareGrant, val incoming: Boolean, val accep
 @Serializable
 data class CareExport(val format: String = "SilverBP-care-1", val grant: CareGrant, val records: List<CareRecord>)
 
-class CareGrantRepository(
-    private val db: SilverBpDatabase,
+class CareGrantRepository internal constructor(
+    private val store: CareGrantStore,
     private val localDeviceId: String,
     private val clock: HlcClock,
     private val keys: PairingKeyStore,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
-    private val dao = db.careGrantDao()
-    private val data = CareDataSource(db)
+    constructor(
+        db: SilverBpDatabase,
+        localDeviceId: String,
+        clock: HlcClock,
+        keys: PairingKeyStore,
+        now: () -> Long = System::currentTimeMillis,
+    ) : this(RoomCareGrantStore(db), localDeviceId, clock, keys, now)
+
+    private val dao = store.grants
     val changes = dao.observeAll()
 
     fun state(row: CareGrantEntity): CareGrantState {
@@ -56,15 +62,15 @@ class CareGrantRepository(
         from: Long,
         until: Long,
         expiresAt: Long,
-    ): String = db.withTransaction {
-        val member = db.memberDao().findById(memberId)
+    ): String = store.withTransaction {
+        val member = store.member(memberId)
         require(member != null && !member.archived)
         if (recipientKind == CareRecipientKind.Member) {
-            val recipient = db.memberDao().findById(recipientId)
+            val recipient = store.member(recipientId)
             require(recipient != null && !recipient.archived && recipientId != memberId)
         }
-        if (peerDeviceId != null) require(db.syncDao().device(peerDeviceId) != null)
-        if (db.memberDao().getOwner()?.id != memberId) require(types.none { it in OWNER_ONLY_TYPES })
+        if (peerDeviceId != null) require(store.peer(peerDeviceId) != null)
+        if (store.ownerId() != memberId) require(types.none { it in OWNER_ONLY_TYPES })
         val grant = CareGrant(
             UUID.randomUUID().toString(), localDeviceId, recipientKind, recipientId, peerDeviceId,
             memberId, member.displayName.take(120), types.fold(0L) { mask, type -> mask or type.bit },
@@ -76,19 +82,19 @@ class CareGrantRepository(
         grant.id
     }
 
-    suspend fun accept(id: String) = db.withTransaction {
+    suspend fun accept(id: String) = store.withTransaction {
         val row = requireNotNull(dao.find(id))
         val grant = decode(row)
         require(row.incoming && grant.peerDeviceId == localDeviceId && grant.isActive(now()))
-        require(row.peerDeviceId?.let { db.syncDao().device(it) } != null)
+        require(row.peerDeviceId?.let { store.peer(it) } != null)
         dao.upsert(row.copy(accepted = true))
     }
 
-    suspend fun revoke(id: String) = db.withTransaction { dao.find(id)?.let { revokeRow(it) }; Unit }
+    suspend fun revoke(id: String) = store.withTransaction { dao.find(id)?.let { revokeRow(it) }; Unit }
 
-    suspend fun revokeAll() = db.withTransaction { dao.getAll().forEach { revokeRow(it) } }
+    suspend fun revokeAll() = store.withTransaction { dao.getAll().forEach { revokeRow(it) } }
 
-    suspend fun forgetPeer(peerId: String) = db.withTransaction {
+    suspend fun forgetPeer(peerId: String) = store.withTransaction {
         dao.forPeer(peerId).forEach { revokeRow(it) }
     }
 
@@ -100,39 +106,39 @@ class CareGrantRepository(
     }
 
     /** Called by the UI timer and every transfer. Retain tombstones to reject offline replay. */
-    suspend fun prune() = db.withTransaction {
+    suspend fun prune() = store.withTransaction {
         for (row in dao.getAll()) {
             val grant = decode(row)
             val unavailable = if (row.incoming) false else !sourceExists(grant)
-            val unpaired = row.peerDeviceId != null && db.syncDao().device(row.peerDeviceId) == null
+            val unpaired = row.peerDeviceId != null && store.peer(row.peerDeviceId) == null
             val changedIdentity = if (row.incoming) grant.peerDeviceId != localDeviceId else grant.sourceDeviceId != localDeviceId
             if (!grant.isActive(now()) || unavailable || unpaired || changedIdentity) revokeRow(row)
         }
     }
 
     private suspend fun sourceExists(grant: CareGrant): Boolean {
-        val member = db.memberDao().findById(grant.memberId)
+        val member = store.member(grant.memberId)
         if (member == null || member.archived) return false
         if (grant.recipientKind == CareRecipientKind.Member) {
-            val recipient = db.memberDao().findById(grant.recipientId)
+            val recipient = store.member(grant.recipientId)
             if (recipient == null || recipient.archived) return false
         }
         return true
     }
 
     /** Recipient-scoped backup/export. Consent is re-read, never accepted from a stale UI object. */
-    suspend fun export(id: String): CareExport = db.withTransaction {
+    suspend fun export(id: String): CareExport = store.withTransaction {
         val row = requireNotNull(dao.find(id))
         val grant = decode(row)
         require(!row.incoming && grant.sourceDeviceId == localDeviceId && grant.isActive(now()) && sourceExists(grant))
-        if (row.peerDeviceId != null) require(db.syncDao().device(row.peerDeviceId) != null && row.accepted)
-        CareExport(grant = grant, records = data.collect(grant, now()))
+        if (row.peerDeviceId != null) require(store.peer(row.peerDeviceId) != null && row.accepted)
+        CareExport(grant = grant, records = store.collect(grant, now()))
     }
 
     fun source(peerId: String): SyncRecordSource = SyncRecordSource { _, limit ->
         prune()
-        db.withTransaction {
-            val peer = requireNotNull(db.syncDao().device(peerId))
+        store.withTransaction {
+            val peer = requireNotNull(store.peer(peerId))
             val rows = dao.forPeer(peerId)
             // Atomic snapshots are never truncated or selected by the legacy clinical watermark.
             // Every active grant is resent so historical data is delivered after a new consent.
@@ -146,7 +152,7 @@ class CareGrantRepository(
                     row.incoming -> null
                     !row.accepted -> CareEnvelope(CareAction.Offer, grant)
                     else -> {
-                        val records = CarePolicy.filter(grant, data.collect(grant, now()), now())
+                        val records = CarePolicy.filter(grant, store.collect(grant, now()), now())
                         CareCipher.seal(grant, records, sequence.packed, keys.loadOrCreateStaticKey().first, peer.pubKey)
                     }
                 } ?: return@mapNotNull null
@@ -166,8 +172,8 @@ class CareGrantRepository(
         val grant = message.grant
         grant.validate()
         require(record.pk == grant.id)
-        db.withTransaction {
-            val peer = requireNotNull(db.syncDao().device(peerId))
+        store.withTransaction {
+            val peer = requireNotNull(store.peer(peerId))
             val existing = dao.find(grant.id)
             if (existing != null) {
                 require(existing.peerDeviceId == peerId)
