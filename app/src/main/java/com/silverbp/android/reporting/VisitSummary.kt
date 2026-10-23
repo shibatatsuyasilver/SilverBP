@@ -12,7 +12,8 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 /** A local, member-scoped snapshot. Ranges are [from, until), including dose days. */
-data class VisitSummary(
+@ConsistentCopyVisibility
+data class VisitSummary private constructor(
     val memberName: String,
     val from: Instant,
     val until: Instant,
@@ -36,8 +37,9 @@ data class VisitSummary(
         fun mean(rows: List<BpReading>): String = if (rows.isEmpty()) "—" else
             "${rows.map { it.systolic }.average().roundToInt()}/${rows.map { it.diastolic }.average().roundToInt()}"
         fun compact(value: String, limit: Int = 48): String {
-            val line = value.replace(Regex("\\s+"), " ").trim()
-            return if (line.length > limit) line.take(limit - 1) + "…" else line
+            val line = value.replace(Regex("[\\s\\p{Z}\\p{Cc}]+"), " ").trim()
+            return if (line.codePointCount(0, line.length) > limit)
+                line.substring(0, line.offsetByCodePoints(0, limit - 1)) + "…" else line
         }
         val date = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(zone)
         val time = DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(zone)
@@ -87,7 +89,7 @@ data class VisitSummary(
             medications: List<MedicationEntity>,
             doses: List<MedicationDoseEntity>,
         ): VisitSummary {
-            require(from < until)
+            require(memberId.isNotBlank() && from < until)
             val owned = medications.filter { it.memberId == memberId }.sortedBy { it.name }
             val ids = owned.map { it.id }.toSet()
             return VisitSummary(

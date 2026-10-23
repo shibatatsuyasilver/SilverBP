@@ -142,7 +142,6 @@ fun PairingScreen(
                 is PairingViewModel.State.Syncing -> SyncingStage(peerDeviceId = s.peerDeviceId)
                 is PairingViewModel.State.Done -> DoneStage(
                     peerDeviceId = s.peerDeviceId,
-                    syncedCount = s.syncedCount,
                     onClose = onBack,
                 )
                 is PairingViewModel.State.Error -> ErrorStage(
@@ -432,7 +431,7 @@ private fun SyncingStage(peerDeviceId: String) {
 }
 
 @Composable
-private fun DoneStage(peerDeviceId: String, syncedCount: Int, onClose: () -> Unit) {
+private fun DoneStage(peerDeviceId: String, onClose: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -466,7 +465,7 @@ private fun DoneStage(peerDeviceId: String, syncedCount: Int, onClose: () -> Uni
                 )
                 Spacer(Modifier.height(AppSpacing.tight))
                 Text(
-                    if (syncedCount > 0) stringResource(R.string.pairing_synced_count, syncedCount) else stringResource(R.string.pairing_already_synced),
+                    stringResource(R.string.care_pairing_done),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,

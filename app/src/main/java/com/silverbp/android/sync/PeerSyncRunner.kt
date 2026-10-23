@@ -18,9 +18,9 @@ import java.security.MessageDigest
  * Re-sync reuses the peer's long-term static key pinned at pairing time
  * ([SyncDeviceEntity.pubKey]) directly in the Noise XK handshake, so the round is
  * fully mutually authenticated — the SAS was only ever needed to bootstrap first
- * trust. Everything below the transport (LWW gate, orphan deferral, watermark
- * persistence) is the same tested machinery the pairing round uses, so a
- * background round can only converge data, never silently lose it.
+ * trust. The same care adapters used at pairing enforce consent, expiry and
+ * revocation. Incoming snapshots stay in the read-only care store; they never
+ * enter the local clinical tables or the owner's backup.
  *
  * Rendezvous role is deterministic per pair to avoid both sides initiating or
  * both waiting: the lexicographically smaller [localDeviceId] browses + connects
@@ -41,8 +41,8 @@ class PeerSyncRunner(
         val coordinator = ServiceLocator.syncCoordinator
         val db = ServiceLocator.database
         val syncDao = db.syncDao()
-        val source = LanSyncAdapters.buildSource(db, coordinator.clock)
-        val sink = LanSyncAdapters.buildSink(db)
+        val source = LanSyncAdapters.buildSource(device.deviceId)
+        val sink = LanSyncAdapters.buildSink(device.deviceId)
         val getWatermark: suspend () -> Hlc = {
             syncDao.device(device.deviceId)?.lastHlcSeen?.let(::Hlc) ?: Hlc.ZERO
         }

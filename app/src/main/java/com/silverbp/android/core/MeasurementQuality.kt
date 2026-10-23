@@ -7,18 +7,34 @@ import kotlin.math.abs
 object MeasurementQuality {
     const val WINDOW_MINUTES = 10L
     const val DIFFERENCE_MMHG = 10
+    const val MIN_INTERVAL_SECONDS = 60L
 
-    fun shouldRemeasure(current: BpReading, recent: List<BpReading>): Boolean {
-        if (current.systolic <= 0 || current.diastolic <= 0) return false
+    data class Comparison(val previous: BpReading, val systolicDifference: Int, val diastolicDifference: Int, val secondsApart: Long) {
+        val differsTooMuch: Boolean get() = systolicDifference > DIFFERENCE_MMHG || diastolicDifference > DIFFERENCE_MMHG
+        val tooSoon: Boolean get() = secondsApart < MIN_INTERVAL_SECONDS
+        val needsReminder: Boolean get() = differsTooMuch || tooSoon
+    }
+
+    fun compare(current: BpReading, recent: List<BpReading>): Comparison? {
+        if (current.systolic <= 0 || current.diastolic <= 0) return null
         val previous = recent.filter {
             it.id != current.id && it.memberId == current.memberId && it.timestamp < current.timestamp
-        }.maxByOrNull { it.timestamp } ?: return false
-        if (Duration.between(previous.timestamp, current.timestamp) > Duration.ofMinutes(WINDOW_MINUTES)) return false
+        }.maxByOrNull { it.timestamp } ?: return null
+        val interval = Duration.between(previous.timestamp, current.timestamp)
+        if (interval > Duration.ofMinutes(WINDOW_MINUTES)) return null
         if (previous.arm != current.arm || previous.posture != current.posture ||
             previous.beforeMedication != current.beforeMedication ||
             previous.systolic <= 0 || previous.diastolic <= 0
-        ) return false
-        return abs(current.systolic - previous.systolic) > DIFFERENCE_MMHG ||
-            abs(current.diastolic - previous.diastolic) > DIFFERENCE_MMHG
+        ) return null
+        return Comparison(previous, abs(current.systolic - previous.systolic),
+            abs(current.diastolic - previous.diastolic), interval.seconds)
+    }
+
+    fun shouldRemeasure(current: BpReading, recent: List<BpReading>): Boolean = compare(current, recent)?.differsTooMuch == true
+
+    /** Shared save/UI decision, keeping editing, explicit acceptance and crisis precedence testable. */
+    fun reminder(current: BpReading, recent: List<BpReading>, editing: Boolean, accepted: Boolean): Comparison? {
+        if (editing || accepted || current.systolic >= 180 || current.diastolic >= 120) return null
+        return compare(current, recent)?.takeIf { it.needsReminder }
     }
 }

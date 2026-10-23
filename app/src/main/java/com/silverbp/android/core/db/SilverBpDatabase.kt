@@ -41,6 +41,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         MemberEntity::class,
         GlucoseReadingEntity::class,
         WeightLogEntity::class,
+        CareGrantEntity::class,
     ],
     version = SilverBpDatabase.VERSION,
     exportSchema = true,
@@ -67,9 +68,10 @@ abstract class SilverBpDatabase : RoomDatabase() {
     abstract fun memberDao(): MemberDao
     abstract fun glucoseDao(): GlucoseDao
     abstract fun weightDao(): WeightDao
+    abstract fun careGrantDao(): CareGrantDao
 
     companion object {
-        const val VERSION = 22
+        const val VERSION = 23
         const val DB_NAME = "silverbp.db"
         private const val TAG = "SilverBpDatabase"
 
@@ -116,6 +118,7 @@ abstract class SilverBpDatabase : RoomDatabase() {
                 MIGRATION_19_20,
                 MIGRATION_20_21,
                 MIGRATION_21_22,
+                MIGRATION_22_23,
             )
 
             // At-rest encryption is opt-in. The marker lives in the Keystore-

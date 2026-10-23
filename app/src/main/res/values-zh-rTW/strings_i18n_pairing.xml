@@ -11,7 +11,7 @@
     <!-- 配對畫面 (PairingScreen) -->
     <string name="pairing_title">配對裝置</string>
     <string name="pairing_back">返回</string>
-    <string name="pairing_subtitle">配對另一台裝置以同步血壓資料</string>
+    <string name="pairing_subtitle">配對裝置後，請至「家庭照護分享」授權唯讀資料。</string>
     <string name="pairing_wifi_note">兩台裝置需連到同一個 Wi-Fi。配對後資料只在 LAN 點對點傳輸,雲端永不會看到內容。</string>
     <string name="pairing_show_qr">顯示 QR 配對碼</string>
     <string name="pairing_scan_qr">掃描其他裝置 QR</string>

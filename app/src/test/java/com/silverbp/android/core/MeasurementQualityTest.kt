@@ -37,4 +37,31 @@ class MeasurementQualityTest {
         assertFalse(MeasurementQuality.shouldRemeasure(high, listOf(stable, previous)))
         assertFalse(MeasurementQuality.shouldRemeasure(high, listOf(previous, stable)))
     }
+
+    @Test fun `comparison supplies actual differences and one minute boundary`() {
+        val tooSoon = current.copy(timestamp = previous.timestamp.plusSeconds(59))
+        val comparison = MeasurementQuality.reminder(tooSoon, listOf(previous), false, false)!!
+        assertTrue(comparison.tooSoon)
+        assertFalse(comparison.differsTooMuch)
+        assertEquals(previous, comparison.previous)
+        assertNull(MeasurementQuality.reminder(current, listOf(previous), false, false))
+        val changed = MeasurementQuality.compare(current.copy(systolic = 135, diastolic = 68), listOf(previous))!!
+        assertEquals(15, changed.systolicDifference)
+        assertEquals(12, changed.diastolicDifference)
+        assertEquals(60L, changed.secondsApart)
+    }
+
+    @Test fun `crisis edit and explicit save bypass the routine reminder`() {
+        val changed = current.copy(systolic = 145)
+        assertNotNull(MeasurementQuality.reminder(changed, listOf(previous), false, false))
+        assertNull(MeasurementQuality.reminder(changed, listOf(previous), true, false))
+        assertNull(MeasurementQuality.reminder(changed, listOf(previous), false, true))
+        assertNull(MeasurementQuality.reminder(changed.copy(systolic = 180), listOf(previous), false, false))
+        assertNull(MeasurementQuality.reminder(changed.copy(diastolic = 120), listOf(previous), false, false))
+    }
+
+    @Test fun `nearest measurement with changed conditions is not skipped for an older match`() {
+        val otherArm = previous.copy(id = java.util.UUID.randomUUID(), timestamp = previous.timestamp.plusSeconds(30), arm = Arm.Right)
+        assertNull(MeasurementQuality.compare(current.copy(systolic = 150), listOf(previous, otherArm)))
+    }
 }

@@ -29,7 +29,7 @@ class RoomMigrationTest {
         MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
         MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17,
         MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21,
-        MIGRATION_21_22,
+        MIGRATION_21_22, MIGRATION_22_23,
     )
 
     private data class MigrationEdge(
@@ -62,6 +62,7 @@ class RoomMigrationTest {
         MigrationEdge(19, 20, arrayOf(MIGRATION_19_20)),
         MigrationEdge(20, 21, arrayOf(MIGRATION_20_21)),
         MigrationEdge(21, 22, arrayOf(MIGRATION_21_22)),
+        MigrationEdge(22, 23, arrayOf(MIGRATION_22_23)),
     )
 
     @get:Rule
@@ -70,11 +71,11 @@ class RoomMigrationTest {
         SilverBpDatabase::class.java,
     )
 
-    /** The whole chain applies cleanly and matches the latest (v22) schema. */
+    /** The whole chain applies cleanly and matches the latest (v23) schema. */
     @Test
-    fun migrateAll_1_to_22() {
+    fun migrateAll_1_to_23() {
         helper.createDatabase(dbName, 1).close()
-        helper.runMigrationsAndValidate(dbName, 22, true, *allMigrations).close()
+        helper.runMigrationsAndValidate(dbName, 23, true, *allMigrations).close()
     }
 
     /** Every schema-backed adjacent edge through v22 validates, except missing v14. */

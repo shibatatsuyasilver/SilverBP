@@ -69,8 +69,8 @@ class ConfirmReadingViewModel(
     private val _crisisWarning = MutableStateFlow(false)
     val crisisWarning: StateFlow<Boolean> = _crisisWarning.asStateFlow()
 
-    private val _qualityWarning = MutableStateFlow(false)
-    val qualityWarning: StateFlow<Boolean> = _qualityWarning.asStateFlow()
+    private val _qualityWarning = MutableStateFlow<MeasurementQuality.Comparison?>(null)
+    val qualityWarning: StateFlow<MeasurementQuality.Comparison?> = _qualityWarning.asStateFlow()
 
     private var editingId: UUID? = null
 
@@ -134,12 +134,19 @@ class ConfirmReadingViewModel(
     }
 
     fun update(transform: (BpReadingDraft) -> BpReadingDraft) {
-        _qualityWarning.value = false
+        _qualityWarning.value = null
         setDraft(transform(_draft.value))
     }
 
     fun clearCrisisWarning() { _crisisWarning.value = false }
-    fun clearQualityWarning() { _qualityWarning.value = false }
+    fun clearQualityWarning() { _qualityWarning.value = null }
+
+    /** Re-measuring starts a new measurement time while retaining the chosen member and conditions. */
+    fun remeasure() {
+        _qualityWarning.value = null
+        setDraft(_draft.value.copy(systolic = 0, diastolic = 0, pulse = null, timestamp = Instant.now(),
+            photo = null, photoFilename = null, irregularHeartbeat = false, source = Source.Manual, confidence = 1.0))
+    }
 
     /** Single sink for draft mutations that also mirrors to the handle (M5). */
     private fun setDraft(d: BpReadingDraft) {
@@ -148,11 +155,11 @@ class ConfirmReadingViewModel(
     }
 
     fun save(onDone: () -> Unit, acceptQuality: Boolean = false) {
-        if (_saving.value) return
+        if (_saving.value || !_draft.value.isValid) return
         _saving.value = true
         _saveError.value = null
         _crisisWarning.value = false
-        _qualityWarning.value = false
+        _qualityWarning.value = null
         viewModelScope.launch {
             val current = _draft.value
             try {
@@ -165,8 +172,9 @@ class ConfirmReadingViewModel(
                         current.timestamp.minusSeconds(MeasurementQuality.WINDOW_MINUTES * 60),
                         current.timestamp,
                     ).first()
-                    if (MeasurementQuality.shouldRemeasure(current.toReading(null).copy(memberId = memberId), recent)) {
-                        _qualityWarning.value = true
+                    val comparison = MeasurementQuality.reminder(current.toReading(null).copy(memberId = memberId), recent, isEditing, acceptQuality)
+                    if (comparison != null) {
+                        _qualityWarning.value = comparison
                         _saving.value = false
                         return@launch
                     }

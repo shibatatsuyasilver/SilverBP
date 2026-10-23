@@ -20,6 +20,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -27,6 +31,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
+import com.silverbp.android.reporting.VisitSummaryPdf
+import com.silverbp.android.reporting.shareFile
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressiveFilterChip
 import com.silverbp.android.ui.components.ExpressiveSecondaryButton
@@ -40,6 +50,9 @@ fun VisitSummaryScreen(onClose: () -> Unit, vm: VisitSummaryViewModel = viewMode
     val context = LocalContext.current
     val english = LocalConfiguration.current.locales[0].language != "zh"
     val text = state.summary?.text(english, ZoneId.systemDefault())
+    val scope = rememberCoroutineScope()
+    var exporting by remember { mutableStateOf(false) }
+    var shareFailed by remember { mutableStateOf(false) }
     Scaffold(topBar = {
         AppTopBar(title = stringResource(R.string.visit_summary_title), navigationIcon = {
             IconButton(onClick = onClose) {
@@ -74,14 +87,37 @@ fun VisitSummaryScreen(onClose: () -> Unit, vm: VisitSummaryViewModel = viewMode
                     icon = Icons.Filled.Share,
                     fillWidth = true,
                     onClick = {
+                        shareFailed = false
                         val intent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, text)
                             putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.visit_summary_title))
                         }
-                        context.startActivity(Intent.createChooser(intent, context.getString(R.string.share)))
+                        runCatching { context.startActivity(Intent.createChooser(intent, context.getString(R.string.share))) }
+                            .onFailure { shareFailed = true }
                     },
                 )
+                ExpressiveSecondaryButton(
+                    text = stringResource(R.string.visit_summary_pdf),
+                    icon = Icons.Filled.Share,
+                    fillWidth = true,
+                    enabled = !exporting,
+                    onClick = {
+                        val summary = state.summary ?: return@ExpressiveSecondaryButton
+                        exporting = true
+                        shareFailed = false
+                        val zone = ZoneId.systemDefault()
+                        scope.launch {
+                            try {
+                                val file = withContext(Dispatchers.IO) { VisitSummaryPdf.render(context, summary, english, zone) }
+                                shareFile(context, file, "application/pdf")
+                            } catch (error: CancellationException) { throw error }
+                            catch (_: Exception) { shareFailed = true }
+                            finally { exporting = false }
+                        }
+                    },
+                )
+                if (shareFailed) Text(stringResource(R.string.visit_summary_share_error))
             }
         }
     }

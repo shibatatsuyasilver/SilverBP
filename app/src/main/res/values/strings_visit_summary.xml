@@ -10,4 +10,8 @@
     <string name="bp_quality_body">This reading differs from the previous reading within 10 minutes by more than 10 mmHg. Check your posture and cuff, wait at least 1 minute, and measure again. This is a consistency reminder, not a diagnosis. You can still save this reading.</string>
     <string name="bp_quality_remeasure">Back to remeasure</string>
     <string name="bp_quality_save_anyway">Save this reading</string>
+    <string name="visit_summary_pdf">Share one-page PDF</string>
+    <string name="visit_summary_share_error">Could not share the summary. Please retry.</string>
+    <string name="bp_quality_comparison">Previous: %1$d/%2$d mmHg. Difference (SYS/DIA): %3$d/%4$d mmHg.</string>
+    <string name="bp_quality_too_soon">These readings are less than 1 minute apart. Rest before measuring again. You can still save this reading.</string>
 </resources>

@@ -103,6 +103,7 @@ fun SettingsScreen(
     onOpenBackup: () -> Unit = {},
     onOpenAdvanced: () -> Unit = {},
     onOpenManageMembers: () -> Unit = {},
+    onOpenFamilyCare: () -> Unit = {},
     vm: SettingsViewModel = viewModel(),
 ) {
     val context = LocalContext.current
@@ -433,6 +434,11 @@ fun SettingsScreen(
                     icon = Icons.Filled.Group,
                     title = stringResource(R.string.member_manage_entry),
                     onClick = onOpenManageMembers,
+                )
+                SettingsNavRow(
+                    icon = Icons.Filled.Group,
+                    title = stringResource(R.string.care_title),
+                    onClick = onOpenFamilyCare,
                 )
             }
 

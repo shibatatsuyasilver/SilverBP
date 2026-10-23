@@ -56,7 +56,7 @@ class PairingViewModel(
             val asJoiner: Boolean,
         ) : State
         data class Syncing(val peerDeviceId: String) : State
-        data class Done(val peerDeviceId: String, val syncedCount: Int) : State
+        data class Done(val peerDeviceId: String) : State
         data class Error(val message: String) : State
     }
 
@@ -187,10 +187,8 @@ class PairingViewModel(
             _state.value = State.Error(context.getString(R.string.pairing_err_save, t.message ?: t.javaClass.simpleName))
             return
         }
-        // Immediately follow with one bidirectional sync round over the same
-        // Noise channel — the user expects "paired ⇒ data appears" so we
-        // pull/push BP readings, exercise sessions, route points, and the
-        // full medication graph before the screen closes.
+        // Pairing establishes identity only. Exchange any existing care consent;
+        // a new peer receives no clinical data until both users authorize it.
         _state.value = State.Syncing(current.outcome.peerDeviceId)
         viewModelScope.launch {
             try {
@@ -215,15 +213,8 @@ class PairingViewModel(
                     ),
                 )
                 // Shared wiring with background re-sync — see [LanSyncAdapters].
-                val source = com.silverbp.android.sync.LanSyncAdapters.buildSource(db, coordinator.clock)
-                val sink = com.silverbp.android.sync.LanSyncAdapters.buildSink(db)
-                // Snapshot row counts across the synced tables. We surface the
-                // BP delta in the Done state because the UI string still says
-                // "<n> 筆血壓", but the log captures the full picture so QA
-                // can see exercise/medication land too.
-                val bpBefore = db.bpDao().count()
-                val exerciseBefore = db.exerciseDao().count()
-                val doseBefore = db.medicationDoseDao().count()
+                val source = com.silverbp.android.sync.LanSyncAdapters.buildSource(peerId)
+                val sink = com.silverbp.android.sync.LanSyncAdapters.buildSink(peerId)
                 withContext(Dispatchers.IO) {
                     pairingService.runInitialSyncRound(
                         localDeviceId = localDeviceId,
@@ -241,19 +232,7 @@ class PairingViewModel(
                         },
                     )
                 }
-                val bpAfter = db.bpDao().count()
-                val exerciseAfter = db.exerciseDao().count()
-                val doseAfter = db.medicationDoseDao().count()
-                dlog(
-                    "InitialSync: done; bp $bpBefore→$bpAfter, " +
-                        "exercise $exerciseBefore→$exerciseAfter, " +
-                        "dose $doseBefore→$doseAfter, " +
-                        "received=${sink.drainStats()}",
-                )
-                _state.value = State.Done(
-                    peerDeviceId = current.outcome.peerDeviceId,
-                    syncedCount = (bpAfter - bpBefore).coerceAtLeast(0),
-                )
+                _state.value = State.Done(current.outcome.peerDeviceId)
             } catch (t: Throwable) {
                 Log.e(TAG, "InitialSync: failed", t)
                 _state.value = State.Error(context.getString(R.string.pairing_err_sync_after, t.message ?: t.javaClass.simpleName))
@@ -276,7 +255,7 @@ class PairingViewModel(
                     .getOrDefault(false)
             }
             _state.value = if (ok) {
-                State.Done(device.deviceId, syncedCount = 0)
+                State.Done(device.deviceId)
             } else {
                 State.Error(context.getString(R.string.pairing_err_sync_after, "—"))
             }
@@ -286,6 +265,7 @@ class PairingViewModel(
     /** Remove a paired peer so it no longer syncs or appears in the list. */
     fun forgetPeer(device: SyncDeviceEntity) {
         viewModelScope.launch {
+            ServiceLocator.careGrantRepository.forgetPeer(device.deviceId)
             ServiceLocator.database.syncDao().forgetDevice(device.deviceId)
             // Also drop the peer's trust material (shared root key) from the
             // keystore — leaving it behind would let a stale secret linger after

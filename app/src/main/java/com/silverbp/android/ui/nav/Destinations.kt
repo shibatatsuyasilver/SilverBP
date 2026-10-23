@@ -120,6 +120,7 @@ object Routes {
 
     // Family-member management (v18) — opened from a Settings card. Screen comes
     // in a later iteration; this is the route constant the editor/list will use.
+    const val FAMILY_CARE = "family/care"
     const val MEMBER_MANAGE = "member/manage"
 
     // Cross-device sync pairing — opened from SettingsScreen's "跨裝置同步" row.

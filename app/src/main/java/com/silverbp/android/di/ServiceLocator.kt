@@ -121,6 +121,10 @@ object ServiceLocator {
 
     val database: SilverBpDatabase by lazy { SilverBpDatabase.get(context) }
 
+    val careGrantRepository: com.silverbp.android.care.CareGrantRepository by lazy {
+        com.silverbp.android.care.CareGrantRepository(database, syncDeviceId, syncCoordinator.clock, pairingKeyStore)
+    }
+
     /** Member (family) profiles + the single-owner invariant; anchor for the HC mirror guard. */
     val memberRepository: MemberRepository by lazy {
         MemberRepository(
@@ -666,6 +670,7 @@ object ServiceLocator {
             // 匯入後把「memberId 對應不到任何成員」的孤兒用藥歸回本機擁有者,
             // 避免匯入把用藥卡在看不到、也刪不掉的外來成員底下。
             reconcileOrphanMedications = { medicationRepository.reconcileOrphans() },
+            careGrants = careGrantRepository,
         )
     }
 }

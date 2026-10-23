@@ -10,7 +10,6 @@ import com.silverbp.android.core.member.CurrentMemberStore
 import com.silverbp.android.core.member.MemberRepository
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.reporting.VisitSummary
-import com.silverbp.android.settings.UserSettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -19,7 +18,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -42,7 +40,6 @@ class VisitSummaryViewModel(
     private val doses: MedicationDoseDao = ServiceLocator.database.medicationDoseDao(),
     private val currentMember: CurrentMemberStore = ServiceLocator.currentMemberStore,
     private val members: MemberRepository = ServiceLocator.memberRepository,
-    private val settings: UserSettingsRepository = ServiceLocator.userSettings,
 ) : ViewModel() {
     private val days = MutableStateFlow(30)
     private val refresh = MutableStateFlow(0)
@@ -56,10 +53,11 @@ class VisitSummaryViewModel(
                 val today = LocalDate.now(zone)
                 val from = today.minusDays(range - 1L).atStartOfDay(zone).toInstant()
                 val until = today.plusDays(1).atStartOfDay(zone).toInstant()
-                val member = members.findById(UUID.fromString(memberId))
-                val name = member?.displayName?.takeIf { it.isNotBlank() }
+                val member = requireNotNull(members.findById(UUID.fromString(memberId)))
+                require(!member.archived)
+                val name = member.displayName.takeIf { it.isNotBlank() }
                     ?: ServiceLocator.context.getString(R.string.member_me)
-                val guideline = member?.guideline ?: settings.flow.first().guideline
+                val guideline = member.guideline
                 emitAll(combine(
                     bp.observeRange(memberId, from, until),
                     medications.observeForMember(memberId),

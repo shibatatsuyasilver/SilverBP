@@ -83,4 +83,28 @@ class VisitSummaryTest {
         assertTrue(text.lines().size <= 30)
         assertTrue(text.length < 1600)
     }
+
+    @Test fun `invalid intervals are rejected and midpoint belongs to later period`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            VisitSummary.build("a", "Alice", until, from, HypertensionGuideline.Taiwan2022, emptyList(), emptyList(), emptyList())
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            VisitSummary.build("", "Alice", from, until, HypertensionGuideline.Taiwan2022, emptyList(), emptyList(), emptyList())
+        }
+        val midpoint = from.plusSeconds((until.epochSecond - from.epochSecond) / 2)
+        val report = summary(listOf(reading(midpoint)))
+        assertTrue(report.earlier.isEmpty())
+        assertEquals(1, report.later.size)
+    }
+
+    @Test fun `localized long medication names remain bounded and no log implies missed dose`() {
+        val report = summary(medications = (1..20).map { medication(it.toString()).copy(name = "藥品😀\n".repeat(100), dose = "tablet\t".repeat(100)) })
+        for (english in listOf(true, false)) {
+            val text = report.text(english, java.time.ZoneId.of("Asia/Taipei"))
+            assertTrue(text.length < 1800)
+            assertFalse(text.contains("100%"))
+            assertFalse(text.contains("NaN"))
+            assertTrue(text.codePoints().noneMatch { it in 0xD800..0xDFFF })
+        }
+    }
 }

@@ -1,0 +1,48 @@
+package com.silverbp.android.sync.care
+
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.junit.Assert.*
+import org.junit.Test
+
+class CarePolicyTest {
+    private val grant = CareGrant("g", "source", CareRecipientKind.Device, "peer", "peer", "member", "Alice",
+        CareDataType.BloodPressure.bit, 100, 200, 10, 300)
+    private val row = CareRecord("r", "member", CareDataType.BloodPressure, 100,
+        mapOf("systolic" to "120", "note" to "private", "photoFilename" to "secret.jpg", "apiKey" to "secret"))
+
+    @Test fun `member type and half open dates are all enforced`() {
+        val rows = listOf(row, row.copy(memberId = "other"), row.copy(type = CareDataType.Glucose),
+            row.copy(timestamp = 99), row.copy(timestamp = 200), row.copy(timestamp = 199))
+        val allowed = CarePolicy.filter(grant, rows, 20)
+        assertEquals(listOf(100L, 199L), allowed.map { it.timestamp })
+        assertTrue(allowed.all { it.values == mapOf("systolic" to "120") })
+    }
+
+    @Test fun `expiry and revocation stop both historical and new data`() {
+        for (scope in listOf(grant.copy(revokedAt = 20, revision = 2), grant.copy(expiresAt = 20), grant.copy(createdAt = 21))) {
+            assertTrue(CarePolicy.filter(scope, listOf(row), 20).isEmpty())
+        }
+        assertEquals(1, CarePolicy.filter(grant, listOf(row), 10).size)
+        assertEquals(1, CarePolicy.filter(grant, listOf(row), 299).size)
+        assertTrue(CarePolicy.filter(grant, listOf(row), 300).isEmpty())
+    }
+
+    @Test fun `malformed and unknown scope fail closed`() {
+        for (scope in listOf(grant.copy(memberId = ""), grant.copy(from = 200), grant.copy(dataTypes = 0),
+            grant.copy(dataTypes = 128), grant.copy(peerDeviceId = "someone-else"), grant.copy(revision = 0))) {
+            assertThrows(IllegalArgumentException::class.java) { CarePolicy.filter(scope, listOf(row), 20) }
+        }
+    }
+
+    @Test fun `every supported type has a strict export allowlist`() {
+        val scope = grant.copy(dataTypes = CareGrant.ALL_TYPES)
+        val rows = CareDataType.entries.map { type -> row.copy(type = type, values =
+            CarePolicy.fields.getValue(type).associateWith { "1" } + mapOf("chat" to "private", "GPS" to "private")) }
+        val encoded = Json.encodeToString(CarePolicy.filter(scope, rows, 20))
+        assertEquals(CareDataType.entries.size, CarePolicy.filter(scope, rows, 20).size)
+        assertFalse(encoded.contains("private"))
+        assertFalse(encoded.contains("GPS"))
+        assertEquals(scope, Json.decodeFromString<CareGrant>(Json.encodeToString(scope)))
+    }
+}

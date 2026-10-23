@@ -217,15 +217,10 @@ fun CaptureScreen(
                 modifier = Modifier.align(Alignment.TopCenter),
             )
 
-            // No local model loaded → block recognition (shutter + gallery
-            // disabled above); point the user to Settings / manual entry.
-            if (readiness.showModelBanner) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .statusBarsPadding()
-                        .padding(top = 56.dp),
-                ) {
+            Column(
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp),
+            ) {
+                if (readiness.showModelBanner) {
                     ModelLoadBanner(phase = readiness.phase)
                     Text(
                         stringResource(R.string.capture_model_needed_hint),
@@ -234,6 +229,13 @@ fun CaptureScreen(
                         modifier = Modifier.padding(horizontal = AppSpacing.screenH),
                     )
                 }
+                Text(
+                    stringResource(R.string.bp_quality_rest),
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = AppSpacing.screenH)
+                        .background(Color.Black.copy(alpha = 0.65f)).padding(AppSpacing.itemGap),
+                )
             }
 
             // Shutter only when the camera permission is actually granted —

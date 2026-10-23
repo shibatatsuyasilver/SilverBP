@@ -46,6 +46,8 @@ enum class SyncEntityType(val tag: Int, val tableName: String) {
     MEMBER(23, "member"),
     GLUCOSE_READING(24, "glucose_reading"),
     WEIGHT_LOG(25, "weight_log"),
+    /** Versioned, read-only care envelope. Older peers must upgrade before sharing. */
+    CARE_SHARE(26, "care_share"),
     SETTINGS_KV(64, "settings_kv"),
     BLOB_META(65, "blob_meta");
 

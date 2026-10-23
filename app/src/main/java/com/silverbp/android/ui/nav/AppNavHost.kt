@@ -403,6 +403,13 @@ fun AppNavHost() {
                 onOpenBackup = { rootNav.navigate(Routes.BACKUP) },
                 onOpenAdvanced = { rootNav.navigate(Routes.SETTINGS_ADVANCED) },
                 onOpenManageMembers = { rootNav.navigate(Routes.MEMBER_MANAGE) },
+                onOpenFamilyCare = { rootNav.navigate(Routes.FAMILY_CARE) },
+            )
+        }
+        composable(Routes.FAMILY_CARE) {
+            com.silverbp.android.ui.care.FamilyCareScreen(
+                onClose = { rootNav.popBackStack() },
+                onPairDevice = { rootNav.navigate(Routes.SYNC_PAIRING) },
             )
         }
         composable(Routes.MEMBER_MANAGE) {

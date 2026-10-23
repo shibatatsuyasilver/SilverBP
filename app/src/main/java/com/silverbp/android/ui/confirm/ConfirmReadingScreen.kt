@@ -333,13 +333,18 @@ fun ConfirmReadingScreen(
         )
     }
 
-    if (qualityWarning) {
+    qualityWarning?.let { comparison ->
         AlertDialog(
             onDismissRequest = vm::clearQualityWarning,
             title = { Text(stringResource(R.string.bp_quality_title)) },
-            text = { Text(stringResource(R.string.bp_quality_body)) },
+            text = { Column {
+                Text(stringResource(R.string.bp_quality_comparison, comparison.previous.systolic,
+                    comparison.previous.diastolic, comparison.systolicDifference, comparison.diastolicDifference))
+                if (comparison.tooSoon) Text(stringResource(R.string.bp_quality_too_soon))
+                if (comparison.differsTooMuch) Text(stringResource(R.string.bp_quality_body))
+            } },
             confirmButton = {
-                TextButton(onClick = vm::clearQualityWarning) {
+                TextButton(onClick = vm::remeasure) {
                     Text(stringResource(R.string.bp_quality_remeasure))
                 }
             },

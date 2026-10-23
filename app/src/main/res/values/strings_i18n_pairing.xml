@@ -11,7 +11,7 @@
     <!-- Pairing screen (PairingScreen) -->
     <string name="pairing_title">Pair device</string>
     <string name="pairing_back">Back</string>
-    <string name="pairing_subtitle">Pair another device to sync your blood-pressure data</string>
+    <string name="pairing_subtitle">Pair a device, then authorize read-only data in Family care sharing.</string>
     <string name="pairing_wifi_note">Both devices must be on the same Wi-Fi. After pairing, data is sent peer-to-peer over the LAN only — the cloud never sees it.</string>
     <string name="pairing_show_qr">Show QR pairing code</string>
     <string name="pairing_scan_qr">Scan another device\'s QR</string>

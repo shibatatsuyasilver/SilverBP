@@ -12,6 +12,8 @@ import com.silverbp.android.sync.engine.HlcClock
 import com.silverbp.android.sync.engine.SyncEntityType
 import com.silverbp.android.sync.engine.SyncRecord
 import com.silverbp.android.sync.engine.SyncValue
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -68,6 +70,7 @@ class BackupManager(
      * test constructor.
      */
     private val reconcileOrphanMedications: suspend () -> Unit = {},
+    private val careGrants: com.silverbp.android.care.CareGrantRepository? = null,
 ) {
 
     sealed class Phase {
@@ -98,6 +101,13 @@ class BackupManager(
          */
         val includeKeystoreWrap: Boolean = true,
     )
+
+    /** A recipient export never traverses snapshotAll, chat, settings, or the owner backup payload. */
+    suspend fun exportCare(out: OutputStream, grantId: String) {
+        val repository = requireNotNull(careGrants)
+        val export = repository.export(grantId)
+        out.write(Json.encodeToString(export).toByteArray(Charsets.UTF_8))
+    }
 
     enum class ImportMode {
         /** 預設: 透過 LWW 與本地資料合併. 適合多裝置場景. */
@@ -271,6 +281,8 @@ class BackupManager(
             // 要在 clearSyncTables 之後執行,所以放進同一個 transaction。
             val hasMemberRecords = records.any { it.type == SyncEntityType.MEMBER }
             database.withTransaction {
+                // Restoring data must never restore or silently extend consent.
+                careGrants?.revokeAll()
                 if (mode == ImportMode.Replace) {
                     clearSyncTables()
                     // The owner row was just deleted; drop the memoized owner id so

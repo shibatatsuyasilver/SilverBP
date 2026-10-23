@@ -10,4 +10,8 @@
     <string name="bp_quality_body">這次與 10 分鐘內前一筆讀數相差超過 10 mmHg。請確認姿勢與壓脈帶，至少間隔 1 分鐘後再量一次。這是讀數一致性提醒，不作診斷；仍可保留這筆紀錄。</string>
     <string name="bp_quality_remeasure">返回重測</string>
     <string name="bp_quality_save_anyway">仍要儲存</string>
+    <string name="visit_summary_pdf">分享單頁 PDF</string>
+    <string name="visit_summary_share_error">無法分享摘要，請重試。</string>
+    <string name="bp_quality_comparison">前次：%1$d/%2$d mmHg；差值（收縮壓／舒張壓）：%3$d/%4$d mmHg。</string>
+    <string name="bp_quality_too_soon">兩次量測間隔未滿 1 分鐘，請先休息再量測。你仍可儲存此筆讀數。</string>
 </resources>

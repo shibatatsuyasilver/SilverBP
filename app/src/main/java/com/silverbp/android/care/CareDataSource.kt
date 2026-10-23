@@ -1,0 +1,61 @@
+package com.silverbp.android.care
+
+import androidx.sqlite.db.SimpleSQLiteQuery
+import com.silverbp.android.core.db.SilverBpDatabase
+import com.silverbp.android.sync.care.CareDataType
+import com.silverbp.android.sync.care.CareGrant
+import com.silverbp.android.sync.care.CarePolicy
+import com.silverbp.android.sync.care.CareRecord
+
+/** Only these explicit projections may leave the database on a care-sharing path. */
+class CareDataSource(private val db: SilverBpDatabase) {
+    suspend fun collect(grant: CareGrant, now: Long): List<CareRecord> {
+        grant.validate()
+        if (!grant.isActive(now)) return emptyList()
+        val member = db.memberDao().findById(grant.memberId)
+        require(member != null && !member.archived)
+        val isOwner = db.memberDao().getOwner()?.id == member.id
+        val rows = mutableListOf<CareRecord>()
+        fun query(type: CareDataType, table: String, id: String, time: String, columns: String, memberColumn: String? = null) {
+            if (!grant.includes(type) || (memberColumn == null && !isOwner)) return
+            val args = mutableListOf<Any>(grant.from, grant.until)
+            val ownership = if (memberColumn != null) {
+                args += grant.memberId
+                " AND $memberColumn = ?"
+            } else ""
+            // All SQL identifiers originate in the fixed call sites below; scope values are bound.
+            val sql = "SELECT $id AS careId, $time AS careTime, $columns FROM $table WHERE $time >= ? AND $time < ?$ownership ORDER BY $time, $id"
+            db.query(SimpleSQLiteQuery(sql, args.toTypedArray())).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val values = buildMap {
+                        for (column in 2 until cursor.columnCount) {
+                            if (!cursor.isNull(column)) put(cursor.getColumnName(column), cursor.getString(column))
+                        }
+                    }
+                    rows += CareRecord("${type.name}:${cursor.getString(0)}", grant.memberId, type, cursor.getLong(1), values)
+                }
+            }
+        }
+        query(CareDataType.BloodPressure, "bp_reading", "id", "timestamp", "systolic, diastolic, pulse, irregularHeartbeat", "memberId")
+        query(CareDataType.Glucose, "glucose_reading", "id", "timestamp", "valueMgdl, measureContext", "memberId")
+        query(CareDataType.Weight, "weight_log", "id", "timestamp", "valueKg", "memberId")
+        query(CareDataType.Medication, "medication_dose d JOIN medication m ON m.id = d.medicationId", "d.id", "d.dayStart", "m.name, m.dose, d.taken, d.scheduledHour, d.scheduledMinute", "m.memberId")
+        // Current medication list has no historical prescription version. Include it only when
+        // the requested range covers now, and label it explicitly as current.
+        if (grant.includes(CareDataType.Medication) && now >= grant.from && now < grant.until) {
+            db.query(SimpleSQLiteQuery("SELECT id, name, dose FROM medication WHERE memberId = ? ORDER BY id", arrayOf<Any>(grant.memberId))).use { cursor ->
+                while (cursor.moveToNext()) rows += CareRecord(
+                    "medication:${cursor.getString(0)}", grant.memberId, CareDataType.Medication, now,
+                    mapOf("name" to cursor.getString(1), "dose" to cursor.getString(2), "current" to "true"),
+                )
+            }
+        }
+        query(CareDataType.Diet, "food_log", "id", "timestamp", "caloriesKcal, proteinG, carbsG, fatG, sodiumMg")
+        query(CareDataType.Diet, "diet_check", "dayStart", "dayStart", "sodiumLevelRaw, vegServings")
+        query(CareDataType.Exercise, "exercise_session", "id", "startedAt", "activityKind, activeDurationMillis, distanceMeters, stepCount, caloriesKcal")
+        query(CareDataType.Exercise, "daily_step_log", "dayStart", "dayStart", "steps AS stepCount")
+        query(CareDataType.Exercise, "strength_workout_session", "id", "startedAt", "'strength' AS activityKind, (endedAt - startedAt) AS durationMillis")
+        query(CareDataType.Sleep, "sleep_log", "dayStart", "dayStart", "durationMin")
+        return CarePolicy.filter(grant, rows, now)
+    }
+}
