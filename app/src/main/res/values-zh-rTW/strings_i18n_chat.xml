@@ -10,4 +10,6 @@
 
     <!-- 確認讀數 (ConfirmReadingViewModel) -->
     <string name="confirm_save_failed">儲存失敗:%1$s</string>
+    <string name="chat_err_parse">無法完整解析回應，請重試。</string>
+    <string name="chat_err_retry">回應未完成，請重試。</string>
 </resources>

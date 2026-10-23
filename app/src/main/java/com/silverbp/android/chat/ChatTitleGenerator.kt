@@ -10,8 +10,8 @@ import kotlinx.coroutines.flow.collect
  *
  * The generator reuses whichever [ChatRecognizer] the user has selected so the
  * extra inference cost stays on the same backend (no surprise cloud call from a
- * Local-only user). Failures return null so the caller can keep the default
- * title silently.
+ * Local-only user). Ordinary failures return null to keep the default title;
+ * coroutine cancellation propagates to the caller.
  */
 object ChatTitleGenerator {
 
@@ -60,11 +60,9 @@ object ChatTitleGenerator {
         )
 
         val acc = StringBuilder()
-        runCatching {
+        chatOptional {
             recognizer.chat(transcript).collect { delta -> acc.append(delta) }
-        }.onFailure {
-            return null
-        }
+        } ?: return null
 
         return sanitize(acc.toString())
     }

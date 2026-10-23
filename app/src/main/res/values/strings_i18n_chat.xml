@@ -10,4 +10,6 @@
 
     <!-- Confirm reading (ConfirmReadingViewModel) -->
     <string name="confirm_save_failed">Save failed: %1$s</string>
+    <string name="chat_err_parse">The response could not be read completely. Please retry.</string>
+    <string name="chat_err_retry">The response could not be completed. Please retry.</string>
 </resources>

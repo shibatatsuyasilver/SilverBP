@@ -38,7 +38,6 @@ class BackupManager(
     private val localNodeIdHex: String,
     private val appVersionName: String,
     private val appVersionCode: Int,
-    private val schemaVersion: Int,
     /**
      * Ensures an owner member exists and returns its id. Wired to
      * [com.silverbp.android.core.member.MemberRepository.ownerId], which
@@ -151,7 +150,6 @@ class BackupManager(
                 // v2 = v18 家人成員格式(含 MEMBER record + memberId 欄位)。
                 manifestVersion = 2,
                 sourcePlatform = "android",
-                schemaVersion = schemaVersion,
                 hlcNodeIdHex = localNodeIdHex,
                 includesChat = options.includeChat,
             )
@@ -181,7 +179,6 @@ class BackupManager(
                 formatVersion = BackupContainer.FORMAT_VERSION,
                 sourcePlatform = "android",
                 sourceAppVer = "$appVersionName+$appVersionCode",
-                schemaVersion = schemaVersion,
                 contentVersion = 1,
                 createdAtMs = System.currentTimeMillis(),
                 payloadSize = plaintext.size.toLong(),

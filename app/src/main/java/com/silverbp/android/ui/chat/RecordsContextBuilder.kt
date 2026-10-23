@@ -1,5 +1,6 @@
 package com.silverbp.android.ui.chat
 
+import com.silverbp.android.chat.chatOptional
 import com.silverbp.android.achievements.AchievementStore
 import com.silverbp.android.analytics.StatsEngine
 import com.silverbp.android.coach.CoachPrompts
@@ -78,7 +79,7 @@ class RecordsContextBuilder(
     }
 
     private suspend fun appendProfile(sb: StringBuilder) {
-        val s = runCatching { settings.flow.first() }.getOrNull() ?: return
+        val s = chatOptional { settings.flow.first() } ?: return
         sb.appendLine(CoachPrompts.Records.sectionProfile)
         sb.appendLine(CoachPrompts.Records.guidelineLine(s.guideline.raw))
         sb.appendLine(CoachPrompts.Records.stepGoalLine(s.dailyStepGoal))
@@ -90,7 +91,7 @@ class RecordsContextBuilder(
         // Chat / Coach context is owner-only by design (roadmap §3): the prompt
         // summarises the device owner's records, not other family members'.
         val ownerId = ServiceLocator.memberRepository.ownerId()
-        val latest = runCatching { bp.observeLatest(ownerId).first() }.getOrNull()
+        val latest = chatOptional { bp.observeLatest(ownerId).first() }
         sb.appendLine(CoachPrompts.Records.sectionLatestBp)
         if (latest == null) {
             sb.appendLine("- ${CoachPrompts.Records.noRecord}")
@@ -115,12 +116,12 @@ class RecordsContextBuilder(
         val sevenDaysAgo = now.minusSeconds(7 * 24 * 3600L)
         val thirtyDaysAgo = now.minusSeconds(30 * 24 * 3600L)
         val ownerId = ServiceLocator.memberRepository.ownerId()
-        val recent7 = runCatching {
+        val recent7 = chatOptional {
             bp.observeRange(ownerId, sevenDaysAgo, now).first()
-        }.getOrNull().orEmpty()
-        val recent30 = runCatching {
+        }.orEmpty()
+        val recent30 = chatOptional {
             bp.observeRange(ownerId, thirtyDaysAgo, now).first()
-        }.getOrNull().orEmpty()
+        }.orEmpty()
 
         sb.appendLine(CoachPrompts.Records.sectionBpStats)
         if (recent7.isEmpty()) {
@@ -171,10 +172,10 @@ class RecordsContextBuilder(
      */
     private suspend fun appendGlucose(sb: StringBuilder, now: Instant) {
         val sevenDaysAgo = now.minusSeconds(7 * 24 * 3600L)
-        val ownerId = runCatching { ServiceLocator.memberRepository.ownerId() }.getOrNull() ?: return
-        val recent: List<GlucoseReading> = runCatching {
+        val ownerId = chatOptional { ServiceLocator.memberRepository.ownerId() } ?: return
+        val recent: List<GlucoseReading> = chatOptional {
             glucose.observeRange(ownerId, sevenDaysAgo, now).first()
-        }.getOrNull().orEmpty()
+        }.orEmpty()
         // Don't emit an empty "no record" line — glucose is opt-in (free 10/member),
         // so most users have none; an extra header would only waste prompt budget.
         if (recent.isEmpty()) return
@@ -208,9 +209,9 @@ class RecordsContextBuilder(
 
     private suspend fun appendExercise(sb: StringBuilder, now: Instant, zone: ZoneId) {
         val sevenDaysAgo = now.minusSeconds(7 * 24 * 3600L)
-        val recent: List<ExerciseSession> = runCatching {
+        val recent: List<ExerciseSession> = chatOptional {
             exercise.observeRange(sevenDaysAgo, now).first()
-        }.getOrNull().orEmpty()
+        }.orEmpty()
 
         sb.appendLine(CoachPrompts.Records.sectionExercise)
         val achievementStats = achievements.state.value.stats
@@ -264,9 +265,9 @@ class RecordsContextBuilder(
 
     private suspend fun appendSleep(sb: StringBuilder, now: Instant, zone: ZoneId) {
         val sevenDaysAgoMillis = now.minusSeconds(7 * 24 * 3600L).toEpochMilli()
-        val rows = runCatching {
+        val rows = chatOptional {
             coachRepo.sleepRange(sevenDaysAgoMillis, now.toEpochMilli())
-        }.getOrNull().orEmpty()
+        }.orEmpty()
         sb.appendLine(CoachPrompts.Records.sectionSleep)
         if (rows.isEmpty()) {
             sb.appendLine("- ${CoachPrompts.Records.noRecord7Days}")
@@ -280,9 +281,9 @@ class RecordsContextBuilder(
 
     private suspend fun appendDiet(sb: StringBuilder, now: Instant, zone: ZoneId) {
         val sevenDaysAgoMillis = now.minusSeconds(7 * 24 * 3600L).toEpochMilli()
-        val rows = runCatching {
+        val rows = chatOptional {
             coachRepo.dietRange(sevenDaysAgoMillis, now.toEpochMilli())
-        }.getOrNull().orEmpty()
+        }.orEmpty()
         sb.appendLine(CoachPrompts.Records.sectionDiet)
         if (rows.isEmpty()) {
             sb.appendLine("- ${CoachPrompts.Records.noRecord7Days}")
@@ -299,16 +300,16 @@ class RecordsContextBuilder(
 
     private suspend fun appendMedicationAdherence(sb: StringBuilder, now: Instant) {
         val sevenDaysAgoMillis = now.minusSeconds(7 * 24 * 3600L).toEpochMilli()
-        val ratio = runCatching {
+        val ratio = chatOptional {
             coachRepo.medicationAdherence(sevenDaysAgoMillis, now.toEpochMilli())
-        }.getOrNull() ?: 0f
+        } ?: 0f
         sb.appendLine(CoachPrompts.Records.sectionMedication)
         sb.appendLine(CoachPrompts.Records.medicationRateLine((ratio * 100).toInt()))
         sb.appendLine()
     }
 
     private suspend fun appendCurrentPlan(sb: StringBuilder, now: Instant) {
-        val plan = runCatching { coachRepo.currentPlan(now.toEpochMilli()) }.getOrNull() ?: return
+        val plan = chatOptional { coachRepo.currentPlan(now.toEpochMilli()) } ?: return
         sb.appendLine(CoachPrompts.Records.sectionWeeklyPlan)
         sb.appendLine(CoachPrompts.Records.planPhaseLine(plan.phase.raw, plan.ruleVersion))
         val byModule = plan.tasks.groupBy { it.module }

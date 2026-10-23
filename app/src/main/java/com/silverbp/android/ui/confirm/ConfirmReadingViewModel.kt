@@ -13,16 +13,19 @@ import com.silverbp.android.core.BpReading
 import com.silverbp.android.core.BpRepository
 import com.silverbp.android.core.PartOfDay
 import com.silverbp.android.core.Member
+import com.silverbp.android.core.MeasurementQuality
 import com.silverbp.android.core.Posture
 import com.silverbp.android.core.Source
 import com.silverbp.android.core.member.CurrentMemberStore
 import com.silverbp.android.core.member.MemberRepository
 import com.silverbp.android.di.ServiceLocator
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,6 +68,9 @@ class ConfirmReadingViewModel(
      */
     private val _crisisWarning = MutableStateFlow(false)
     val crisisWarning: StateFlow<Boolean> = _crisisWarning.asStateFlow()
+
+    private val _qualityWarning = MutableStateFlow(false)
+    val qualityWarning: StateFlow<Boolean> = _qualityWarning.asStateFlow()
 
     private var editingId: UUID? = null
 
@@ -128,10 +134,12 @@ class ConfirmReadingViewModel(
     }
 
     fun update(transform: (BpReadingDraft) -> BpReadingDraft) {
+        _qualityWarning.value = false
         setDraft(transform(_draft.value))
     }
 
     fun clearCrisisWarning() { _crisisWarning.value = false }
+    fun clearQualityWarning() { _qualityWarning.value = false }
 
     /** Single sink for draft mutations that also mirrors to the handle (M5). */
     private fun setDraft(d: BpReadingDraft) {
@@ -139,19 +147,30 @@ class ConfirmReadingViewModel(
         mirrorToHandle(d)
     }
 
-    fun save(onDone: () -> Unit) {
+    fun save(onDone: () -> Unit, acceptQuality: Boolean = false) {
         if (_saving.value) return
         _saving.value = true
         _saveError.value = null
         _crisisWarning.value = false
+        _qualityWarning.value = false
         viewModelScope.launch {
             val current = _draft.value
-            Log.i(
-                TAG,
-                "[Confirm] save sys=${current.systolic} dia=${current.diastolic} " +
-                    "pulse=${current.pulse ?: -1} src=${current.source} conf=${current.confidence}",
-            )
             try {
+                // Compare before writing photos/records. Existing records are never blocked on edit.
+                // Crisis acknowledgement takes precedence over this routine consistency hint.
+                if (!isEditing && !acceptQuality && current.systolic < 180 && current.diastolic < 120) {
+                    val memberId = current.memberId.ifBlank { members.ownerId() }
+                    val recent = repo.observeRange(
+                        memberId,
+                        current.timestamp.minusSeconds(MeasurementQuality.WINDOW_MINUTES * 60),
+                        current.timestamp,
+                    ).first()
+                    if (MeasurementQuality.shouldRemeasure(current.toReading(null).copy(memberId = memberId), recent)) {
+                        _qualityWarning.value = true
+                        _saving.value = false
+                        return@launch
+                    }
+                }
                 val photoFilename = current.photo?.let { writePhotoToDisk(it) } ?: current.photoFilename
                 val reading = if (editingId != null) {
                     BpReading(
@@ -176,7 +195,10 @@ class ConfirmReadingViewModel(
                 } else {
                     onDone()
                 }
-            } catch (e: Throwable) {
+            } catch (cancelled: CancellationException) {
+                _saving.value = false
+                throw cancelled
+            } catch (e: Exception) {
                 Log.e(TAG, "[Confirm] save failed: ${e.message}", e)
                 // 保留草稿並顯示錯誤,讓使用者可以重試
                 _saving.value = false

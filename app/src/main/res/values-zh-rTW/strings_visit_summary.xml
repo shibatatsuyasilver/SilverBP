@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="visit_summary_title">看診摘要</string>
+    <string name="visit_summary_days">%1$d 天</string>
+    <string name="visit_summary_error">無法載入摘要，請重試。</string>
+    <string name="visit_summary_retry">重試</string>
+    <string name="visit_summary_share_notice">摘要含健康資訊，請確認內容後再選擇分享對象。</string>
+    <string name="bp_quality_rest">量測前請先坐著安靜休息 5 分鐘，手臂保持支撐。兩次量測請至少間隔 1 分鐘。</string>
+    <string name="bp_quality_title">建議再次量測</string>
+    <string name="bp_quality_body">這次與 10 分鐘內前一筆讀數相差超過 10 mmHg。請確認姿勢與壓脈帶，至少間隔 1 分鐘後再量一次。這是讀數一致性提醒，不作診斷；仍可保留這筆紀錄。</string>
+    <string name="bp_quality_remeasure">返回重測</string>
+    <string name="bp_quality_save_anyway">仍要儲存</string>
+</resources>

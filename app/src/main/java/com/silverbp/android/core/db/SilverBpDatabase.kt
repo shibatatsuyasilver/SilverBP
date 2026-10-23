@@ -42,7 +42,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         GlucoseReadingEntity::class,
         WeightLogEntity::class,
     ],
-    version = 22,
+    version = SilverBpDatabase.VERSION,
     exportSchema = true,
 )
 abstract class SilverBpDatabase : RoomDatabase() {
@@ -69,6 +69,7 @@ abstract class SilverBpDatabase : RoomDatabase() {
     abstract fun weightDao(): WeightDao
 
     companion object {
+        const val VERSION = 22
         const val DB_NAME = "silverbp.db"
         private const val TAG = "SilverBpDatabase"
 

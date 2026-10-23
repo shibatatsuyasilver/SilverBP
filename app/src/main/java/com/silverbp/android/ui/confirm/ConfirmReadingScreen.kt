@@ -98,6 +98,7 @@ fun ConfirmReadingScreen(
     val saving by vm.saving.collectAsStateWithLifecycle()
     val saveError by vm.saveError.collectAsStateWithLifecycle()
     val crisisWarning by vm.crisisWarning.collectAsStateWithLifecycle()
+    val qualityWarning by vm.qualityWarning.collectAsStateWithLifecycle()
     val activeMembers by vm.activeMembers.collectAsStateWithLifecycle()
 
     val isEditing = remember(readingIdArg) {
@@ -150,6 +151,9 @@ fun ConfirmReadingScreen(
                 .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
+            if (!isEditing) {
+                StandardCard { Text(stringResource(R.string.bp_quality_rest)) }
+            }
             saveError?.let { msg ->
                 Text(
                     msg,
@@ -324,6 +328,24 @@ fun ConfirmReadingScreen(
             dismissButton = {
                 TextButton(onClick = { showDeleteDialog = false }) {
                     Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+
+    if (qualityWarning) {
+        AlertDialog(
+            onDismissRequest = vm::clearQualityWarning,
+            title = { Text(stringResource(R.string.bp_quality_title)) },
+            text = { Text(stringResource(R.string.bp_quality_body)) },
+            confirmButton = {
+                TextButton(onClick = vm::clearQualityWarning) {
+                    Text(stringResource(R.string.bp_quality_remeasure))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.save(onSaved, acceptQuality = true) }) {
+                    Text(stringResource(R.string.bp_quality_save_anyway))
                 }
             },
         )

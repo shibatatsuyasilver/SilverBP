@@ -4,6 +4,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.silverbp.android.chat.chatFailureMessage
+import com.silverbp.android.chat.chatOptional
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import com.silverbp.android.chat.ChatMessage
 import com.silverbp.android.chat.ChatRepository
 import com.silverbp.android.chat.ChatSessionSummary
@@ -213,53 +218,56 @@ class ChatViewModel(
                 )
             }
 
-            // 1. Persist user turn.
-            repo.appendUser(sessionId, trimmed, image)
-
-            // 2. Build system block from settings (persona override + records toggle).
-            val settingsSnap = settings.flow.first()
-            val persona = settingsSnap.chatPersona.ifBlank { CHAT_SYSTEM_PERSONA }
-            val recordsContext = if (settingsSnap.chatIncludeRecordsContext) {
-                runCatching { recordsContextBuilder.build() }.getOrElse { "" }
-            } else {
-                ""
-            }
-            val systemBlock = buildString {
-                appendLine(persona)
-                if (recordsContext.isNotBlank()) {
-                    appendLine()
-                    appendLine(recordsContext)
-                }
-            }.trim()
-
-            val historyDb = repo.messagesFor(sessionId)
-            // Premium tiering (Phase 3): Premium keeps the full context window;
-            // a free production user gets a narrower one. isPremium() is read here
-            // (not cached) so a runtime entitlement change is picked up on the next
-            // send and can never crash if settings shift. While not enforced this
-            // is always premium → identical budget to today.
-            val fullBudget = (settingsSnap.maxNumTokens - reservedOutputTokens).coerceAtLeast(256)
-            val budget = if (entitlements.isPremium()) {
-                fullBudget
-            } else {
-                (fullBudget / freeContextDivisor).coerceAtLeast(256)
-            }
-            val transcript = ChatTranscriptBuilder.build(systemBlock, historyDb, budget)
-
-            // 3. Insert assistant placeholder we'll stream into.
-            val assistantId = repo.appendAssistantPlaceholder(sessionId)
-            _ui.update { it.copy(streamingAssistantId = assistantId, streamingText = "") }
-
-            // 4. Stream from the active backend.
-            val recognizer: ChatRecognizer = ChatRecognizerFactory.current()
+            val generationJob = currentCoroutineContext()[Job]
+            var assistantId: String? = null
             val acc = StringBuilder()
             try {
+                // 1. Persist user turn.
+                repo.appendUser(sessionId, trimmed, image)
+
+                // 2. Build system block from settings (persona override + records toggle).
+                val settingsSnap = settings.flow.first()
+                val persona = settingsSnap.chatPersona.ifBlank { CHAT_SYSTEM_PERSONA }
+                val recordsContext = if (settingsSnap.chatIncludeRecordsContext) {
+                    chatOptional { recordsContextBuilder.build() }.orEmpty()
+                } else {
+                    ""
+                }
+                val systemBlock = buildString {
+                    appendLine(persona)
+                    if (recordsContext.isNotBlank()) {
+                        appendLine()
+                        appendLine(recordsContext)
+                    }
+                }.trim()
+
+                val historyDb = repo.messagesFor(sessionId)
+                // Premium tiering (Phase 3): Premium keeps the full context window;
+                // a free production user gets a narrower one. isPremium() is read here
+                // (not cached) so a runtime entitlement change is picked up on the next
+                // send and can never crash if settings shift. While not enforced this
+                // is always premium → identical budget to today.
+                val fullBudget = (settingsSnap.maxNumTokens - reservedOutputTokens).coerceAtLeast(256)
+                val budget = if (entitlements.isPremium()) {
+                    fullBudget
+                } else {
+                    (fullBudget / freeContextDivisor).coerceAtLeast(256)
+                }
+                val transcript = ChatTranscriptBuilder.build(systemBlock, historyDb, budget)
+
+                // 3. Insert assistant placeholder we'll stream into.
+                val responseId = repo.appendAssistantPlaceholder(sessionId)
+                assistantId = responseId
+                _ui.update { it.copy(streamingAssistantId = assistantId, streamingText = "") }
+
+                // 4. Stream from the active backend.
+                val recognizer: ChatRecognizer = ChatRecognizerFactory.current()
                 if (!recognizer.isReady()) {
                     val msg = when (_ui.value.backend) {
                         RecognitionBackend.Cloud -> ServiceLocator.context.getString(R.string.chat_err_no_api_key)
                         else -> ServiceLocator.context.getString(R.string.chat_err_model_not_ready)
                     }
-                    repo.updateAssistantText(assistantId, msg)
+                    repo.updateAssistantText(responseId, msg)
                     _ui.update {
                         it.copy(
                             streamingText = msg,
@@ -280,41 +288,29 @@ class ChatViewModel(
                     acc.append(delta)
                     val snapshot = acc.toString()
                     _ui.update { it.copy(streamingText = snapshot) }
-                    repo.updateAssistantText(assistantId, snapshot)
+                    repo.updateAssistantText(responseId, snapshot)
                 }
                 if (acc.isEmpty()) {
                     val fallback = ServiceLocator.context.getString(R.string.chat_empty_response)
-                    repo.updateAssistantText(assistantId, fallback)
+                    repo.updateAssistantText(responseId, fallback)
                 }
-            } catch (t: Throwable) {
-                // Network failures (no connectivity, DNS, timeout) reach here for
-                // the Cloud backend — show a plain, actionable message rather than
-                // a raw Java exception string for elderly users.
-                val msg = if (t is java.io.IOException) {
-                    ServiceLocator.context.getString(R.string.chat_err_network)
-                } else {
-                    ServiceLocator.context.getString(R.string.chat_err_response, t.message ?: t.javaClass.simpleName)
+                // Only complete answers may trigger title generation.
+                if (acc.isNotEmpty()) {
+                    maybeAutoTitle(sessionId, trimmed, acc.toString(), recognizer)
                 }
-                repo.updateAssistantText(assistantId, msg)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                val msg = ServiceLocator.context.getString(chatFailureMessage(error))
+                // Keep the partial answer, clearly marked as incomplete; never append a retry.
+                assistantId?.let { id ->
+                    repo.updateAssistantText(id, if (acc.isEmpty()) msg else "$acc\n\n$msg")
+                }
                 _ui.update { it.copy(errorMessage = msg) }
             } finally {
-                _ui.update {
-                    it.copy(
-                        streamingAssistantId = null,
-                        streamingText = "",
-                        isGenerating = false,
-                    )
-                }
-
-                // 5. Auto-title: only after a successful first turn pair on a default-titled session.
-                if (acc.isNotEmpty()) {
-                    maybeAutoTitle(
-                        sessionId = sessionId,
-                        firstUserMsg = trimmed,
-                        firstAssistantMsg = acc.toString(),
-                        recognizer = recognizer,
-                    )
-                }
+                // A cancelled old session must not clear a newer request's state.
+                if (currentJob == generationJob) clearStreamingState()
             }
         }
     }

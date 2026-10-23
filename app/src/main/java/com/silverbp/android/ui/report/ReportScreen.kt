@@ -37,6 +37,7 @@ import com.silverbp.android.ui.theme.AppSpacing
 @Composable
 fun ReportScreen(
     onClose: () -> Unit = {},
+    onOpenVisitSummary: () -> Unit = {},
     vm: ReportViewModel = viewModel(),
 ) {
     val context = LocalContext.current
@@ -65,6 +66,13 @@ fun ReportScreen(
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
             RangeChips(state.range, vm::setRange)
+
+            ExpressiveSecondaryButton(
+                text = stringResource(R.string.visit_summary_title),
+                onClick = onOpenVisitSummary,
+                icon = Icons.Filled.Description,
+                fillWidth = true,
+            )
 
             StandardCard(
                 title = stringResource(R.string.report_title),

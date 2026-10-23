@@ -657,9 +657,6 @@ object ServiceLocator {
             localNodeIdHex = "%016x".format(pairingKeyStore.loadOrCreateNodeId()),
             appVersionName = BuildConfig.VERSION_NAME,
             appVersionCode = BuildConfig.VERSION_CODE,
-            // Room schema version — keep in lock-step with SilverBpDatabase.
-            // 升 schema 時改這裡(備份檔頭會記下,匯入時做相容處理).
-            schemaVersion = 21,
             // 向後相容:匯入 pre-v18 (無 member 表) 備份時合成 owner,
             // 讓無 memberId 的讀數歸 owner。
             ensureOwnerId = { memberRepository.ownerId() },

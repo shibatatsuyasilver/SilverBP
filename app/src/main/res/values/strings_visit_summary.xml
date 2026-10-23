@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="visit_summary_title">Visit summary</string>
+    <string name="visit_summary_days">%1$d days</string>
+    <string name="visit_summary_error">Could not load the summary. Please retry.</string>
+    <string name="visit_summary_retry">Retry</string>
+    <string name="visit_summary_share_notice">This summary includes health information. Review it before choosing who to share with.</string>
+    <string name="bp_quality_rest">Before measuring, sit quietly for 5 minutes with your arm supported. Take readings at least 1 minute apart.</string>
+    <string name="bp_quality_title">Consider measuring again</string>
+    <string name="bp_quality_body">This reading differs from the previous reading within 10 minutes by more than 10 mmHg. Check your posture and cuff, wait at least 1 minute, and measure again. This is a consistency reminder, not a diagnosis. You can still save this reading.</string>
+    <string name="bp_quality_remeasure">Back to remeasure</string>
+    <string name="bp_quality_save_anyway">Save this reading</string>
+</resources>

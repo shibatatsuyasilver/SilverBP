@@ -82,7 +82,6 @@ import com.silverbp.android.ui.nutrition.NutritionScreen
 import com.silverbp.android.ui.onboarding.LinkAccountScreen
 import com.silverbp.android.ui.onboarding.OnboardingModelScreen
 import com.silverbp.android.ui.onboarding.OnboardingNicknameScreen
-import com.silverbp.android.ui.report.ReportScreen
 import com.silverbp.android.ui.settings.SettingsScreen
 import com.silverbp.android.ui.strength.WorkoutSessionScreen
 import com.silverbp.android.ui.strength.WorkoutSummaryScreen
@@ -419,9 +418,7 @@ fun AppNavHost() {
                 onBack = { rootNav.popBackStack() },
             )
         }
-        composable(Routes.REPORT) {
-            ReportScreen(onClose = { rootNav.popBackStack() })
-        }
+        reportRoutes(rootNav)
         composable(Routes.PREMIUM) {
             com.silverbp.android.ui.premium.PremiumScreen(onClose = { rootNav.popBackStack() })
         }
@@ -710,4 +707,3 @@ private fun NavGraphBuilder.tabsGraph(rootNav: NavHostController, tabsNav: NavHo
         )
     }
 }
-

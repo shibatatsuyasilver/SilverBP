@@ -86,6 +86,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val SETTINGS_ADVANCED = "settings/advanced"
     const val REPORT = "report"
+    const val VISIT_SUMMARY = "visit-summary"
     const val PREMIUM = "premium"
 
     // AI assistant chat — opened from the floating pill on HomeWithTabs (not a tab).

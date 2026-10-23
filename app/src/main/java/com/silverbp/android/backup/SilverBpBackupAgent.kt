@@ -64,21 +64,6 @@ class SilverBpBackupAgent : BackupAgent() {
     }
 
     /**
-     * 判定 [destination] 是否為不接受系統還原的健康敏感檔案. 比對檔名即可 ——
-     * 這些名稱在 app 私有資料夾內各自唯一.
-     */
-    private fun isHealthSensitive(destination: File): Boolean {
-        val name = destination.name
-        // Room DB + SQLCipher sidecar(-wal / -shm / -journal).
-        if (name == DB_NAME || name.startsWith("$DB_NAME-")) return true
-        // 健康 / 設定相關 DataStore 偏好.
-        if (name in SENSITIVE_DATASTORE_FILES) return true
-        // Keystore 加密的 marker 偏好(EncryptedSharedPreferences, 檔名帶 .xml).
-        if (name in SENSITIVE_KEYSTORE_PREFS) return true
-        return false
-    }
-
-    /**
      * 把這個 restore entry 的 [size] bytes 從串流讀掉但不落地任何檔案. 等同
      * super(`FullBackup.restoreFile`)的讀取行為,只是丟棄而非寫回 ——
      * 維持後續 tar entry 的框架不錯位. 不關閉 fd(由 framework 擁有/關閉).
@@ -116,8 +101,23 @@ class SilverBpBackupAgent : BackupAgent() {
     companion object {
         private const val TAG = "SilverBpBackupAgent"
 
+        /**
+         * 判定 [destination] 是否為不接受系統還原的健康敏感檔案. 比對檔名即可 ——
+         * 這些名稱在 app 私有資料夾內各自唯一.
+         */
+        internal fun isHealthSensitive(destination: File): Boolean {
+            val name = destination.name
+            // Room DB, migration/backup copies (.bak / .mig), and all their sidecars.
+            if (name == DB_NAME || name.startsWith("$DB_NAME-") || name.startsWith("$DB_NAME.")) return true
+            // 健康 / 設定相關 DataStore 偏好.
+            if (name in SENSITIVE_DATASTORE_FILES) return true
+            // Keystore 加密的 marker 偏好(EncryptedSharedPreferences, 檔名帶 .xml).
+            if (name in SENSITIVE_KEYSTORE_PREFS) return true
+            return false
+        }
+
         /** Room DB file name; -wal / -shm / -journal sidecar share this prefix. */
-        private const val DB_NAME = "silverbp.db"
+        private const val DB_NAME = com.silverbp.android.core.db.SilverBpDatabase.DB_NAME
 
         /** DataStore preference files holding settings / health-related state. */
         private val SENSITIVE_DATASTORE_FILES = setOf(

@@ -1,5 +1,6 @@
 package com.silverbp.android.backup
 
+import com.silverbp.android.core.db.SilverBpDatabase
 import com.silverbp.android.sync.engine.SyncRecord
 import com.silverbp.android.sync.transport.CborReader
 import com.silverbp.android.sync.transport.CborWriter
@@ -72,7 +73,7 @@ object BackupCodec {
         val formatVersion: Int,
         val sourcePlatform: String,
         val sourceAppVer: String,
-        val schemaVersion: Int,
+        val schemaVersion: Int = SilverBpDatabase.VERSION,
         val contentVersion: Int,
         val createdAtMs: Long,
         val payloadSize: Long,
@@ -102,7 +103,7 @@ object BackupCodec {
     data class Manifest(
         val manifestVersion: Int,
         val sourcePlatform: String,
-        val schemaVersion: Int,
+        val schemaVersion: Int = SilverBpDatabase.VERSION,
         val hlcNodeIdHex: String,
         val includesChat: Boolean,
     )

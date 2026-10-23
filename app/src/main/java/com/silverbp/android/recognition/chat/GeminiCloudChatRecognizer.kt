@@ -7,11 +7,15 @@ import com.silverbp.android.recognition.GeminiContent
 import com.silverbp.android.recognition.GeminiInlineData
 import com.silverbp.android.recognition.GeminiPart
 import com.silverbp.android.recognition.decodeFileWithExif
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -21,9 +25,8 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
-
-private const val TAG = "GeminiCloudChat"
 
 /**
  * Free-form chat recognizer that calls Gemini's REST `:streamGenerateContent`.
@@ -32,20 +35,19 @@ private const val TAG = "GeminiCloudChat"
  * (now `internal`) so we have a single source of truth for the request shape.
  *
  * Streaming uses Server-Sent-Events (`?alt=sse`). Each SSE chunk's
- * `candidates[0].content.parts[*].text` is emitted as a delta. If the API key
- * isn't authorised for `:streamGenerateContent`, the request 4xx-fails and we
- * fall back once to `:generateContent` non-streaming and emit a single chunk.
+ * `candidates[0].content.parts[*].text` is emitted as a delta. Unsupported
+ * streaming endpoints or network failures before visible output may fall back
+ * once to `:generateContent`. Partial answers and cancellations are never retried.
  */
 class GeminiCloudChatRecognizer(
     private val apiKey: String,
     private val modelId: String,
-) : ChatRecognizer {
-
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
-        .build()
+        .build(),
+) : ChatRecognizer {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -93,54 +95,54 @@ class GeminiCloudChatRecognizer(
         )
         val payload = json.encodeToString(ChatRequest.serializer(), body)
 
-        val needsCleanup = isGemmaCloudModel(modelId)
-        if (needsCleanup) {
-            // Gemma cloud's verbose default style benefits from buffer-then-clean.
-            // The user sees a single "thinking" indicator until the full clean
-            // answer is ready, instead of watching CoT preamble stream in.
-            val raw = runCatching { collectFullResponse(payload) }
-                .getOrElse { t ->
-                    android.util.Log.w(
-                        TAG,
-                        "[Cloud] stream failed: ${t.javaClass.simpleName}: ${t.message}; trying non-stream",
-                    )
-                    // No inner catch: if the non-stream retry also fails (e.g.
-                    // network down) let it propagate so ChatViewModel surfaces a
-                    // localized network error instead of an empty "(no content)" bubble.
-                    generateContentOnce(payload)
-                }
-            val cleaned = stripCotPreambleIfPresent(raw)
-            if (cleaned.isNotEmpty()) emit(cleaned)
-            return@flow
-        }
-
-        val streamed = runCatching { streamSse(this, payload) }
-            .getOrElse { t ->
-                android.util.Log.w(
-                    TAG,
-                    "[Cloud] stream failed: ${t.javaClass.simpleName}: ${t.message}; falling back",
-                )
-                false
-            }
-
-        if (!streamed) {
-            emit(generateContentOnce(payload))
+        if (isGemmaCloudModel(modelId)) {
+            // Buffer before cleanup; no partial answer has been shown yet.
+            val buffer = StringBuilder()
+            streamWithFallback(object : FlowCollector<String> {
+                override suspend fun emit(value: String) { buffer.append(value) }
+            }, payload, buffered = true)
+            val cleaned = stripCotPreambleIfPresent(buffer.toString())
+            if (cleaned.isBlank()) throw SerializationException("Empty chat response")
+            emit(cleaned)
+        } else {
+            streamWithFallback(this, payload)
         }
     }.flowOn(Dispatchers.IO)
 
     private fun isGemmaCloudModel(modelId: String): Boolean =
         modelId.lowercase().startsWith("gemma-")
 
-    /** Stream SSE into a single concatenated string. Used when we plan to post-process. */
-    private suspend fun collectFullResponse(payload: String): String {
-        val buf = StringBuilder()
+    private suspend fun streamWithFallback(
+        collector: FlowCollector<String>,
+        payload: String,
+        buffered: Boolean = false,
+    ) {
+        var emitted = false
+        val pending = StringBuilder()
         val sink = object : FlowCollector<String> {
-            override suspend fun emit(value: String) { buf.append(value) }
+            override suspend fun emit(value: String) {
+                if (buffered) pending.append(value) else {
+                    // Mark before calling downstream: a collector failure must not retry.
+                    emitted = true
+                    collector.emit(value)
+                }
+            }
         }
-        val ok = streamSse(sink, payload)
-        if (ok) return buf.toString()
-        // Stream wasn't available; fall back to non-stream.
-        return generateContentOnce(payload)
+        val streamed = try {
+            streamSse(sink, payload)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (network: IOException) {
+            currentCoroutineContext().ensureActive()
+            if (emitted) throw network
+            false
+        }
+        currentCoroutineContext().ensureActive()
+        if (!streamed) {
+            collector.emit(generateContentOnce(payload))
+        } else if (buffered) {
+            collector.emit(pending.toString())
+        }
     }
 
     /**
@@ -252,44 +254,39 @@ class GeminiCloudChatRecognizer(
             .post(payload.toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
-        val response = client.newCall(request).execute()
-        if (!response.isSuccessful) {
-            val errBody = response.body?.string()?.take(500).orEmpty()
-            android.util.Log.w(TAG, "[Cloud] stream HTTP ${response.code}: $errBody")
-            response.close()
-            return false
-        }
-        var emitted = false
-        var totalChars = 0
-        try {
-            response.body?.charStream()?.buffered()?.useLines { lines ->
+        currentCoroutineContext().ensureActive()
+        return client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                // Retry only endpoints that do not support streaming. Never log bodies.
+                if (response.code in setOf(400, 404, 405, 501)) return@use false
+                throw ChatHttpException(response.code)
+            }
+            var emitted = false
+            val reader = response.body?.charStream()?.buffered()
+                ?: throw SerializationException("Missing chat response")
+            reader.useLines { lines ->
                 for (line in lines) {
+                    currentCoroutineContext().ensureActive()
                     if (!line.startsWith("data:")) continue
                     val payloadJson = line.removePrefix("data:").trim()
-                    if (payloadJson.isEmpty() || payloadJson == "[DONE]") continue
-                    val parsed = runCatching {
-                        json.decodeFromString<ChatStreamChunk>(payloadJson)
-                    }.getOrNull() ?: continue
-                    val text = parsed.candidates
-                        ?.firstOrNull()?.content?.parts
-                        ?.mapNotNull { it.text }
-                        ?.joinToString("")
-                        .orEmpty()
+                    if (payloadJson == "[DONE]") break
+                    if (payloadJson.isEmpty()) continue
+                    // Malformed chunks are errors, not silently missing answer fragments.
+                    val parsed = json.decodeFromString<ChatStreamChunk>(payloadJson)
+                    val text = parsed.text()
                     if (text.isNotEmpty()) {
                         collector.emit(text)
                         emitted = true
-                        totalChars += text.length
                     }
                 }
             }
-        } finally {
-            response.close()
+            if (!emitted) throw SerializationException("Empty chat response")
+            true
         }
-        android.util.Log.i(TAG, "[Cloud] stream done emitted=$emitted chars=$totalChars")
-        return emitted
     }
 
-    private fun generateContentOnce(payload: String): String {
+    private suspend fun generateContentOnce(payload: String): String {
+        currentCoroutineContext().ensureActive()
         val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent"
         val request = Request.Builder()
             .url(url)
@@ -297,21 +294,14 @@ class GeminiCloudChatRecognizer(
             .addHeader("Content-Type", "application/json")
             .post(payload.toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        val resp = client.newCall(request).execute()
-        val raw = resp.body?.string().orEmpty()
-        if (!resp.isSuccessful) {
-            android.util.Log.e(TAG, "[Cloud] non-stream HTTP ${resp.code}: ${raw.take(400)}")
-            error("Gemini HTTP ${resp.code}")
+        return client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw ChatHttpException(response.code)
+            val raw = response.body?.string().orEmpty()
+            currentCoroutineContext().ensureActive()
+            val text = json.decodeFromString<ChatStreamChunk>(raw).text()
+            if (text.isBlank()) throw SerializationException("Empty chat response")
+            text
         }
-        val parsed = runCatching { json.decodeFromString<ChatStreamChunk>(raw) }.getOrNull()
-        val text = parsed?.candidates?.firstOrNull()?.content?.parts
-            ?.mapNotNull { it.text }
-            ?.joinToString("")
-            .orEmpty()
-        if (text.isEmpty()) {
-            android.util.Log.w(TAG, "[Cloud] non-stream empty text. body=${raw.take(400)}")
-        }
-        return text
     }
 
     private fun inlineImagePart(path: String): GeminiPart? {
@@ -367,10 +357,15 @@ private data class ThinkingConfig(
 @Serializable
 private data class ChatStreamChunk(
     val candidates: List<ChatCandidate>? = null,
-)
+) {
+    fun text(): String = candidates?.firstOrNull()?.content?.parts
+        ?.mapNotNull { it.text }?.joinToString("").orEmpty()
+}
 
 @Serializable
 private data class ChatCandidate(
     val content: GeminiContent? = null,
     val finishReason: String? = null,
 )
+
+internal class ChatHttpException(val statusCode: Int) : Exception("Gemini HTTP $statusCode")
