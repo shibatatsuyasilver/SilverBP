@@ -46,6 +46,8 @@ object BackupContainer {
 
     /** Header CBOR 最大長度 — u16 上限,留 32 KB 緩衝給未來欄位擴充. */
     const val MAX_HEADER_LEN: Int = 32 * 1024
+    const val MAX_CIPHERTEXT_BYTES: Int = 128 * 1024 * 1024 + 16
+    const val MAX_CONTAINER_BYTES: Int = 12 + MAX_HEADER_LEN + MAX_CIPHERTEXT_BYTES
 
     /** 解析後的容器(header + 加密 payload bytes). */
     data class Parsed(
@@ -76,6 +78,7 @@ object BackupContainer {
         require(headerCbor.size <= MAX_HEADER_LEN) {
             "header too large: ${headerCbor.size} bytes (max $MAX_HEADER_LEN)"
         }
+        require(payloadCiphertext.size <= MAX_CIPHERTEXT_BYTES) { "Backup exceeds the size limit" }
         out.write(MAGIC)
         out.writeU16BE(FORMAT_VERSION)
         out.writeU16BE(headerCbor.size)
@@ -111,7 +114,7 @@ object BackupContainer {
         }
         val header = ByteArray(headerLen)
         input.readFullyOrThrow(header, "header")
-        val payload = input.readBytes()
+        val payload = input.readBounded(MAX_CIPHERTEXT_BYTES)
         if (payload.isEmpty()) throw IOException("Payload is empty")
         return Parsed(version, header, payload)
     }

@@ -70,6 +70,7 @@ android {
 
     buildTypes {
         release {
+            isDebuggable = false
             buildConfigField("boolean", "PREMIUM_ENFORCED", "true")
             isMinifyEnabled = true
             isShrinkResources = true
@@ -126,6 +127,11 @@ kotlin {
 }
 
 dependencies {
+    constraints {
+        implementation(libs.guava) {
+            because("CVE-2023-2976 and CVE-2026-102554: replace vulnerable transitive Guava")
+        }
+    }
     implementation(project(":sync"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

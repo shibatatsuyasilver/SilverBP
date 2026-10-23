@@ -686,7 +686,7 @@ private fun launchVoice(context: Context, launch: (Intent) -> Unit) {
     }
     runCatching { launch(intent) }
         .onFailure {
-            android.util.Log.w("ChatScreen", "voice intent failed: ${it.message}")
+            android.util.Log.w("ChatScreen", "voice intent failed")
         }
 }
 

@@ -72,7 +72,7 @@ class BillingClientWrapper(
             // No-op: the user backed out of the sheet; entitlement is unchanged.
             Log.d(TAG, "[Billing] purchase flow cancelled by user")
         } else {
-            Log.w(TAG, "[Billing] purchase update error: ${result.responseCode} ${result.debugMessage}")
+            Log.w(TAG, "[Billing] purchase update error")
         }
     }
 
@@ -104,7 +104,7 @@ class BillingClientWrapper(
                 backoffMs = (backoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
             }
         }
-        Log.i(TAG, "[Billing] connection unavailable after $MAX_CONNECT_ATTEMPTS attempts — degrading to empty")
+        Log.i(TAG, "[Billing] connection unavailable after")
         return false
     }
 
@@ -151,7 +151,7 @@ class BillingClientWrapper(
                 if (result.responseCode == BillingClient.BillingResponseCode.OK) {
                     cont.resume(queryResult.productDetailsList)
                 } else {
-                    Log.i(TAG, "[Billing] queryProductDetails empty: ${result.responseCode} ${result.debugMessage}")
+                    Log.i(TAG, "[Billing] queryProductDetails empty")
                     cont.resume(emptyList())
                 }
             }
@@ -180,7 +180,7 @@ class BillingClientWrapper(
                 if (result.responseCode == BillingClient.BillingResponseCode.OK) {
                     cont.resume(list)
                 } else {
-                    Log.i(TAG, "[Billing] queryPurchases unavailable: ${result.responseCode} ${result.debugMessage}")
+                    Log.i(TAG, "[Billing] queryPurchases unavailable")
                     cont.resume(null)
                 }
             }
@@ -209,7 +209,7 @@ class BillingClientWrapper(
         val result = client.launchBillingFlow(activity, flowParams)
         val launched = result.responseCode == BillingClient.BillingResponseCode.OK
         if (!launched) {
-            Log.w(TAG, "[Billing] launchBillingFlow failed: ${result.responseCode} ${result.debugMessage}")
+            Log.w(TAG, "[Billing] launchBillingFlow failed")
         }
         return launched
     }
@@ -234,7 +234,7 @@ class BillingClientWrapper(
             val done = CompletableDeferred<Unit>()
             client.acknowledgePurchase(params) { result ->
                 if (result.responseCode != BillingClient.BillingResponseCode.OK) {
-                    Log.w(TAG, "[Billing] acknowledge failed: ${result.responseCode} ${result.debugMessage}")
+                    Log.w(TAG, "[Billing] acknowledge failed")
                 }
                 done.complete(Unit)
             }

@@ -1,5 +1,6 @@
 package com.silverbp.android.recognition
 
+import com.silverbp.android.core.network.readLimitedText
 import android.graphics.Bitmap
 import android.util.Base64
 import com.silverbp.android.BuildConfig
@@ -24,7 +25,7 @@ import java.util.concurrent.TimeUnit
  * inline (base64 JPEG) — same prompt as the local model so output format /
  * parser logic ([BpResponseParser]) doesn't have to fork.
  *
- * No API-key persistence beyond DataStore (Settings screen).
+ * API keys are Keystore-wrapped in DataStore (Settings screen).
  *
  * @param apiKey  Google AI Studio key (`AIza...`). Get one at https://aistudio.google.com/app/apikey
  * @param modelId Default `gemini-2.5-flash` — fast & cheap. Use `gemini-2.5-pro` for tougher photos.
@@ -37,6 +38,8 @@ class GeminiCloudRecognizer(
 ) : BpRecognizer {
 
     private val client: OkHttpClient = OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
@@ -85,15 +88,14 @@ class GeminiCloudRecognizer(
         } catch (e: java.io.IOException) {
             // No connectivity, DNS failure, or timeout — distinct from a bad
             // payload so the UI can tell the user it's a connection problem.
-            android.util.Log.w(TAG, "[Cloud] network failure: ${e.javaClass.simpleName}: ${e.message}")
+            android.util.Log.w(TAG, "[Cloud] network failure")
             throw BpExtractionError.NetworkError
         }
-        val responseBody = response.body?.string().orEmpty()
+        val responseBody = response.use {
+            if (it.isSuccessful) it.body?.readLimitedText().orEmpty() else ""
+        }
         if (!response.isSuccessful) {
-            android.util.Log.e(
-                TAG,
-                "[Cloud] HTTP ${response.code} model=$modelId body: ${responseBody.take(500)}",
-            )
+            android.util.Log.e(TAG, "[Cloud] request rejected")
             // Surface the status so the UI can distinguish quota (429) / bad key
             // (401/403) from a transient server error.
             throw BpExtractionError.ApiError(response.code)
@@ -102,30 +104,21 @@ class GeminiCloudRecognizer(
         val parsed = try {
             json.decodeFromString<GeminiResponse>(responseBody)
         } catch (e: Exception) {
-            android.util.Log.w(
-                TAG,
-                "[Cloud] envelope decode failed: ${e.message}; body=${responseBody.take(500)}",
-            )
+            android.util.Log.w(TAG, "[Cloud] envelope decode failed")
             throw BpExtractionError.InvalidJson
         }
         val firstCandidate = parsed.candidates?.firstOrNull()
         val rawText = firstCandidate
             ?.content?.parts?.firstOrNull { it.text != null }?.text
             ?: run {
-                android.util.Log.w(
-                    TAG,
-                    "[Cloud] no text in response. finishReason=${firstCandidate?.finishReason ?: "?"}",
-                )
-                android.util.Log.w(TAG, "[Cloud] full body: ${responseBody.take(800)}")
+                android.util.Log.w(TAG, "[Cloud] response has no text")
+                android.util.Log.w(TAG, "[Cloud] response rejected")
                 throw BpExtractionError.InvalidJson
             }
 
-        android.util.Log.i(
-            TAG,
-            "[Cloud] finishReason=${firstCandidate?.finishReason ?: "?"} text len=${rawText.length}",
-        )
+        android.util.Log.i(TAG, "[Cloud] response decoded")
         if (BuildConfig.DEBUG) {
-            android.util.Log.d(TAG, "[Cloud] Final JSON to parse:\n$rawText\n[Cloud] (end)")
+            android.util.Log.d(TAG, "[Cloud] response ready")
         }
 
         BpResponseParser.parse(rawText)
@@ -163,6 +156,8 @@ class GeminiCloudNutritionRecognizer(
     override val backendTag = "ai_cloud"
 
     private val client: OkHttpClient = OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
@@ -207,15 +202,14 @@ class GeminiCloudNutritionRecognizer(
         val response = try {
             client.newCall(request).execute()
         } catch (e: java.io.IOException) {
-            android.util.Log.w(TAG, "[Cloud] nutrition network failure: ${e.javaClass.simpleName}: ${e.message}")
+            android.util.Log.w(TAG, "[Cloud] nutrition network failure")
             throw BpExtractionError.NetworkError
         }
-        val responseBody = response.body?.string().orEmpty()
+        val responseBody = response.use {
+            if (it.isSuccessful) it.body?.readLimitedText().orEmpty() else ""
+        }
         if (!response.isSuccessful) {
-            android.util.Log.e(
-                TAG,
-                "[Cloud] nutrition HTTP ${response.code} model=$modelId body: ${responseBody.take(500)}",
-            )
+            android.util.Log.e(TAG, "[Cloud] nutrition request rejected")
             throw BpExtractionError.ApiError(response.code)
         }
         val parsed = try {
@@ -249,6 +243,8 @@ class GeminiCloudMachineRecognizer(
     override val backendTag = "ai_cloud"
 
     private val client: OkHttpClient = OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
@@ -294,15 +290,14 @@ class GeminiCloudMachineRecognizer(
         val response = try {
             client.newCall(request).execute()
         } catch (e: java.io.IOException) {
-            android.util.Log.w(TAG, "[Cloud] machine network failure: ${e.javaClass.simpleName}: ${e.message}")
+            android.util.Log.w(TAG, "[Cloud] machine network failure")
             throw BpExtractionError.NetworkError
         }
-        val responseBody = response.body?.string().orEmpty()
+        val responseBody = response.use {
+            if (it.isSuccessful) it.body?.readLimitedText().orEmpty() else ""
+        }
         if (!response.isSuccessful) {
-            android.util.Log.e(
-                TAG,
-                "[Cloud] machine HTTP ${response.code} model=$modelId body: ${responseBody.take(500)}",
-            )
+            android.util.Log.e(TAG, "[Cloud] machine request rejected")
             throw BpExtractionError.ApiError(response.code)
         }
         val parsed = try {
@@ -336,6 +331,8 @@ class GeminiCloudGlucoseRecognizer(
     override val backendTag = "ai_cloud"
 
     private val client: OkHttpClient = OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
@@ -381,15 +378,14 @@ class GeminiCloudGlucoseRecognizer(
         val response = try {
             client.newCall(request).execute()
         } catch (e: java.io.IOException) {
-            android.util.Log.w(TAG, "[Cloud] glucose network failure: ${e.javaClass.simpleName}: ${e.message}")
+            android.util.Log.w(TAG, "[Cloud] glucose network failure")
             throw BpExtractionError.NetworkError
         }
-        val responseBody = response.body?.string().orEmpty()
+        val responseBody = response.use {
+            if (it.isSuccessful) it.body?.readLimitedText().orEmpty() else ""
+        }
         if (!response.isSuccessful) {
-            android.util.Log.e(
-                TAG,
-                "[Cloud] glucose HTTP ${response.code} model=$modelId body: ${responseBody.take(500)}",
-            )
+            android.util.Log.e(TAG, "[Cloud] glucose request rejected")
             throw BpExtractionError.ApiError(response.code)
         }
         val parsed = try {
@@ -425,6 +421,8 @@ class GeminiCloudWeightRecognizer(
     override val backendTag = "ai_cloud"
 
     private val client: OkHttpClient = OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
@@ -470,15 +468,14 @@ class GeminiCloudWeightRecognizer(
         val response = try {
             client.newCall(request).execute()
         } catch (e: java.io.IOException) {
-            android.util.Log.w(TAG, "[Cloud] weight network failure: ${e.javaClass.simpleName}: ${e.message}")
+            android.util.Log.w(TAG, "[Cloud] weight network failure")
             throw BpExtractionError.NetworkError
         }
-        val responseBody = response.body?.string().orEmpty()
+        val responseBody = response.use {
+            if (it.isSuccessful) it.body?.readLimitedText().orEmpty() else ""
+        }
         if (!response.isSuccessful) {
-            android.util.Log.e(
-                TAG,
-                "[Cloud] weight HTTP ${response.code} model=$modelId body: ${responseBody.take(500)}",
-            )
+            android.util.Log.e(TAG, "[Cloud] weight request rejected")
             throw BpExtractionError.ApiError(response.code)
         }
         val parsed = try {

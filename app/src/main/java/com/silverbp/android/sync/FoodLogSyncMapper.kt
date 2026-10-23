@@ -1,5 +1,7 @@
 package com.silverbp.android.sync
 
+import com.silverbp.android.core.PrivateImageFiles
+
 import com.silverbp.android.core.db.FoodLogDao
 import com.silverbp.android.core.db.FoodLogEntity
 import com.silverbp.android.core.db.SyncDao
@@ -115,7 +117,7 @@ class FoodLogSyncMapper(
             mealTypeRaw = extractString(p, Field.MEAL_TYPE_RAW),
             inputMethodRaw = extractString(p, Field.INPUT_METHOD_RAW),
             description = extractString(p, Field.DESCRIPTION),
-            photoFilename = optionalString(p, Field.PHOTO_FILENAME),
+            photoFilename = PrivateImageFiles.checkedPhotoName(optionalString(p, Field.PHOTO_FILENAME)),
             barcode = optionalString(p, Field.BARCODE),
             productName = optionalString(p, Field.PRODUCT_NAME),
             itemsJson = extractString(p, Field.ITEMS_JSON).ifEmpty { "[]" },

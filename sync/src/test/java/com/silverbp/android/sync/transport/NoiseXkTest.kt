@@ -7,6 +7,36 @@ import org.junit.Test
 
 class NoiseXkTest {
 
+    @Test fun transport_requires_a_complete_handshake_and_cannot_reset_nonces() {
+        val a = NoiseXk.generateKeyPair()
+        val b = NoiseXk.generateKeyPair()
+        val initiator = NoiseXkHandshake(NoiseXkHandshake.Role.INITIATOR, a, b.publicKey)
+        val responder = NoiseXkHandshake(NoiseXkHandshake.Role.RESPONDER, b, a.publicKey)
+        assertThrows(IllegalStateException::class.java) { initiator.transportCiphers() }
+        val (_, m2) = responder.readFirstAndWriteSecond(initiator.writeFirst())
+        assertThrows(IllegalStateException::class.java) { responder.transportCiphers() }
+        initiator.readSecond(m2)
+        responder.readThird(initiator.writeThird())
+        initiator.transportCiphers()
+        responder.transportCiphers()
+        assertThrows(IllegalStateException::class.java) { initiator.transportCiphers() }
+        assertThrows(IllegalStateException::class.java) { responder.transportCiphers() }
+    }
+
+    @Test fun replay_or_reordering_fails_authentication_and_closes_cipher_state() {
+        val key = ByteArray(32) { it.toByte() }
+        val sender = NoiseCipherState(key)
+        val receiver = NoiseCipherState(key)
+        val first = sender.encrypt(byteArrayOf(), "one".toByteArray())
+        val second = sender.encrypt(byteArrayOf(), "two".toByteArray())
+        assertArrayEquals("one".toByteArray(), receiver.decrypt(byteArrayOf(), first))
+        assertThrows(NoiseXk.NoiseException.DecryptionFailed::class.java) { receiver.decrypt(byteArrayOf(), first) }
+        assertThrows(IllegalStateException::class.java) { receiver.decrypt(byteArrayOf(), second) }
+        assertThrows(NoiseXk.NoiseException.DecryptionFailed::class.java) {
+            NoiseCipherState(key).decrypt(byteArrayOf(), second)
+        }
+    }
+
     @Test
     fun full_three_message_handshake_and_transport() {
         val responderStatic = NoiseXk.generateKeyPair()

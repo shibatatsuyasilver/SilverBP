@@ -62,11 +62,7 @@ object GemmaChatService {
                         }
                     }
                 val elapsed = SystemClock.elapsedRealtime() - tStart
-                android.util.Log.i(
-                    TAG,
-                    "[Chat] turns=${messages.size} hasImage=${latestImage != null} " +
-                        "respChars=${acc.length} chunks=$chunks elapsedMs=$elapsed",
-                )
+                android.util.Log.i(TAG, "[Chat] request prepared")
             }
         }
     }.flowOn(Dispatchers.Default)

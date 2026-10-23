@@ -77,6 +77,16 @@ class MedicationMarkTakenTest {
     }
 
     @Test
+    fun out_of_range_time_and_oversized_identifiers_are_rejected() {
+        assertNull(build(scheduledHour = 24))
+        assertNull(build(scheduledMinute = -1))
+        assertNull(build(scheduledMinute = 60))
+        assertNull(build(medicationId = "m".repeat(129)))
+        assertNull(build(scheduleId = "s".repeat(129)))
+        assertNotNull(build(scheduledHour = 23, scheduledMinute = 59))
+    }
+
+    @Test
     fun minute_zero_default_is_valid() {
         val dose = build(scheduledMinute = 0)
         assertNotNull(dose)

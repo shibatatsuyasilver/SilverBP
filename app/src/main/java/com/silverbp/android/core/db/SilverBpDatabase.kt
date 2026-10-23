@@ -142,11 +142,18 @@ abstract class SilverBpDatabase : RoomDatabase() {
                 // Repair a swap interrupted by process death BEFORE Room opens
                 // the file (cheap: one File.exists() in the normal path).
                 DbCipherMigration.reconcileSwapOnStartup(appContext, keyStore)
+                val existing = appContext.getDatabasePath(DB_NAME)
+                if (existing.exists() && existing.length() >= 16) {
+                    check(keyStore.isDbEncrypted() == DbCipherMigration.looksEncrypted(existing)) {
+                        "Database encryption state is inconsistent"
+                    }
+                }
                 if (keyStore.isDbEncrypted()) {
                     System.loadLibrary("sqlcipher")
                     builder.openHelperFactory(
                         SupportOpenHelperFactory(
-                            keyStore.getOrCreatePassphrase().toByteArray(Charsets.US_ASCII),
+                            (if (appContext.getDatabasePath(DB_NAME).exists()) keyStore.requirePassphrase()
+                            else keyStore.getOrCreatePassphrase()).toByteArray(Charsets.US_ASCII),
                         ),
                     )
                 }
@@ -156,7 +163,7 @@ abstract class SilverBpDatabase : RoomDatabase() {
                     keyStoreResult.exceptionOrNull(),
                 )
             } else {
-                Log.w(TAG, "DbKeyStore unavailable — opening plain DB", keyStoreResult.exceptionOrNull())
+                Log.w(TAG, "DbKeyStore unavailable — opening plain DB")
             }
 
             return builder.build()

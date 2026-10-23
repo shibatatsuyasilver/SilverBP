@@ -207,7 +207,7 @@ class ConfirmReadingViewModel(
                 _saving.value = false
                 throw cancelled
             } catch (e: Exception) {
-                Log.e(TAG, "[Confirm] save failed: ${e.message}", e)
+                Log.e(TAG, "[Confirm] save failed")
                 // 保留草稿並顯示錯誤,讓使用者可以重試
                 _saving.value = false
                 _saveError.value = context.getString(R.string.confirm_save_failed, e.message ?: context.getString(R.string.err_unknown))
@@ -220,7 +220,7 @@ class ConfirmReadingViewModel(
         val id = editingId ?: return onDone()
         viewModelScope.launch {
             runCatching { repo.delete(id) }
-                .onFailure { Log.e(TAG, "[Confirm] delete failed: ${it.message}", it) }
+                .onFailure { Log.e(TAG, "[Confirm] delete failed") }
             onDone()
         }
     }

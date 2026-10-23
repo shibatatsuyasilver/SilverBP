@@ -23,7 +23,7 @@ class EntitlementRevalidationWorker(
             .fold(
                 onSuccess = { Result.success() },
                 onFailure = { t ->
-                    Log.w(TAG, "[Entitlement] revalidation failed; will retry", t)
+                    Log.w(TAG, "[Entitlement] revalidation failed; will retry")
                     Result.retry()
                 },
             )

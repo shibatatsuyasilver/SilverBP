@@ -57,7 +57,7 @@ class BpAnomalyWatcher(
                 .debounce(500)
                 .collect {
                     runCatching { detectAndMaybePost() }
-                        .onFailure { Log.w(TAG, "[Anomaly] watcher tick failed", it) }
+                        .onFailure { Log.w(TAG, "[Anomaly] watcher tick failed") }
                 }
         }
     }
@@ -74,7 +74,7 @@ class BpAnomalyWatcher(
         CoachNotifier.postAnomaly(context, event.severity)
         lastFiredAtMillis = now
         prefs.edit().putLong(KEY_LAST_TRIGGERED, event.triggeredAtMillis).apply()
-        Log.i(TAG, "[Anomaly] posted ${event.severity.raw} at $now (window=${event.triggeredAtMillis})")
+        Log.i(TAG, "[Anomaly] posted")
     }
 
     companion object {

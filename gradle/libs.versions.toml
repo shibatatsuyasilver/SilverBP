@@ -18,7 +18,9 @@ serialization = "1.7.3"
 
 room = "2.7.0"
 datastore = "1.1.1"
-sqlcipher = "4.6.1"
+# SQLite 3.50.4 baseline fixes CVE-2025-29087/3277, 6965 and 7709.
+# Native/API/device migration checks are required before release (see audit).
+sqlcipher = "4.10.0"
 sqlite = "2.4.0"
 biometric = "1.1.0"
 camerax = "1.4.0"
@@ -33,6 +35,7 @@ healthConnect = "1.1.0"
 vico = "2.0.0-alpha.28"
 coil = "2.7.0"
 okhttp = "4.12.0"
+guava = "33.7.2-android"
 argon2kt = "1.6.0"
 
 hiltNavigationCompose = "1.2.0"
@@ -116,6 +119,7 @@ vico-core = { group = "com.patrykandpatrick.vico", name = "core", version.ref = 
 
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+guava = { group = "com.google.guava", name = "guava", version.ref = "guava" }
 
 # Argon2id KDF used to derive the recovery-code KEK for encrypted backups.
 # Bundles libargon2 .so for Android ABIs; ~500 KB APK impact.

@@ -44,8 +44,8 @@ class PeerSyncRunner(
         val coordinator = ServiceLocator.syncCoordinator
         val db = ServiceLocator.database
         val syncDao = db.syncDao()
-        val source = LanSyncAdapters.buildSource(device.deviceId)
-        val sink = LanSyncAdapters.buildSink(device.deviceId)
+        val source = LanSyncAdapters.buildSource(device.deviceId, device.pubKey)
+        val sink = LanSyncAdapters.buildSink(device.deviceId, device.pubKey)
         val getWatermark: suspend () -> Hlc = {
             syncDao.device(device.deviceId)?.lastHlcSeen?.let(::Hlc) ?: Hlc.ZERO
         }
@@ -67,8 +67,10 @@ class PeerSyncRunner(
                         nsd.startAdvertising(localDeviceId, fingerprint(coordinator.staticPublicKey))
                         nsd.acceptIncoming()
                     }
-                    val channel = StreamFrameChannel(socket.getInputStream(), socket.getOutputStream())
-                    syncOverChannel(localDeviceId, device, coordinator, channel, source, sink, getWatermark, setWatermark)
+                    socket.use {
+                        val channel = StreamFrameChannel(it.getInputStream(), it.getOutputStream())
+                        syncOverChannel(localDeviceId, device, coordinator, channel, source, sink, getWatermark, setWatermark)
+                    }
                     true
                 } ?: false
             }

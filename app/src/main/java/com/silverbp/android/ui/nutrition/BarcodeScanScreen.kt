@@ -124,7 +124,7 @@ fun BarcodeScanScreen(
                     lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis
                 )
             } catch (e: Exception) {
-                Log.e("BarcodeScan", "[Barcode] bind failed", e)
+                Log.e("BarcodeScan", "[Barcode] bind failed")
             }
         }
     }

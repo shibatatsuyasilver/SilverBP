@@ -121,7 +121,7 @@ fun CaptureScreen(
                 )
                 imageCapture = capture
             } catch (e: Exception) {
-                Log.e("CaptureScreen", "[CaptureView] bind failed", e)
+                Log.e("CaptureScreen", "[CaptureView] bind failed")
             }
         }
     }
@@ -420,7 +420,7 @@ private fun capturePhoto(
                 finish(bmp)
             }
             override fun onError(exception: ImageCaptureException) {
-                Log.e("CaptureScreen", "[CaptureView] capture failed", exception)
+                Log.e("CaptureScreen", "[CaptureView] capture failed")
                 finish(null)
             }
         }

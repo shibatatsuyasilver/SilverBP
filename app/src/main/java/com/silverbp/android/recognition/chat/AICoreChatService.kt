@@ -77,11 +77,7 @@ object AICoreChatService {
                 }
             }
             val elapsed = SystemClock.elapsedRealtime() - tStart
-            android.util.Log.i(
-                TAG,
-                "[Chat] turns=${messages.size} hasImage=${imageBitmap != null} " +
-                    "respChars=${acc.length} elapsedMs=$elapsed",
-            )
+            android.util.Log.i(TAG, "[Chat] request prepared")
         }
     }.flowOn(Dispatchers.IO)
 

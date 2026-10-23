@@ -7,6 +7,23 @@ import org.junit.Test
 
 class HlcTest {
 
+    @Test fun malicious_future_clock_is_rejected_without_poisoning_local_state() {
+        val clock = HlcClock(1, now = { 1_000 })
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            clock.observe(Hlc.of(1_000 + HlcClock.MAX_REMOTE_FUTURE_SKEW_MS + 1, 0, 2))
+        }
+        assertEquals(Hlc.ZERO, clock.lastSeen)
+        assertEquals(1_000L, clock.next().physicalMs)
+    }
+
+    @Test fun maximum_remote_logical_counter_carries_to_next_millisecond() {
+        val clock = HlcClock(1, now = { 1_000 })
+        val peer = Hlc.of(1_000, 0xffff, 2)
+        assertTrue(clock.observe(peer) > peer)
+        assertEquals(1_001L, clock.lastSeen.physicalMs)
+        assertEquals(0, clock.lastSeen.logical)
+    }
+
     @Test
     fun packed_string_roundtrip_preserves_components() {
         val hlc = Hlc.of(physicalMs = 0x0123_4567_89ABL, logical = 0xCDEF, nodeId = 0x1122_3344_5566_7788L)

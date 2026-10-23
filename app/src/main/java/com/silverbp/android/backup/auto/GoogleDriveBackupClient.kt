@@ -1,5 +1,7 @@
 package com.silverbp.android.backup.auto
 
+import com.silverbp.android.backup.BackupContainer
+import com.silverbp.android.backup.readBounded
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -78,7 +80,7 @@ class GoogleDriveBackupClient(private val http: OkHttpClient) {
             .build()
         http.newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) {
-                throw IOException("Drive upload HTTP ${resp.code}: ${resp.peekErrorText()}")
+                throw IOException("Drive upload HTTP ${resp.code}")
             }
             val payload = resp.body?.string().orEmpty()
             JSONObject(payload).getString("id")
@@ -112,7 +114,7 @@ class GoogleDriveBackupClient(private val http: OkHttpClient) {
             .build()
         http.newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) {
-                throw IOException("Drive list HTTP ${resp.code}: ${resp.peekErrorText()}")
+                throw IOException("Drive list HTTP ${resp.code}")
             }
             val payload = resp.body?.string().orEmpty()
             val files = JSONObject(payload).optJSONArray("files") ?: JSONArray()
@@ -141,28 +143,32 @@ class GoogleDriveBackupClient(private val http: OkHttpClient) {
 
     private suspend fun deleteFile(fileId: String, accessToken: String) = withContext(Dispatchers.IO) {
         val request = Request.Builder()
-            .url("$API_BASE/files/$fileId")
+            .url(fileUrl(fileId))
             .header("Authorization", "Bearer $accessToken")
             .delete()
             .build()
         http.newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) {
-                throw IOException("Drive delete HTTP ${resp.code}: ${resp.peekErrorText()}")
+                throw IOException("Drive delete HTTP ${resp.code}")
             }
         }
     }
 
     suspend fun downloadFile(fileId: String, accessToken: String): ByteArray = withContext(Dispatchers.IO) {
         val request = Request.Builder()
-            .url("$API_BASE/files/$fileId?alt=media")
+            .url(fileUrl(fileId).newBuilder().addQueryParameter("alt", "media").build())
             .header("Authorization", "Bearer $accessToken")
             .get()
             .build()
         http.newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) {
-                throw IOException("Drive download HTTP ${resp.code}: ${resp.peekErrorText()}")
+                throw IOException("Drive download HTTP ${resp.code}")
             }
-            resp.body?.bytes() ?: throw IOException("Drive download empty body")
+            val body = resp.body ?: throw IOException("Drive download empty body")
+            if (body.contentLength() > BackupContainer.MAX_CONTAINER_BYTES) {
+                throw IOException("Backup exceeds the size limit")
+            }
+            body.byteStream().readBounded(BackupContainer.MAX_CONTAINER_BYTES)
         }
     }
 
@@ -179,7 +185,7 @@ class GoogleDriveBackupClient(private val http: OkHttpClient) {
             .build()
         http.newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) {
-                throw IOException("Drive about HTTP ${resp.code}: ${resp.peekErrorText()}")
+                throw IOException("Drive about HTTP ${resp.code}")
             }
             val payload = resp.body?.string().orEmpty()
             val user = JSONObject(payload).getJSONObject("user")
@@ -190,9 +196,10 @@ class GoogleDriveBackupClient(private val http: OkHttpClient) {
         }
     }
 
-    /** Best-effort peek at error body for logging; tolerates already-consumed streams. */
-    private fun okhttp3.Response.peekErrorText(): String =
-        runCatching { peekBody(1024).string() }.getOrElse { "<no body>" }
+    private fun fileUrl(fileId: String): okhttp3.HttpUrl {
+        require(fileId.matches(Regex("[A-Za-z0-9_-]{1,256}"))) { "Invalid Drive file identifier" }
+        return "$API_BASE/files".toHttpUrl().newBuilder().addPathSegment(fileId).build()
+    }
 
     private fun normalizeBackupFileName(fileName: String): String {
         val trimmed = fileName.trim()

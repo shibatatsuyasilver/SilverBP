@@ -1,5 +1,7 @@
 package com.silverbp.android.recognition.chat
 
+import com.silverbp.android.core.network.readLimitedText
+import com.silverbp.android.core.network.MAX_CLOUD_RESPONSE_BYTES
 import android.graphics.Bitmap
 import android.util.Base64
 import com.silverbp.android.chat.ChatMessage
@@ -42,12 +44,18 @@ import java.util.concurrent.TimeUnit
 class GeminiCloudChatRecognizer(
     private val apiKey: String,
     private val modelId: String,
-    private val client: OkHttpClient = OkHttpClient.Builder()
+    client: OkHttpClient = OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .build(),
 ) : ChatRecognizer {
+
+    // API keys use a custom header: OkHttp only strips Authorization on a
+    // cross-origin redirect, so disable redirects even for an injected client.
+    private val client = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -262,10 +270,14 @@ class GeminiCloudChatRecognizer(
                 throw ChatHttpException(response.code)
             }
             var emitted = false
-            val reader = response.body?.charStream()?.buffered()
+            val reader = response.body?.source()
                 ?: throw SerializationException("Missing chat response")
-            reader.useLines { lines ->
-                for (line in lines) {
+            reader.use { source ->
+                var received = 0L
+                while (!source.exhausted()) {
+                    val line = source.readUtf8LineStrict(MAX_CLOUD_RESPONSE_BYTES)
+                    received += line.toByteArray(Charsets.UTF_8).size + 1L
+                    if (received > MAX_CLOUD_RESPONSE_BYTES) throw java.io.IOException("Response exceeds size limit")
                     currentCoroutineContext().ensureActive()
                     if (!line.startsWith("data:")) continue
                     val payloadJson = line.removePrefix("data:").trim()
@@ -296,7 +308,7 @@ class GeminiCloudChatRecognizer(
             .build()
         return client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw ChatHttpException(response.code)
-            val raw = response.body?.string().orEmpty()
+            val raw = response.body?.readLimitedText().orEmpty()
             currentCoroutineContext().ensureActive()
             val text = json.decodeFromString<ChatStreamChunk>(raw).text()
             if (text.isBlank()) throw SerializationException("Empty chat response")

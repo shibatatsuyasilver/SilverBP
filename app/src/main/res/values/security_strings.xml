@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="report_share_expired">This report has expired. Generate a new report to share it.</string>
+</resources>

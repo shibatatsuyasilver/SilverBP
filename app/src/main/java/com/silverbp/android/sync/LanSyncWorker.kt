@@ -30,7 +30,7 @@ class LanSyncWorker(
         val runner = PeerSyncRunner(applicationContext, ServiceLocator.syncDeviceId)
         for (device in devices) {
             runCatching { runner.syncWithPeer(device) }
-                .onFailure { if (BuildConfig.DEBUG) Log.w(TAG, "sync attempt failed", it) }
+                .onFailure { if (BuildConfig.DEBUG) Log.w(TAG, "sync attempt failed") }
         }
         return Result.success()
     }

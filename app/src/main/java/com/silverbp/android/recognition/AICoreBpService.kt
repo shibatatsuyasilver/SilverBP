@@ -54,10 +54,7 @@ object AICoreBpService {
             else -> false
         }
     }.getOrElse { t ->
-        android.util.Log.w(
-            TAG,
-            "[ModelLoad] AICore isAvailable check failed: ${t.javaClass.simpleName}: ${t.message}",
-        )
+        android.util.Log.w(TAG, "[ModelLoad] AICore isAvailable check failed")
         false
     }
 
@@ -79,11 +76,7 @@ object AICoreBpService {
                         m.warmup()
                         warmed = true
                         status.set(ModelLoadPhase.Ready)
-                        android.util.Log.i(
-                            TAG,
-                            "[ModelLoad] preload ok status=AVAILABLE baseModel=${baseModelName(m)} " +
-                                "elapsedMs=${SystemClock.elapsedRealtime() - t0}",
-                        )
+                        android.util.Log.i(TAG, "[ModelLoad] preload ok status=AVAILABLE baseModel")
                     }
                     FeatureStatus.DOWNLOADABLE,
                     FeatureStatus.DOWNLOADING -> {
@@ -93,10 +86,7 @@ object AICoreBpService {
                             when (ds) {
                                 is DownloadStatus.DownloadStarted -> {
                                     totalToDownload = ds.bytesToDownload
-                                    android.util.Log.i(
-                                        TAG,
-                                        "[ModelLoad] download start bytesToDownload=$totalToDownload",
-                                    )
+                                    android.util.Log.i(TAG, "[ModelLoad] download start bytesToDownload")
                                 }
                                 is DownloadStatus.DownloadProgress -> {
                                     val frac = if (totalToDownload > 0L) {
@@ -109,11 +99,7 @@ object AICoreBpService {
                                     android.util.Log.i(TAG, "[ModelLoad] download complete")
                                 }
                                 is DownloadStatus.DownloadFailed -> {
-                                    android.util.Log.e(
-                                        TAG,
-                                        "[ModelLoad] download failed: ${ds.e.javaClass.simpleName}: ${ds.e.message}",
-                                        ds.e,
-                                    )
+                                    android.util.Log.e(TAG, "[ModelLoad] download failed")
                                     throw ds.e
                                 }
                             }
@@ -122,11 +108,7 @@ object AICoreBpService {
                         m.warmup()
                         warmed = true
                         status.set(ModelLoadPhase.Ready)
-                        android.util.Log.i(
-                            TAG,
-                            "[ModelLoad] preload ok status=DOWNLOADED+WARMED baseModel=${baseModelName(m)} " +
-                                "elapsedMs=${SystemClock.elapsedRealtime() - t0}",
-                        )
+                        android.util.Log.i(TAG, "[ModelLoad] preload ok status=DOWNLOADED+WARMED baseModel")
                     }
                     FeatureStatus.UNAVAILABLE -> {
                         status.set(ModelLoadPhase.Failed("Gemini Nano not available on this device"))
@@ -135,12 +117,7 @@ object AICoreBpService {
                 }
             } catch (t: Throwable) {
                 status.set(ModelLoadPhase.Failed(t.message ?: "AICore preload failed"))
-                android.util.Log.e(
-                    TAG,
-                    "[ModelLoad] preload failed elapsedMs=${SystemClock.elapsedRealtime() - t0} " +
-                        "err=${t.javaClass.simpleName}: ${t.message}",
-                    t,
-                )
+                android.util.Log.e(TAG, "[ModelLoad] preload failed")
                 throw t
             }
         }
@@ -170,28 +147,16 @@ object AICoreBpService {
         val inferMs = SystemClock.elapsedRealtime() - tInferStart
         val text = response.candidates.firstOrNull()?.text
             ?: throw BpExtractionError.InvalidJson
-        android.util.Log.i(TAG, "[Extract] stream done, ${text.length} chars")
+        android.util.Log.i(TAG, "[Extract] stream done")
         if (BuildConfig.DEBUG) {
-            android.util.Log.d(TAG, "[Extract] raw output: ${text.take(200)}")
+            android.util.Log.d(TAG, "[Extract] response received")
         }
         try {
             val parsed = BpResponseParser.parse(text)
-            android.util.Log.i(
-                TAG,
-                "[Extract] complete inferMs=$inferMs " +
-                    "totalMs=${SystemClock.elapsedRealtime() - tStart} " +
-                    "bitmapPx=${bitmap.width}x${bitmap.height} respChars=${text.length}",
-            )
+            android.util.Log.i(TAG, "[Extract] complete")
             parsed
         } catch (e: BpExtractionError) {
-            if (BuildConfig.DEBUG) {
-                android.util.Log.w(TAG, "[Extract] parse failed (${e.message}); raw was: ${text.take(500)}")
-            } else {
-                android.util.Log.w(
-                    TAG,
-                    "[Extract] parse failed (${e.message}); respChars=${text.length}",
-                )
-            }
+            android.util.Log.w(TAG, "[Extract] parse failed")
             throw e
         }
     }

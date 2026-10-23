@@ -324,9 +324,9 @@ object BackupCodec {
         var includesChat = true
         repeat(entries) {
             when (r.readUIntInt("manifest_key")) {
-                ManifestKey.MANIFEST_VERSION -> version = r.readUInt().toInt()
+                ManifestKey.MANIFEST_VERSION -> version = r.readUIntInt("manifest_version")
                 ManifestKey.SOURCE_PLATFORM -> platform = r.readText()
-                ManifestKey.SCHEMA_VERSION -> schema = r.readUInt().toInt()
+                ManifestKey.SCHEMA_VERSION -> schema = r.readUIntInt("schema_version")
                 ManifestKey.HLC_NODE_ID_HEX -> nodeId = r.readText()
                 ManifestKey.INCLUDES_CHAT -> includesChat = r.readBool()
                 else -> skipValue(r)
@@ -387,6 +387,8 @@ object BackupCodec {
 
     private fun writeBlock(out: ByteArrayOutputStream, block: ByteArray) {
         val len = block.size
+        require(len <= com.silverbp.android.sync.transport.SyncFraming.MAX_FRAME_BYTES) { "Backup record is too large" }
+        require(out.size().toLong() + 4 + len <= BackupCrypto.MAX_PAYLOAD_BYTES) { "Backup exceeds the size limit" }
         out.write((len ushr 24) and 0xFF)
         out.write((len ushr 16) and 0xFF)
         out.write((len ushr 8) and 0xFF)
@@ -402,7 +404,7 @@ object BackupCodec {
                 ((bytes[pos + 1].toInt() and 0xFF) shl 16) or
                 ((bytes[pos + 2].toInt() and 0xFF) shl 8) or
                 (bytes[pos + 3].toInt() and 0xFF)
-        if (len < 0 || pos + 4 + len > bytes.size) return null
+        if (len < 0 || len > bytes.size - pos - 4) return null
         val block = bytes.copyOfRange(pos + 4, pos + 4 + len)
         return block to (pos + 4 + len)
     }
@@ -419,7 +421,8 @@ object BackupCodec {
      * 跳過一個 CBOR value(用於 forward-compat 略過未來新增的 header 欄位).
      * 重複實作但和 SyncRecordCodec 的版本對齊.
      */
-    private fun skipValue(r: CborReader) {
+    private fun skipValue(r: CborReader, depth: Int = 0) {
+        require(depth <= 32) { "Backup CBOR nesting is too deep" }
         if (r.isNextNull()) { r.consumeNull(); return }
         when (val mt = r.peekMajorType()) {
             com.silverbp.android.sync.transport.Cbor.MT_UINT,
@@ -428,11 +431,11 @@ object BackupCodec {
             com.silverbp.android.sync.transport.Cbor.MT_BYTES -> r.readBytes()
             com.silverbp.android.sync.transport.Cbor.MT_ARRAY -> {
                 val n = r.readArrayHeader()
-                repeat(n) { skipValue(r) }
+                repeat(n) { skipValue(r, depth + 1) }
             }
             com.silverbp.android.sync.transport.Cbor.MT_MAP -> {
                 val n = r.readMapHeader()
-                repeat(n) { skipValue(r); skipValue(r) }
+                repeat(n) { skipValue(r, depth + 1); skipValue(r, depth + 1) }
             }
             com.silverbp.android.sync.transport.Cbor.MT_SIMPLE -> {
                 val info = r.peekFirstByte() and 0x1F

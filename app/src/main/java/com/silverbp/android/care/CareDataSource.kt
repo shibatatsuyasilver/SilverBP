@@ -3,9 +3,12 @@ package com.silverbp.android.care
 import androidx.sqlite.db.SimpleSQLiteQuery
 import com.silverbp.android.core.db.SilverBpDatabase
 import com.silverbp.android.sync.care.CareDataType
+import com.silverbp.android.sync.care.CareCipher
 import com.silverbp.android.sync.care.CareGrant
 import com.silverbp.android.sync.care.CarePolicy
 import com.silverbp.android.sync.care.CareRecord
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 /** Only these explicit projections may leave the database on a care-sharing path. */
 class CareDataSource(private val db: SilverBpDatabase) {
@@ -16,6 +19,14 @@ class CareDataSource(private val db: SilverBpDatabase) {
         require(member != null && !member.archived)
         val isOwner = db.memberDao().getOwner()?.id == member.id
         val rows = mutableListOf<CareRecord>()
+        var encodedBytes = 2L // JSON list brackets.
+        fun append(record: CareRecord) {
+            require(rows.size < CarePolicy.MAX_RECORDS) { "Care snapshot has too many records" }
+            require(record.values.values.all { it.length <= CarePolicy.MAX_VALUE_CHARS })
+            encodedBytes += Json.encodeToString(record).toByteArray(Charsets.UTF_8).size + 1L
+            require(encodedBytes <= CareCipher.MAX_PLAINTEXT_BYTES) { "Care snapshot exceeds transfer limit" }
+            rows += record
+        }
         fun query(type: CareDataType, table: String, id: String, time: String, columns: String, memberColumn: String? = null) {
             if (!grant.includes(type) || (memberColumn == null && !isOwner)) return
             val args = mutableListOf<Any>(grant.from, grant.until)
@@ -24,7 +35,9 @@ class CareDataSource(private val db: SilverBpDatabase) {
                 " AND $memberColumn = ?"
             } else ""
             // All SQL identifiers originate in the fixed call sites below; scope values are bound.
-            val sql = "SELECT $id AS careId, $time AS careTime, $columns FROM $table WHERE $time >= ? AND $time < ?$ownership ORDER BY $time, $id"
+            // Fetch one overflow row so oversized scopes fail without silently truncating a snapshot.
+            val limit = CarePolicy.MAX_RECORDS - rows.size + 1
+            val sql = "SELECT $id AS careId, $time AS careTime, $columns FROM $table WHERE $time >= ? AND $time < ?$ownership ORDER BY $time, $id LIMIT $limit"
             db.query(SimpleSQLiteQuery(sql, args.toTypedArray())).use { cursor ->
                 while (cursor.moveToNext()) {
                     val values = buildMap {
@@ -32,7 +45,7 @@ class CareDataSource(private val db: SilverBpDatabase) {
                             if (!cursor.isNull(column)) put(cursor.getColumnName(column), cursor.getString(column))
                         }
                     }
-                    rows += CareRecord("${type.name}:${cursor.getString(0)}", grant.memberId, type, cursor.getLong(1), values)
+                    append(CareRecord("${type.name}:${cursor.getString(0)}", grant.memberId, type, cursor.getLong(1), values))
                 }
             }
         }
@@ -43,11 +56,12 @@ class CareDataSource(private val db: SilverBpDatabase) {
         // Current medication list has no historical prescription version. Include it only when
         // the requested range covers now, and label it explicitly as current.
         if (grant.includes(CareDataType.Medication) && now >= grant.from && now < grant.until) {
-            db.query(SimpleSQLiteQuery("SELECT id, name, dose FROM medication WHERE memberId = ? ORDER BY id", arrayOf<Any>(grant.memberId))).use { cursor ->
-                while (cursor.moveToNext()) rows += CareRecord(
+            val limit = CarePolicy.MAX_RECORDS - rows.size + 1
+            db.query(SimpleSQLiteQuery("SELECT id, name, dose FROM medication WHERE memberId = ? ORDER BY id LIMIT $limit", arrayOf<Any>(grant.memberId))).use { cursor ->
+                while (cursor.moveToNext()) append(CareRecord(
                     "medication:${cursor.getString(0)}", grant.memberId, CareDataType.Medication, now,
                     mapOf("name" to cursor.getString(1), "dose" to cursor.getString(2), "current" to "true"),
-                )
+                ))
             }
         }
         query(CareDataType.Diet, "food_log", "id", "timestamp", "caloriesKcal, proteinG, carbsG, fatG, sodiumMg")

@@ -39,10 +39,7 @@ object ModelBootstrap {
                     // download if needed) so the first capture isn't the slow path.
                     runCatching { AICoreBpService.preload(context.applicationContext) }
                         .onFailure { e ->
-                            android.util.Log.w(
-                                "ModelBootstrap",
-                                "[ModelLoad] AICore preload at start failed: ${e.message}",
-                            )
+                            android.util.Log.w("ModelBootstrap", "[ModelLoad] AICore preload at start failed")
                         }
                 }
                 RecognitionBackend.Local -> {
@@ -93,11 +90,7 @@ object ModelBootstrap {
         }
         if (actual != null && actual.equals(expected, ignoreCase = true)) return true
         val deleted = downloader.deleteVariant(variant)
-        android.util.Log.w(
-            "ModelBootstrap",
-            "[ModelLoad] checksum mismatch id=${variant.id} expected=$expected " +
-                "actual=$actual deleted=$deleted — will re-download",
-        )
+        android.util.Log.w("ModelBootstrap", "[ModelLoad] checksum mismatch")
         return false
     }
 
@@ -120,10 +113,7 @@ object ModelBootstrap {
             // Only sweep things that look like our model files.
             if (!name.endsWith(".litertlm") && !name.endsWith(".task")) return@forEach
             val deleted = runCatching { file.delete() }.getOrDefault(false)
-            android.util.Log.i(
-                "ModelBootstrap",
-                "[ModelLoad] legacy cleanup name=$name sizeBytes=${file.length()} deleted=$deleted",
-            )
+            android.util.Log.i("ModelBootstrap", "[ModelLoad] legacy file cleanup")
         }
     }
 
@@ -139,10 +129,7 @@ object ModelBootstrap {
             GemmaBpService.tearDown()
             runCatching { AICoreBpService.preload(ctx) }
                 .onFailure { e ->
-                    android.util.Log.w(
-                        "ModelBootstrap",
-                        "[ModelLoad] AICore preload failed: ${e.message}",
-                    )
+                    android.util.Log.w("ModelBootstrap", "[ModelLoad] AICore preload failed")
                 }
         }
     }
@@ -195,10 +182,7 @@ object ModelBootstrap {
         ServiceLocator.userSettings.setModelDownloaded(
             ModelCatalog.variants.any { downloader.isDownloaded(it) },
         )
-        android.util.Log.i(
-            "ModelBootstrap",
-            "[ModelLoad] delete id=${variant.id} deleted=$deleted current=$isCurrent",
-        )
+        android.util.Log.i("ModelBootstrap", "[ModelLoad] model deletion completed")
     }
 
     fun switchTo(context: Context, variant: ModelVariant) {

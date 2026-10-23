@@ -56,24 +56,17 @@ class CaptureFlowViewModel(
     fun processCapturedImage(bitmap: Bitmap, onSuccess: () -> Unit) {
         viewModelScope.launch {
             _phase.value = CapturePhase.Recognizing
-            Log.i(
-                TAG,
-                "[Capture] recognize() entered, image ${bitmap.width}x${bitmap.height}",
-            )
+            Log.i(TAG, "[Capture] recognition started")
             // Downsize once up front — error paths below stash the photo into
             // the draft too, and must not hold the full-resolution bitmap.
             val downsized = withContext(Dispatchers.Default) { downsample(bitmap, 1024) }
             try {
-                Log.i(
-                    TAG,
-                    "[Capture] display=${downsized.width}x${downsized.height} " +
-                        "model=${downsized.width}x${downsized.height}",
-                )
+                Log.i(TAG, "[Capture] display preparation completed")
                 val recognizer = RecognizerFactory.current()
-                Log.i(TAG, "[Capture] calling ${recognizer::class.simpleName}.extract")
+                Log.i(TAG, "[Capture] extraction starting")
                 val draft = if (recognizer.isReady()) {
                     val r = recognizer.extract(downsized)
-                    Log.i(TAG, "[Capture] extract returned: $r")
+                    Log.i(TAG, "[Capture] extraction completed")
                     BpReadingDraft(
                         systolic = r.systolic ?: 0,
                         diastolic = r.diastolic ?: 0,
@@ -99,12 +92,12 @@ class CaptureFlowViewModel(
                 Log.i(TAG, "[Capture] phase -> confirming")
                 onSuccess()
             } catch (e: BpExtractionError.InvalidReading) {
-                Log.i(TAG, "[Capture] invalidReading ${e.reason}")
+                Log.i(TAG, "[Capture] invalidReading")
                 _phase.value = CapturePhase.Error(context.getString(R.string.capture_err_invalid_reading))
                 // still allow downstream manual entry with photo attached
                 CaptureSessionHolder.put(BpReadingDraft(timestamp = Instant.now(), photo = downsized, source = Source.Manual))
             } catch (e: BpExtractionError.LowConfidence) {
-                Log.i(TAG, "[Capture] lowConfidence ${e.confidence}")
+                Log.i(TAG, "[Capture] lowConfidence")
                 _phase.value = CapturePhase.Error(context.getString(R.string.capture_err_low_confidence, (e.confidence * 100).toInt()))
                 // still allow downstream manual entry with photo attached
                 CaptureSessionHolder.put(BpReadingDraft(timestamp = Instant.now(), photo = downsized, source = Source.Manual))
@@ -113,7 +106,7 @@ class CaptureFlowViewModel(
                 _phase.value = CapturePhase.Error(context.getString(R.string.capture_err_no_network))
                 CaptureSessionHolder.put(BpReadingDraft(timestamp = Instant.now(), photo = downsized, source = Source.Manual))
             } catch (e: BpExtractionError.ApiError) {
-                Log.w(TAG, "[Capture] api error ${e.code}")
+                Log.w(TAG, "[Capture] api error")
                 val msg = when (e.code) {
                     429 -> context.getString(R.string.capture_err_quota)
                     401, 403 -> context.getString(R.string.capture_err_invalid_key)
@@ -122,7 +115,7 @@ class CaptureFlowViewModel(
                 _phase.value = CapturePhase.Error(msg)
                 CaptureSessionHolder.put(BpReadingDraft(timestamp = Instant.now(), photo = downsized, source = Source.Manual))
             } catch (e: Exception) {
-                Log.w(TAG, "[Capture] extract threw: $e")
+                Log.w(TAG, "[Capture] extract threw")
                 _phase.value = CapturePhase.Error(context.getString(R.string.capture_err_generic, e.message ?: context.getString(R.string.err_unknown)))
                 CaptureSessionHolder.put(BpReadingDraft(timestamp = Instant.now(), photo = downsized, source = Source.Manual))
             }

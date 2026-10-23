@@ -23,16 +23,22 @@ import kotlin.system.measureTimeMillis
  * exact same prompt and parsing logic exercised on-device is what runs here.
  */
 fun main(args: Array<String>): Unit = runBlocking {
-    val parsed = parseArgs(args)
+    if (args.any { it == "--help" || it == "-h" }) { printUsage(); return@runBlocking }
+    val parsed = try { parseArgs(args) } catch (e: IllegalArgumentException) {
+        System.err.println(e.message)
+        printUsage()
+        exitProcess(1)
+    }
     val modelFile = File(parsed.modelPath)
     val imageFile = File(parsed.imagePath)
 
-    require(modelFile.exists()) { "Model file not found: ${modelFile.absolutePath}" }
-    require(imageFile.exists()) { "Image file not found: ${imageFile.absolutePath}" }
+    require(modelFile.isFile && modelFile.canRead()) { "Model must be a readable regular file" }
+    require(imageFile.isFile && imageFile.canRead() && imageFile.length() in 1..MAX_IMAGE_BYTES) {
+        "Image must be a readable regular file of at most 32 MiB"
+    }
 
     println("== SilverBP CLI ==")
-    println("Model:    ${modelFile.absolutePath}  (${modelFile.length() / 1024 / 1024} MB)")
-    println("Image:    ${imageFile.absolutePath}")
+    println("Model size: ${modelFile.length() / 1024 / 1024} MB")
     println("Backend:  ${parsed.backend}")
     println()
 
@@ -67,25 +73,30 @@ fun main(args: Array<String>): Unit = runBlocking {
             }
             println("done in ${inferMs} ms.")
             println()
-            println("--- Raw model output ---")
-            println(raw)
-            println("------------------------")
-            println()
+            if (parsed.showPhi) {
+                println("--- Raw model output (sensitive) ---")
+                println(safeTerminalText(raw))
+                println("------------------------------------")
+            }
 
             try {
                 val reading = BpResponseParser.parse(raw)
-                println("Parsed reading:")
-                println("  Systolic:           ${reading.systolic}")
-                println("  Diastolic:          ${reading.diastolic}")
-                println("  Pulse:              ${reading.pulse ?: "(null)"}")
-                println("  Irregular HB:       ${reading.irregularHeartbeat ?: "(null)"}")
-                println("  Confidence:         ${reading.confidence ?: "(null)"}")
-                if (reading.confidence != null) {
-                    val pct = (reading.confidence!! * 100).toInt()
-                    println("  Confidence pct:     $pct%")
+                if (parsed.showPhi) {
+                    println("Parsed reading:")
+                    println("  Systolic:           ${reading.systolic}")
+                    println("  Diastolic:          ${reading.diastolic}")
+                    println("  Pulse:              ${reading.pulse ?: "(null)"}")
+                    println("  Irregular HB:       ${reading.irregularHeartbeat ?: "(null)"}")
+                    println("  Confidence:         ${reading.confidence ?: "(null)"}")
+                    reading.confidence?.let { confidence ->
+                        val pct = (confidence * 100).toInt()
+                        println("  Confidence pct:     $pct%")
+                    }
+                } else {
+                    println("Reading parsed successfully. Use --show-phi to print sensitive results.")
                 }
             } catch (e: BpExtractionError) {
-                System.err.println("Parse error: ${e.message}")
+                System.err.println("Unable to extract a valid reading")
                 exitProcess(2)
             }
         }
@@ -94,26 +105,7 @@ fun main(args: Array<String>): Unit = runBlocking {
     println("Total wall time: ${initMs} ms.")
 }
 
-private data class CliArgs(val modelPath: String, val imagePath: String, val backend: String)
-
-private fun parseArgs(args: Array<String>): CliArgs {
-    var model: String? = null
-    var image: String? = null
-    var backend = "cpu"
-    var i = 0
-    while (i < args.size) {
-        when (args[i]) {
-            "--model", "-m" -> { model = args[++i] }
-            "--image", "-i" -> { image = args[++i] }
-            "--backend", "-b" -> { backend = args[++i] }
-            "--help", "-h" -> { printUsage(); exitProcess(0) }
-            else -> { System.err.println("Unknown arg: ${args[i]}"); printUsage(); exitProcess(1) }
-        }
-        i++
-    }
-    if (model == null || image == null) { printUsage(); exitProcess(1) }
-    return CliArgs(model, image, backend)
-}
+private const val MAX_IMAGE_BYTES = 32L * 1024 * 1024
 
 private fun printUsage() {
     System.err.println(
@@ -124,6 +116,7 @@ private fun printUsage() {
           --model, -m   <path>   Path to gemma-4-E4B-it.litertlm
           --image, -i   <path>   Path to a JPEG/PNG photo of a BP monitor
           --backend, -b <cpu|gpu>  Default: cpu
+          --show-phi             Print health data and raw model output to stdout
           --help, -h             Show this message
         """.trimIndent()
     )

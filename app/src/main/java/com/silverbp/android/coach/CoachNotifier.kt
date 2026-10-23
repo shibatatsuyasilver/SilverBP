@@ -8,7 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.content.getSystemService
-import com.silverbp.android.MainActivity
+import com.silverbp.android.NotificationActivity
 import com.silverbp.android.R
 import com.silverbp.android.achievements.MedalNotifier
 import com.silverbp.android.core.db.MedicationEntity
@@ -223,7 +223,7 @@ object CoachNotifier {
         // Unlike the other coach notifications (plain deepLink), the body tap
         // carries the same extras as the "mark taken" action so MainActivity
         // records the dose before navigating to the log screen.
-        val contentIntent = Intent(context, MainActivity::class.java).apply {
+        val contentIntent = Intent(context, NotificationActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
             data = uniqueData
             putExtra(EXTRA_COACH_ROUTE, Routes.COACH_LOG_MEDICATION)
@@ -258,7 +258,7 @@ object CoachNotifier {
     }
 
     private fun deepLink(context: Context, route: String, requestCode: Int): PendingIntent {
-        val intent = Intent(context, MainActivity::class.java).apply {
+        val intent = Intent(context, NotificationActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra(EXTRA_COACH_ROUTE, route)
         }

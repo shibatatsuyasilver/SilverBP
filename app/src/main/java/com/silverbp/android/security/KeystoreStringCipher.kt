@@ -10,7 +10,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * AES-256-GCM string encryption keyed by a hardware-backed Android Keystore
+ * AES-256-GCM string encryption keyed by an Android Keystore
  * key. Used to protect sensitive free-text DataStore fields (API key,
  * prompts, nickname) at rest independently of the optional app-lock setting.
  *
@@ -32,9 +32,11 @@ object KeystoreStringCipher {
     private const val IV_LEN = 12
     private const val GCM_TAG_BITS = 128
 
-    private fun secretKey(): SecretKey {
+    @Synchronized
+    private fun secretKey(create: Boolean = true): SecretKey {
         val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        check(create) { "Settings key is missing" }
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         gen.init(
             KeyGenParameterSpec.Builder(
@@ -75,7 +77,7 @@ object KeystoreStringCipher {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(
                 Cipher.DECRYPT_MODE,
-                secretKey(),
+                secretKey(create = false),
                 GCMParameterSpec(GCM_TAG_BITS, raw, 0, IV_LEN),
             )
             String(cipher.doFinal(raw, IV_LEN, raw.size - IV_LEN), Charsets.UTF_8)

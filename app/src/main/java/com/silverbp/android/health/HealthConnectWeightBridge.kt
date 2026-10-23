@@ -102,7 +102,7 @@ class HealthConnectWeightBridge(
                 metadata = Metadata.manualEntry(clientRecordId = reading.id.toString()),
             )
             c.insertRecords(listOf(record)).recordIdsList.firstOrNull()
-        }.onFailure { Log.w(TAG, "[HC] weight write failed", it) }.getOrNull()
+        }.onFailure { Log.w(TAG, "[HC] weight write failed") }.getOrNull()
     }
 
     /**
@@ -120,7 +120,7 @@ class HealthConnectWeightBridge(
                 recordIdsList = emptyList(),
                 clientRecordIdsList = listOf(readingId),
             )
-        }.onFailure { Log.w(TAG, "[HC] weight delete failed", it) }
+        }.onFailure { Log.w(TAG, "[HC] weight delete failed") }
     }
 
     /**
@@ -161,7 +161,7 @@ class HealthConnectWeightBridge(
                     hcRecordId = hcId,
                 )
             }
-        }.onFailure { Log.w(TAG, "[HC] weight import failed", it) }.getOrDefault(emptyList())
+        }.onFailure { Log.w(TAG, "[HC] weight import failed") }.getOrDefault(emptyList())
     }
 
     private companion object { const val TAG = "HCWeightBridge" }

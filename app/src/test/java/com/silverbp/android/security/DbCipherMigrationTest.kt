@@ -121,4 +121,20 @@ class DbCipherMigrationTest {
             f.delete()
         }
     }
+
+    @Test fun abandoned_staging_cleanup_preserves_live_database_and_wal() {
+        val dir = java.nio.file.Files.createTempDirectory("db-migration").toFile()
+        try {
+            val main = File(dir, "silverbp.db").apply { writeText("live database") }
+            val wal = File(dir, "silverbp.db-wal").apply { writeText("live wal") }
+            val staging = listOf(".mig", ".mig-wal", ".mig-shm", ".mig-journal", ".bak", "-wal.bak")
+                .map { File(main.path + it).apply { writeText("sensitive staging") } }
+            DbCipherMigration.cleanupStagingFiles(main)
+            assertTrue(staging.none { it.exists() })
+            assertEquals("live database", main.readText())
+            assertEquals("live wal", wal.readText())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

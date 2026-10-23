@@ -25,8 +25,10 @@ data class QrPairingPayload(
         require(publicKey.size == 32) {
             "publicKey must be a 32-byte X25519 raw form, got ${publicKey.size}"
         }
-        require(deviceId.isNotBlank()) { "deviceId must not be blank" }
-        require(bonjourServiceName.isNotBlank()) { "bonjourServiceName must not be blank" }
+        require(version == CURRENT_VERSION) { "Unsupported pairing protocol version" }
+        PeerIdentity.validate(deviceId)
+        require(bonjourServiceName.isNotBlank() && bonjourServiceName.toByteArray(Charsets.UTF_8).size <= 63 &&
+            bonjourServiceName.none { it.isISOControl() }) { "Invalid Bonjour service name" }
     }
 
     /**
@@ -73,19 +75,26 @@ data class QrPairingPayload(
          * should surface this as "invalid QR" in UI.
          */
         fun parse(url: String): QrPairingPayload {
+            require(url.length <= 2048) { "Pairing URL too long" }
             val u = runCatching { java.net.URI(url) }.getOrElse {
                 throw IllegalArgumentException("malformed pairing URL: ${it.message}")
             }
             require(u.scheme == SCHEME) { "expected scheme '$SCHEME', got '${u.scheme}'" }
             require(u.host == HOST) { "expected host '$HOST', got '${u.host}'" }
-            val params = (u.rawQuery ?: "").split('&')
-                .mapNotNull {
-                    val eq = it.indexOf('=')
-                    if (eq < 0) null
-                    else java.net.URLDecoder.decode(it.substring(0, eq), Charsets.UTF_8) to
-                        java.net.URLDecoder.decode(it.substring(eq + 1), Charsets.UTF_8)
+            require(u.rawUserInfo == null && u.port == -1 && u.rawFragment == null && u.rawPath.isNullOrEmpty()) {
+                "Unexpected pairing URL components"
+            }
+            val params = linkedMapOf<String, String>()
+            for (entry in (u.rawQuery ?: "").split('&')) {
+                val eq = entry.indexOf('=')
+                require(eq > 0) { "Malformed pairing parameter" }
+                val key = java.net.URLDecoder.decode(entry.substring(0, eq), Charsets.UTF_8)
+                val value = java.net.URLDecoder.decode(entry.substring(eq + 1), Charsets.UTF_8)
+                require(key in setOf("v", "pk", "svc", "did") && !params.containsKey(key)) {
+                    "Unknown or duplicate pairing parameter"
                 }
-                .toMap()
+                params[key] = value
+            }
             val v = params["v"]?.toIntOrNull()
                 ?: throw IllegalArgumentException("missing or invalid 'v'")
             require(v == CURRENT_VERSION) { "unsupported pairing protocol version: $v" }

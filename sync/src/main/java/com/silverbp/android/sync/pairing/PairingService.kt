@@ -44,7 +44,10 @@ class PairingService(
     private var pendingChannel: FrameChannel? = null
 
     @Volatile
-    private var pendingPeerStaticPub: ByteArray? = null
+    private var pendingOutcome: HandshakeOutcome? = null
+
+    @Volatile
+    private var confirmed = false
 
     data class HandshakeOutcome(
         /** 6-digit SAS the user confirms by visual comparison. */
@@ -83,6 +86,8 @@ class PairingService(
         localDeviceId: String,
         scannedQR: QrPairingPayload,
     ): HandshakeOutcome {
+        PeerIdentity.validate(localDeviceId)
+        check(pendingTransport == null) { "Cancel the previous pairing before starting another" }
         val (priv, pub) = localStaticPair()
         val staticKey = rebuildKeyPair(priv, pub)
         val handshake = NoiseXkHandshake(
@@ -98,13 +103,16 @@ class PairingService(
         val (s, r) = handshake.transportCiphers()
         pendingChannel = channel
         pendingTransport = NoiseTransport(channel = channel, send = s, receive = r)
-        pendingPeerStaticPub = scannedQR.publicKey
         return HandshakeOutcome(
             sas = Sas.fromHandshakeHash(handshake.handshakeHash),
             peerStaticPub = scannedQR.publicKey,
             peerDeviceId = scannedQR.deviceId,
             handshakeHash = handshake.handshakeHash,
-        )
+        ).also { outcome ->
+            pendingOutcome = outcome.copy(peerStaticPub = outcome.peerStaticPub.copyOf(),
+                handshakeHash = outcome.handshakeHash.copyOf())
+            confirmed = false
+        }
     }
 
     /**
@@ -115,6 +123,7 @@ class PairingService(
     suspend fun runHandshakeAsQrShower(
         channel: FrameChannel,
     ): HandshakeOutcome {
+        check(pendingTransport == null) { "Cancel the previous pairing before starting another" }
         val (priv, pub) = localStaticPair()
         val staticKey = rebuildKeyPair(priv, pub)
         val handshake = NoiseXkHandshake(
@@ -125,20 +134,25 @@ class PairingService(
         val m1 = channel.receive() ?: error("EOF before m1")
         val (m1Payload, m2) = handshake.readFirstAndWriteSecond(m1)
         channel.send(m2)
+        require(m1Payload.size <= 128) { "Invalid device identifier length" }
         val peerDeviceId = m1Payload.toString(Charsets.UTF_8)
+        PeerIdentity.validate(peerDeviceId)
         val m3 = channel.receive() ?: error("EOF before m3")
         val peerStaticPub = readM3WithUnpinnedStatic(handshake, m3)
         // Reuse the post-handshake cipher pair for an immediate sync round.
         val (s, r) = handshake.transportCiphers()
         pendingChannel = channel
         pendingTransport = NoiseTransport(channel = channel, send = s, receive = r)
-        pendingPeerStaticPub = peerStaticPub
         return HandshakeOutcome(
             sas = Sas.fromHandshakeHash(handshake.handshakeHash),
             peerStaticPub = peerStaticPub,
             peerDeviceId = peerDeviceId,
             handshakeHash = handshake.handshakeHash,
-        )
+        ).also { outcome ->
+            pendingOutcome = outcome.copy(peerStaticPub = outcome.peerStaticPub.copyOf(),
+                handshakeHash = outcome.handshakeHash.copyOf())
+            confirmed = false
+        }
     }
 
     /**
@@ -146,8 +160,26 @@ class PairingService(
      * Idempotent — calling twice with the same outcome leaves the keystore
      * in the same state.
      */
+    @Synchronized
     fun confirmAndPersist(outcome: HandshakeOutcome) {
+        check(outcome == pendingOutcome && pendingTransport != null) { "No matching pending handshake" }
+        PeerIdentity.validate(outcome.peerDeviceId)
+        val existing = keyStore.rootKey(outcome.peerDeviceId)
+        check(existing == null || existing.contentEquals(outcome.peerStaticPub)) {
+            "Peer identity changed; forget the previous pairing first"
+        }
         keyStore.storeRootKey(outcome.peerStaticPub, outcome.peerDeviceId)
+        confirmed = true
+    }
+
+    /** Cancel/dismiss a SAS prompt without leaving a usable unauthenticated session. */
+    suspend fun cancelPendingHandshake() {
+        val channel = pendingChannel
+        pendingTransport = null
+        pendingChannel = null
+        pendingOutcome = null
+        confirmed = false
+        channel?.close()
     }
 
     /**
@@ -166,8 +198,13 @@ class PairingService(
         getLocalLastHlcSeen: suspend () -> Hlc,
         updateLocalLastHlcSeen: suspend (Hlc) -> Unit,
     ): Hlc {
-        val transport = pendingTransport
-            ?: error("runInitialSyncRound: no pending transport — call runHandshakeAsX first")
+        val (transport, channel) = synchronized(this) {
+            check(confirmed) { "SAS confirmation is required before syncing" }
+            val established = pendingTransport ?: error("No pending pairing transport")
+            confirmed = false
+            pendingOutcome = null
+            established to pendingChannel
+        }
         try {
             return SyncSession(
                 transport = transport,
@@ -180,10 +217,15 @@ class PairingService(
             ).run()
         } finally {
             // Tear down so a follow-up pairing starts fresh.
-            try { pendingChannel?.close() } catch (_: Throwable) {}
-            pendingTransport = null
-            pendingChannel = null
-            pendingPeerStaticPub = null
+            try { channel?.close() } catch (_: Throwable) {}
+            synchronized(this) {
+                if (pendingTransport === transport) {
+                    pendingTransport = null
+                    pendingChannel = null
+                    pendingOutcome = null
+                    confirmed = false
+                }
+            }
         }
     }
 

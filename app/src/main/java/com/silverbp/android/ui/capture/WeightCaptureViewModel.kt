@@ -90,7 +90,7 @@ class WeightCaptureViewModel(
                 Log.w(TAG, "[Capture] weight network error")
                 stageManualOnError(photoName, appContext.getString(R.string.capture_err_no_network))
             } catch (e: BpExtractionError.ApiError) {
-                Log.w(TAG, "[Capture] weight api error ${e.code}")
+                Log.w(TAG, "[Capture] weight api error")
                 val msg = when (e.code) {
                     429 -> appContext.getString(R.string.capture_err_quota)
                     401, 403 -> appContext.getString(R.string.capture_err_invalid_key)
@@ -98,7 +98,7 @@ class WeightCaptureViewModel(
                 }
                 stageManualOnError(photoName, msg)
             } catch (e: BpExtractionError.LowConfidence) {
-                Log.i(TAG, "[Capture] weight lowConfidence ${e.confidence}")
+                Log.i(TAG, "[Capture] weight lowConfidence")
                 stageManualOnError(
                     photoName,
                     appContext.getString(R.string.capture_err_low_confidence, (e.confidence * 100).toInt()),
@@ -107,10 +107,10 @@ class WeightCaptureViewModel(
                 // InvalidJson / InvalidReading (out of range) / MissingFields /
                 // ModelNotLoaded — the read was unusable; keep the photo and drop to
                 // manual entry.
-                Log.w(TAG, "[Capture] weight read unusable: ${e.message}")
+                Log.w(TAG, "[Capture] weight read unusable")
                 stageManualOnError(photoName, appContext.getString(R.string.weight_analyze_failed))
             } catch (t: Throwable) {
-                Log.w(TAG, "[Capture] weight analysis failed: ${t.message}", t)
+                Log.w(TAG, "[Capture] weight analysis failed")
                 stageManualOnError(
                     photoName,
                     appContext.getString(
@@ -188,6 +188,6 @@ class WeightCaptureViewModel(
     }
 
     private fun deletePhoto(filename: String) {
-        runCatching { File(File(appContext.filesDir, "photos"), filename).delete() }
+        runCatching { com.silverbp.android.core.PrivateImageFiles.photoFile(appContext.filesDir, filename)?.delete() }
     }
 }

@@ -90,7 +90,7 @@ class WeightSyncWorker(
             // weight is ever mirrored); non-owner rows are hcRecordId-null by
             // design and must not be re-attempted here.
             val pending = runCatching { repo.findUnmirrored() }.getOrElse {
-                Log.w(TAG, "[WeightSync] unmirrored query failed; will retry", it)
+                Log.w(TAG, "[WeightSync] unmirrored query failed; will retry")
                 return Result.retry()
             }
             var mirrored = 0
@@ -103,7 +103,7 @@ class WeightSyncWorker(
                     anyFailure = true
                 }
             }
-            Log.i(TAG, "[WeightSync] mirrored $mirrored/${pending.size}")
+            Log.i(TAG, "[WeightSync] mirrored")
         } else {
             Log.i(TAG, "[WeightSync] weight write permission not granted; skipping write retry")
         }
@@ -124,13 +124,13 @@ class WeightSyncWorker(
                 for (reading in readings) repo.upsert(reading)
                 readings.size
             }.getOrElse {
-                Log.w(TAG, "[WeightSync] import failed; will retry", it)
+                Log.w(TAG, "[WeightSync] import failed; will retry")
                 anyFailure = true
                 null
             }
             if (imported != null) {
                 writeLastImport(windowStart)
-                Log.i(TAG, "[WeightSync] imported $imported reading(s)")
+                Log.i(TAG, "[WeightSync] imported")
             }
         } else {
             Log.i(TAG, "[WeightSync] weight read or background-read permission not granted; skipping import")

@@ -9,7 +9,6 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import java.io.File
 import java.time.ZoneId
-import java.util.UUID
 
 /** A4, one page. StaticLayout wraps both Chinese and Latin text without clipping. */
 object VisitSummaryPdf {
@@ -34,8 +33,7 @@ object VisitSummaryPdf {
             content = layout(size)
         }
         check(content.height <= 746) { "Visit summary exceeds one page" }
-        val directory = File(context.cacheDir, "reports").apply { check(isDirectory || mkdirs()) }
-        val file = File(directory, "VisitSummary-${UUID.randomUUID()}.pdf")
+        val file = ReportFiles.create(context.cacheDir, "pdf")
         try {
             val pdf = PdfDocument()
             try {

@@ -64,6 +64,15 @@ class QrPairingPayloadTest {
         }
     }
 
+    @Test fun rejects_ambiguous_or_oversized_pairing_urls() {
+        val good = QrPairingPayload(publicKey = ByteArray(32), bonjourServiceName = "svc", deviceId = "peer").toUrl()
+        for (url in listOf(good + "&did=other", good + "#fragment", good.replace("pair?", "user@pair?"),
+            good.replace("pair?", "pair:123?"), good.replace("did=peer", "did=__device.staticPriv"),
+            good + "&extra=" + "x".repeat(2048))) {
+            assertThrows(IllegalArgumentException::class.java) { QrPairingPayload.parse(url) }
+        }
+    }
+
     /**
      * Cross-platform fixture: iOS `QRPairingPayloadTests.testParseAndroidFixture`
      * decodes the same URL and asserts identical fields. Drift on either

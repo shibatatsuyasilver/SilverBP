@@ -178,7 +178,7 @@ class BackupManager(
             val recoveryWrap = BackupCrypto.wrapDek(dek, kek)
             val keystoreWrap = if (options.includeKeystoreWrap) {
                 runCatching { BackupCrypto.wrapDekWithKeystore(dek) }
-                    .onFailure { Log.w(TAG, "Keystore wrap unavailable: $it") }
+                    .onFailure { Log.w(TAG, "Keystore wrap unavailable") }
                     .getOrNull()
             } else null
 
@@ -215,7 +215,7 @@ class BackupManager(
             val totalBytes = BackupContainer.MAGIC.size + 2L + 2L + headerBytes.size + ciphertext.size
             _exportPhase.value = Phase.Success(byteCount = totalBytes, recordCount = records.size)
         } catch (t: Throwable) {
-            Log.e(TAG, "export failed", t)
+            Log.e(TAG, "export failed")
             _exportPhase.value = Phase.Failure(t)
             throw t
         }
@@ -255,6 +255,9 @@ class BackupManager(
             // 4. 解碼 payload(manifest + records).
             _importPhase.value = Phase.Encoding(0.5f)
             val decodedPayload = BackupCodec.decodePayload(plaintext)
+            require(decodedPayload.manifest.schemaVersion <= com.silverbp.android.core.db.SilverBpDatabase.VERSION) {
+                "Backup requires a newer application version"
+            }
             val records = decodedPayload.records
             // 完整性檢查:明文 record block 數必須等於 header 宣告的筆數。未知的
             // future record type 會被 decodePayload 計為 skippedUnknown,讓舊版 app
@@ -350,7 +353,7 @@ class BackupManager(
                         // Phase.Success.skippedCount 回報給 UI,不讓一筆壞 record 毀掉
                         // 整次多裝置合併。
                         skippedCount++
-                        Log.w(TAG, "skip record ${toApply.type} pk=${toApply.pk}: $t")
+                        Log.w(TAG, "Backup record could not be applied")
                     }
                 }
             }
@@ -372,7 +375,7 @@ class BackupManager(
                 skippedCount = skippedCount,
             )
         } catch (t: Throwable) {
-            Log.e(TAG, "import failed", t)
+            Log.e(TAG, "import failed")
             _importPhase.value = Phase.Failure(t)
             throw t
         }

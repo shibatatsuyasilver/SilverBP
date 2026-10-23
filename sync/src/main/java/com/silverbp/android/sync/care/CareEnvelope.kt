@@ -24,6 +24,16 @@ data class CareEnvelope(
 
 /** Inner encryption separates grants and revisions, in addition to the authenticated Noise channel. */
 object CareCipher {
+    const val MAX_PLAINTEXT_BYTES = 2 * 1024 * 1024
+    private const val MAX_CIPHERTEXT_BASE64_CHARS = ((MAX_PLAINTEXT_BYTES + 16 + 2) / 3) * 4
+
+    private fun validate(grant: CareGrant, sequence: String) {
+        grant.validate()
+        require(sequence.isNotBlank() && sequence.length <= 128 && sequence.none { it.isISOControl() }) {
+            "Invalid care sequence"
+        }
+    }
+
     private fun key(privateKey: ByteArray, peerPublic: ByteArray, grant: CareGrant): SecretKeySpec {
         val shared = NoiseXk.dh(privateKey, peerPublic)
         return try {
@@ -45,22 +55,34 @@ object CareCipher {
         (Json.encodeToString(grant) + "/" + sequence).toByteArray(Charsets.UTF_8)
 
     fun seal(grant: CareGrant, records: List<CareRecord>, sequence: String, privateKey: ByteArray, peerPublic: ByteArray): CareEnvelope {
+        validate(grant, sequence)
+        CarePolicy.validateRecords(records)
+        val plain = Json.encodeToString(records).toByteArray(Charsets.UTF_8)
+        require(plain.size <= MAX_PLAINTEXT_BYTES) { "Care snapshot too large" }
         val nonce = ByteArray(12).also { SecureRandom().nextBytes(it) }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key(privateKey, peerPublic, grant), GCMParameterSpec(128, nonce))
         cipher.updateAAD(aad(grant, sequence))
-        val encrypted = cipher.doFinal(Json.encodeToString(records).toByteArray(Charsets.UTF_8))
+        val encrypted = try { cipher.doFinal(plain) } finally { plain.fill(0) }
         return CareEnvelope(CareAction.Snapshot, grant, Base64.getEncoder().encodeToString(nonce), Base64.getEncoder().encodeToString(encrypted))
     }
 
     fun open(envelope: CareEnvelope, sequence: String, privateKey: ByteArray, peerPublic: ByteArray): List<CareRecord> {
         require(envelope.action == CareAction.Snapshot)
+        validate(envelope.grant, sequence)
+        require(envelope.nonce?.length == 16) { "Invalid care nonce" }
+        val encodedCiphertext = requireNotNull(envelope.ciphertext)
+        require(encodedCiphertext.length in 24..MAX_CIPHERTEXT_BASE64_CHARS) { "Invalid care ciphertext size" }
         val nonce = Base64.getDecoder().decode(requireNotNull(envelope.nonce))
         require(nonce.size == 12)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(privateKey, peerPublic, envelope.grant), GCMParameterSpec(128, nonce))
         cipher.updateAAD(aad(envelope.grant, sequence))
-        val plain = cipher.doFinal(Base64.getDecoder().decode(requireNotNull(envelope.ciphertext)))
-        return Json.decodeFromString(String(plain, Charsets.UTF_8))
+        val encrypted = Base64.getDecoder().decode(encodedCiphertext)
+        require(encrypted.size in 16..(MAX_PLAINTEXT_BYTES + 16)) { "Invalid care ciphertext size" }
+        val plain = cipher.doFinal(encrypted)
+        return try {
+            Json.decodeFromString<List<CareRecord>>(String(plain, Charsets.UTF_8)).also(CarePolicy::validateRecords)
+        } finally { plain.fill(0) }
     }
 }

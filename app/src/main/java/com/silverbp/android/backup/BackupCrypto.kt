@@ -227,6 +227,7 @@ object BackupCrypto {
         return cipher.doFinal(ct)
     }
 
+    @Synchronized
     private fun getOrCreateKeystoreKey(): SecretKey {
         loadKeystoreKey()?.let { return it }
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)

@@ -40,6 +40,6 @@ object MachineWorkoutDraftHolder {
  */
 object MachinePhotoStore {
     fun delete(context: Context, filename: String) {
-        runCatching { File(File(context.filesDir, "photos"), filename).delete() }
+        runCatching { com.silverbp.android.core.PrivateImageFiles.photoFile(context.filesDir, filename)?.delete() }
     }
 }

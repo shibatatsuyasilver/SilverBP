@@ -81,6 +81,35 @@ class EncryptedPairingKeyStoreTest {
         assertNotEquals(a, b)
     }
 
+    @Test fun reserved_accounts_cannot_be_used_as_peer_ids() {
+        val store = EncryptedPairingKeyStore(FakePrefs())
+        val before = store.loadOrCreateStaticKey()
+        for (id in listOf(PairingKeyStore.ACCOUNT_STATIC_PRIV, PairingKeyStore.ACCOUNT_STATIC_PUB,
+            PairingKeyStore.ACCOUNT_NODE_ID, "__peer.victim", "a\n", "a".repeat(129))) {
+            assertThrows(IllegalArgumentException::class.java) { store.storeRootKey(ByteArray(32), id) }
+            assertThrows(IllegalArgumentException::class.java) { store.rootKey(id) }
+            assertThrows(IllegalArgumentException::class.java) { store.forget(id) }
+        }
+        assertArrayEquals(before.first, store.loadOrCreateStaticKey().first)
+    }
+
+    @Test fun legacy_peer_keys_are_read_and_migrate_without_touching_identity() {
+        val prefs = FakePrefs()
+        val key = ByteArray(32) { 7 }
+        prefs.edit().putString("peer", java.util.Base64.getEncoder().encodeToString(key)).commit()
+        val store = EncryptedPairingKeyStore(prefs)
+        assertArrayEquals(key, store.rootKey("peer"))
+        store.storeRootKey(key, "peer")
+        assertNull(prefs.getString("peer", null))
+        assertArrayEquals(key, store.rootKey("peer"))
+    }
+
+    @Test fun corrupt_static_identity_is_not_silently_rotated() {
+        val prefs = FakePrefs()
+        prefs.edit().putString(PairingKeyStore.ACCOUNT_STATIC_PRIV, "AA==").commit()
+        assertThrows(IllegalStateException::class.java) { EncryptedPairingKeyStore(prefs).loadOrCreateStaticKey() }
+    }
+
     // ---- in-memory SharedPreferences fake ----
 
     private class FakePrefs : SharedPreferences {

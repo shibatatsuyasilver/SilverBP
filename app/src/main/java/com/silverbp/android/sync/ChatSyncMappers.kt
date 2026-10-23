@@ -23,9 +23,8 @@ import com.silverbp.android.sync.mapping.SyncRecordMapper
  *  - **Tombstone**: tag-11 session 刪除走 `deleteSession(pk)`(CASCADE 帶走 messages);
  *    tag-12 message 刪除走 `deleteMessage(pk)`.
  *
- * 圖檔(`imagePath` 欄位指向 `cacheDir/chat-images/`)**不**在備份內;欄位內容仍
- * encode/decode 完整路徑字串,但目標裝置上對應的檔案不會存在,UI 端 Coil 載入
- * 失敗會優雅退場.
+ * 圖檔(`imagePath` 欄位指向 `cacheDir/chat-images/`)**不**在備份內；本機路徑
+ * 不得由備份授權存取，因此匯出與匯入都將此欄位清空。
  *
  * 與 iOS BPCoach 對等的 Swift 端尚未寫;先把 Android 兩支實作出來,iOS team
  * 接手時依此 wire 文件鏡像實作.
@@ -106,7 +105,7 @@ class ChatMessageSyncMapper(
             Field.SESSION_ID to SyncValue.Text(entity.sessionId),
             Field.ROLE to SyncValue.Text(entity.role),
             Field.TEXT to SyncValue.Text(entity.text),
-            Field.IMAGE_PATH to (entity.imagePath?.let { SyncValue.Text(it) } ?: SyncValue.Null),
+            Field.IMAGE_PATH to SyncValue.Null,
             Field.CREATED_AT_MS to SyncValue.Int64(entity.createdAt),
         )
         return SyncRecord(
@@ -132,7 +131,7 @@ class ChatMessageSyncMapper(
             sessionId = (p[Field.SESSION_ID] as? SyncValue.Text)?.value.orEmpty(),
             role = (p[Field.ROLE] as? SyncValue.Text)?.value.orEmpty(),
             text = (p[Field.TEXT] as? SyncValue.Text)?.value.orEmpty(),
-            imagePath = (p[Field.IMAGE_PATH] as? SyncValue.Text)?.value,
+            imagePath = null,
             createdAt = (p[Field.CREATED_AT_MS] as? SyncValue.Int64)?.value ?: 0L,
         )
         // FK cascade: 若 parent session 還沒到,Room 會拒絕 insert. 在備份還原情境下,

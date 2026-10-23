@@ -99,7 +99,7 @@ class HealthConnectBridge(private val context: Context) {
                 byDay.merge(dayStart, minutes) { a, b -> a + b }
             }
             byDay.map { (millis, min) -> SleepEntry(dayStartMillis = millis, durationMin = min) }
-        }.onFailure { Log.w(TAG, "[HC] sleep query failed", it) }.getOrNull()
+        }.onFailure { Log.w(TAG, "[HC] sleep query failed") }.getOrNull()
     }
 
     /**
@@ -140,7 +140,7 @@ class HealthConnectBridge(private val context: Context) {
             byDay.map { (millis, g) ->
                 NutritionEntry(dayStartMillis = millis, sodiumMg = (g * 1_000.0).toInt())
             }
-        }.onFailure { Log.w(TAG, "[HC] nutrition query failed", it) }.getOrNull()
+        }.onFailure { Log.w(TAG, "[HC] nutrition query failed") }.getOrNull()
     }
 
     private companion object { const val TAG = "HCBridge" }

@@ -40,7 +40,6 @@ class PdfReportRenderer(private val context: Context) {
     private val rowsPerPage = 35
     private val zone = ZoneId.systemDefault()
     private val dateFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.TAIWAN).withZone(zone)
-    private val ymd = DateTimeFormatter.ofPattern("yyyyMMdd").withZone(zone)
     private val glucoseClassifier = GlucoseClassifier()
 
     fun render(
@@ -65,6 +64,7 @@ class PdfReportRenderer(private val context: Context) {
         // 2022 so existing callers / tests keep their previous output.
         guideline: HypertensionGuideline = HypertensionGuideline.Taiwan2022,
     ): File {
+        val out = ReportFiles.create(context.cacheDir, "pdf")
         val doc = PdfDocument()
         try {
             drawCover(doc, readings, from, to, memberName, glucoseReadings)
@@ -74,16 +74,14 @@ class PdfReportRenderer(private val context: Context) {
             if (includeDetail && readings.isNotEmpty()) drawTable(doc, readings)
             if (includeDetail && glucoseReadings.isNotEmpty()) drawGlucoseTable(doc, glucoseReadings)
             drawDisclaimer(doc)
+            FileOutputStream(out).use { doc.writeTo(it) }
+            return out
+        } catch (error: Throwable) {
+            out.delete()
+            throw error
         } finally {
-            // doc closed below after writing
+            doc.close()
         }
-
-        val outDir = File(context.cacheDir, "reports").apply { mkdirs() }
-        val name = "BP_${ymd.format(from)}-${ymd.format(to)}.pdf"
-        val out = File(outDir, name)
-        FileOutputStream(out).use { doc.writeTo(it) }
-        doc.close()
-        return out
     }
 
     private fun drawCover(

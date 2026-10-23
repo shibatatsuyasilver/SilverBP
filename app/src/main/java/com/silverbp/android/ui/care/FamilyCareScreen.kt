@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -53,6 +54,7 @@ fun FamilyCareScreen(onClose: () -> Unit, onPairDevice: () -> Unit, vm: FamilyCa
     val failed by vm.failed.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = LocalResources.current
     var adding by rememberSaveable { mutableStateOf(false) }
     var viewingId by rememberSaveable { mutableStateOf<String?>(null) }
     Scaffold(topBar = {
@@ -80,8 +82,8 @@ fun FamilyCareScreen(onClose: () -> Unit, onPairDevice: () -> Unit, vm: FamilyCa
                     else state.devices.firstOrNull { it.deviceId == grant.recipientId }?.name
                     Text(stringResource(if (item.incoming) R.string.care_received_from else R.string.care_recipient,
                         if (item.incoming) state.devices.firstOrNull { it.deviceId == grant.sourceDeviceId }?.name ?: grant.sourceDeviceId
-                        else recipientName?.ifBlank { context.getString(R.string.member_me) } ?: grant.recipientId))
-                    Text(CareDataType.entries.filter(grant::includes).joinToString { context.getString(typeLabel(it)) })
+                        else recipientName?.ifBlank { stringResource(R.string.member_me) } ?: grant.recipientId))
+                    Text(CareDataType.entries.filter(grant::includes).joinToString { resources.getString(typeLabel(it)) })
                     Text(stringResource(R.string.care_period, date(grant.from), date(grant.until - 1)))
                     Text(stringResource(R.string.care_expires, dateTime(grant.expiresAt)))
                     Text(stringResource(when {

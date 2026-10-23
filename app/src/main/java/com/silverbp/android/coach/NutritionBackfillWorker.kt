@@ -67,10 +67,10 @@ class NutritionBackfillWorker(
                     )
                 )
             }
-            Log.i(TAG, "[NutritionBackfill] wrote ${rows.size} day(s)")
+            Log.i(TAG, "[NutritionBackfill] wrote")
             Result.success()
         }.getOrElse { t ->
-            Log.w(TAG, "[NutritionBackfill] failed; will retry", t)
+            Log.w(TAG, "[NutritionBackfill] failed; will retry")
             Result.retry()
         }
     }

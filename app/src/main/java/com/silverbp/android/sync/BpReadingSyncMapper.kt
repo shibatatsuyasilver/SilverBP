@@ -1,5 +1,7 @@
 package com.silverbp.android.sync
 
+import com.silverbp.android.core.PrivateImageFiles
+
 import com.silverbp.android.core.db.BpDao
 import com.silverbp.android.core.db.BpReadingEntity
 import com.silverbp.android.core.db.SyncDao
@@ -132,7 +134,7 @@ class BpReadingSyncMapper(
             posture = extractString(p, Field.POSTURE_RAW),
             partOfDay = extractString(p, Field.PART_OF_DAY_RAW),
             beforeMedication = extractBool(p, Field.BEFORE_MEDICATION),
-            photoFilename = optionalString(p, Field.PHOTO_FILENAME),
+            photoFilename = PrivateImageFiles.checkedPhotoName(optionalString(p, Field.PHOTO_FILENAME)),
             confidence = extractDouble(p, Field.CONFIDENCE),
             source = extractString(p, Field.SOURCE_RAW),
             note = extractString(p, Field.NOTE),

@@ -55,8 +55,10 @@ class NsdDiscovery(
      * advertising it. Subsequent [acceptIncoming] calls await a peer connecting.
      */
     suspend fun startAdvertising(deviceId: String, pubKeyFingerprint: String) {
+        com.silverbp.android.sync.pairing.PeerIdentity.validate(deviceId)
         val socket = ServerSocket(0).apply {
             reuseAddress = true
+            soTimeout = SOCKET_TIMEOUT_MS
         }
         serverSocket = socket
         val port = socket.localPort
@@ -98,7 +100,7 @@ class NsdDiscovery(
     suspend fun acceptIncoming(): Socket {
         // ServerSocket.accept() is blocking — caller should drive on Dispatchers.IO.
         val s = serverSocket ?: error("startAdvertising not called")
-        return s.accept()
+        return s.accept().apply { soTimeout = SOCKET_TIMEOUT_MS }
     }
 
     /**
@@ -116,7 +118,10 @@ class NsdDiscovery(
                 // Skip our own advertisement when both Show-QR and Scan-QR
                 // run on the same device (would otherwise pair with self).
                 if (serviceInfo.serviceName == myAdvertisedName) return
-                if (!seenPeerNames.add(serviceInfo.serviceName)) return
+                if (serviceInfo.serviceName.toByteArray(StandardCharsets.UTF_8).size > 63) return
+                synchronized(seenPeerNames) {
+                    if (seenPeerNames.size >= 256 || !seenPeerNames.add(serviceInfo.serviceName)) return
+                }
                 nsdManager.resolveService(serviceInfo, makeResolveListener())
             }
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {}
@@ -139,7 +144,8 @@ class NsdDiscovery(
                 if (ver != SyncBonjour.CURRENT_PROTOCOL_VERSION) return
                 val host = serviceInfo.host ?: return
                 val port = serviceInfo.port
-                if (port <= 0) return
+                if (port !in 1..65535 || fp.length !in 1..128) return
+                if (runCatching { com.silverbp.android.sync.pairing.PeerIdentity.validate(deviceId) }.isFailure) return
                 peerChannel.trySend(
                     Peer(
                         bonjourName = serviceInfo.serviceName,
@@ -161,9 +167,17 @@ class NsdDiscovery(
      */
     fun connect(peer: Peer): Socket {
         val s = Socket()
-        s.connect(java.net.InetSocketAddress(peer.host, peer.port), 5_000)
-        return s
+        return try {
+            s.connect(java.net.InetSocketAddress(peer.host, peer.port), 5_000)
+            s.soTimeout = SOCKET_TIMEOUT_MS
+            s
+        } catch (e: Exception) {
+            runCatching { s.close() }
+            throw e
+        }
     }
+
+    companion object { private const val SOCKET_TIMEOUT_MS = 25_000 }
 
     fun stop() {
         registrationListener?.let { runCatching { nsdManager.unregisterService(it) } }

@@ -80,10 +80,12 @@ fun VisitSummaryScreen(onClose: () -> Unit, vm: VisitSummaryViewModel = viewMode
                 TextButton(onClick = vm::retry) { Text(stringResource(R.string.visit_summary_retry)) }
             }
             if (text != null) {
+                val shareTitle = stringResource(R.string.visit_summary_title)
+                val shareLabel = stringResource(R.string.share)
                 StandardCard { SelectionContainer { Text(text) } }
                 Text(stringResource(R.string.visit_summary_share_notice))
                 ExpressiveSecondaryButton(
-                    text = stringResource(R.string.share),
+                    text = shareLabel,
                     icon = Icons.Filled.Share,
                     fillWidth = true,
                     onClick = {
@@ -91,9 +93,9 @@ fun VisitSummaryScreen(onClose: () -> Unit, vm: VisitSummaryViewModel = viewMode
                         val intent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, text)
-                            putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.visit_summary_title))
+                            putExtra(Intent.EXTRA_SUBJECT, shareTitle)
                         }
-                        runCatching { context.startActivity(Intent.createChooser(intent, context.getString(R.string.share))) }
+                        runCatching { context.startActivity(Intent.createChooser(intent, shareLabel)) }
                             .onFailure { shareFailed = true }
                     },
                 )

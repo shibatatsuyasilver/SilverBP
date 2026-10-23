@@ -10,20 +10,6 @@ import org.w3c.dom.Element
 
 class BackupPolicyTest {
     @Test
-    fun `restore rejects database copies and all their sidecars`() {
-        for (suffix in listOf("", ".bak", ".mig", ".tmp")) {
-            for (sidecar in listOf("", "-wal", "-shm", "-journal")) {
-                val file = File("/data/databases/silverbp.db$suffix$sidecar")
-                assertTrue(file.name, SilverBpBackupAgent.isHealthSensitive(file))
-            }
-        }
-        assertTrue(SilverBpBackupAgent.isHealthSensitive(File("user_settings.preferences_pb")))
-        assertTrue(SilverBpBackupAgent.isHealthSensitive(File("silverbp.dbkey.xml")))
-        assertFalse(SilverBpBackupAgent.isHealthSensitive(File("appearance.xml")))
-        assertFalse(SilverBpBackupAgent.isHealthSensitive(File("silverbp.dbnotes.txt")))
-    }
-
-    @Test
     fun `all system backup paths exclude entire health database directory`() {
         for ((file, sections) in mapOf(
             "backup_rules.xml" to listOf("full-backup-content"),
@@ -37,6 +23,23 @@ class BackupPolicyTest {
                     val node = excludes.item(it) as Element
                     node.getAttribute("domain") == "database" && node.getAttribute("path") == "."
                 })
+            }
+        }
+    }
+
+    @Test
+    fun `system backup denies future app data including device protected storage`() {
+        for (name in listOf("backup_rules.xml", "data_extraction_rules.xml")) {
+            val document = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                .parse(File("src/main/res/xml/$name"))
+            val sections = if (name == "backup_rules.xml") listOf("full-backup-content")
+                else listOf("cloud-backup", "device-transfer")
+            for (section in sections) {
+                val nodes = (document.getElementsByTagName(section).item(0) as Element).getElementsByTagName("exclude")
+                val domains = (0 until nodes.length).map { nodes.item(it) as Element }
+                    .filter { it.getAttribute("path") == "." }.map { it.getAttribute("domain") }.toSet()
+                assertTrue("$name $section", domains.containsAll(setOf("root", "file", "database", "sharedpref", "external",
+                    "device_root", "device_file", "device_database", "device_sharedpref")))
             }
         }
     }

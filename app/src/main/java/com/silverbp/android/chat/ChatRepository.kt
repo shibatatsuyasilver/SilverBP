@@ -4,10 +4,13 @@ import com.silverbp.android.core.db.ChatDao
 import com.silverbp.android.core.db.ChatMessageEntity
 import com.silverbp.android.core.db.ChatSessionEntity
 import com.silverbp.android.core.db.SessionWithLastMessage
+import com.silverbp.android.core.PrivateImageFiles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.time.Instant
 import java.util.UUID
@@ -20,7 +23,8 @@ import java.util.UUID
  * [ensureActiveSession] is still used on cold start to pick the most-recently
  * touched session (or create one).
  */
-class ChatRepository(private val dao: ChatDao) {
+class ChatRepository(private val dao: ChatDao, private val cacheDir: File) {
+    private val imageMutex = Mutex()
 
     fun observeMessages(sessionId: String): Flow<List<ChatMessage>> =
         dao.observeMessages(sessionId).map { rows -> rows.map { it.toDomain() } }
@@ -70,20 +74,31 @@ class ChatRepository(private val dao: ChatDao) {
      * messages are removed from the cache directory first; the CASCADE on
      * `chat_message.sessionId` then drops the rows.
      */
-    suspend fun deleteSession(id: String) {
+    suspend fun deleteSession(id: String) = imageMutex.withLock {
         val paths = dao.imagePathsFor(id)
         dao.deleteSession(id)
+        deleteUnreferencedImages(paths)
+    }
+
+    private suspend fun deleteUnreferencedImages(paths: List<String>) {
         if (paths.isNotEmpty()) {
+            val remaining = dao.imagePathsInUse()
             withContext(Dispatchers.IO) {
+                val inUse = remaining.mapNotNull { PrivateImageFiles.chatImage(cacheDir, it) }.toSet()
                 for (p in paths) {
-                    runCatching { File(p).delete() }
+                    runCatching {
+                        PrivateImageFiles.chatImage(cacheDir, p)?.takeIf { it !in inUse }?.delete()
+                    }
                 }
             }
         }
     }
 
     /** Returns the inserted message id so the caller can stream-update it later. */
-    suspend fun appendUser(sessionId: String, text: String, imagePath: String?): String {
+    suspend fun appendUser(sessionId: String, text: String, imagePath: String?): String = imageMutex.withLock {
+        val safeImagePath = imagePath?.let {
+            requireNotNull(PrivateImageFiles.chatImage(cacheDir, it)) { "Invalid chat image reference" }.absolutePath
+        }
         val now = Instant.now().toEpochMilli()
         val id = UUID.randomUUID().toString()
         dao.insertMessage(
@@ -92,12 +107,12 @@ class ChatRepository(private val dao: ChatDao) {
                 sessionId = sessionId,
                 role = ROLE_USER,
                 text = text,
-                imagePath = imagePath,
+                imagePath = safeImagePath,
                 createdAt = now,
             ),
         )
         dao.touchSession(sessionId, now)
-        return id
+        id
     }
 
     /** Insert an empty assistant placeholder; caller will [updateAssistantText] as tokens arrive. */
@@ -122,15 +137,23 @@ class ChatRepository(private val dao: ChatDao) {
         dao.updateText(messageId, text)
     }
 
-    suspend fun deleteMessage(messageId: String) = dao.deleteMessage(messageId)
+    suspend fun deleteMessage(messageId: String) = imageMutex.withLock {
+        val path = dao.imagePathForMessage(messageId)
+        dao.deleteMessage(messageId)
+        deleteUnreferencedImages(listOfNotNull(path))
+    }
 
-    suspend fun clear(sessionId: String) = dao.clearSession(sessionId)
+    suspend fun clear(sessionId: String) = imageMutex.withLock {
+        val paths = dao.imagePathsFor(sessionId)
+        dao.clearSession(sessionId)
+        deleteUnreferencedImages(paths)
+    }
 
     private fun ChatMessageEntity.toDomain() = ChatMessage(
         id = id,
         role = ChatMessage.Role.fromRaw(role),
         text = text,
-        imagePath = imagePath,
+        imagePath = imagePath?.let { PrivateImageFiles.chatImage(cacheDir, it)?.absolutePath },
         createdAt = Instant.ofEpochMilli(createdAt),
     )
 

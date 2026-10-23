@@ -236,11 +236,7 @@ class ConfirmGlucoseViewModel(
         _saveError.value = null
         viewModelScope.launch {
             val current = _draft.value
-            Log.i(
-                TAG,
-                "[ConfirmGlucose] save mgdl=${current.valueMgdl} unit=${current.displayUnit.raw} " +
-                    "ctx=${current.measureContext.raw} src=${current.source.raw} conf=${current.confidence}",
-            )
+            Log.i(TAG, "[ConfirmGlucose] save requested")
             try {
                 // FREE-10 gate (new readings only). isPremium() is true in beta
                 // (PREMIUM_ENFORCED=false) so this never blocks there.
@@ -274,7 +270,7 @@ class ConfirmGlucoseViewModel(
                 }
             } catch (e: Throwable) {
                 // M8: never rethrow inside viewModelScope — keep the draft, show error.
-                Log.e(TAG, "[ConfirmGlucose] save failed: ${e.message}", e)
+                Log.e(TAG, "[ConfirmGlucose] save failed")
                 _saving.value = false
                 _saveError.value = context.getString(
                     R.string.confirm_save_failed,
@@ -289,7 +285,7 @@ class ConfirmGlucoseViewModel(
         val id = editingId ?: return onDone()
         viewModelScope.launch {
             runCatching { repo.delete(id) }
-                .onFailure { Log.e(TAG, "[ConfirmGlucose] delete failed: ${it.message}", it) }
+                .onFailure { Log.e(TAG, "[ConfirmGlucose] delete failed") }
             onDone()
         }
     }

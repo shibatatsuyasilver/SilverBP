@@ -48,11 +48,11 @@ class BpSyncWorker(
         // retry set to the owner so non-owner rows (hcRecordId null by design)
         // aren't repeatedly re-attempted.
         val ownerId = runCatching { ServiceLocator.memberRepository.ownerId() }.getOrElse {
-            Log.w(TAG, "[BpSync] owner lookup failed; will retry", it)
+            Log.w(TAG, "[BpSync] owner lookup failed; will retry")
             return Result.retry()
         }
         val pending = runCatching { dao.findUnmirrored(ownerId) }.getOrElse {
-            Log.w(TAG, "[BpSync] query failed; will retry", it)
+            Log.w(TAG, "[BpSync] query failed; will retry")
             return Result.retry()
         }
         if (pending.isEmpty()) return Result.success()
@@ -68,7 +68,7 @@ class BpSyncWorker(
                 anyFailure = true
             }
         }
-        Log.i(TAG, "[BpSync] mirrored $mirrored/${pending.size}")
+        Log.i(TAG, "[BpSync] mirrored")
         // Leftover failures retry with WorkManager backoff; already-mirrored rows
         // are stamped so they won't be re-attempted.
         return if (anyFailure) Result.retry() else Result.success()

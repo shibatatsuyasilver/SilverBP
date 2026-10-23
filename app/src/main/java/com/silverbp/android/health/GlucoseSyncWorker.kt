@@ -53,7 +53,7 @@ class GlucoseSyncWorker(
         // glucose is ever mirrored); non-owner rows are hcRecordId-null by design
         // and must not be re-attempted here.
         val pending = runCatching { repo.findUnmirrored() }.getOrElse {
-            Log.w(TAG, "[GlucoseSync] query failed; will retry", it)
+            Log.w(TAG, "[GlucoseSync] query failed; will retry")
             return Result.retry()
         }
         if (pending.isEmpty()) return Result.success()
@@ -69,7 +69,7 @@ class GlucoseSyncWorker(
                 anyFailure = true
             }
         }
-        Log.i(TAG, "[GlucoseSync] mirrored $mirrored/${pending.size}")
+        Log.i(TAG, "[GlucoseSync] mirrored")
         // Leftover failures retry with WorkManager backoff; already-mirrored rows
         // are stamped so they won't be re-attempted.
         return if (anyFailure) Result.retry() else Result.success()

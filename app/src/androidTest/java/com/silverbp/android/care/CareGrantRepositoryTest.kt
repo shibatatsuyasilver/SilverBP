@@ -40,11 +40,12 @@ class CareGrantRepositoryTest {
 
     private class Keys : PairingKeyStore {
         val pair = NoiseXk.generateKeyPair()
+        private val peers = mutableMapOf<String, ByteArray>()
         override fun loadOrCreateStaticKey() = pair.privateKey to pair.publicKey
         override fun loadOrCreateNodeId() = 1L
-        override fun storeRootKey(key: ByteArray, deviceId: String) = Unit
-        override fun rootKey(deviceId: String): ByteArray? = null
-        override fun forget(deviceId: String) = Unit
+        override fun storeRootKey(key: ByteArray, deviceId: String) { peers[deviceId] = key.copyOf() }
+        override fun rootKey(deviceId: String): ByteArray? = peers[deviceId]?.copyOf()
+        override fun forget(deviceId: String) { peers.remove(deviceId) }
     }
 
     @Before fun setup() = runBlocking {
@@ -52,6 +53,7 @@ class CareGrantRepositoryTest {
         a = database(); b = database()
         val ak = Keys(); val bk = Keys()
         senderKeys = ak; receiverKeys = bk
+        ak.storeRootKey(bk.pair.publicKey, "b"); bk.storeRootKey(ak.pair.publicKey, "a")
         a.syncDao().upsertDevice(SyncDeviceEntity("b", "Receiver", bk.pair.publicKey, 0, Hlc.ZERO.packed))
         b.syncDao().upsertDevice(SyncDeviceEntity("a", "Sender", ak.pair.publicKey, 0, Hlc.ZERO.packed))
         sender = CareGrantRepository(a, "a", HlcClock(1, now = { now }), ak) { now }
@@ -74,15 +76,15 @@ class CareGrantRepositoryTest {
         null, member, 0, 0)
 
     private suspend fun grant() = sender.create("owner", CareRecipientKind.Device, "b", "b", setOf(CareDataType.BloodPressure), 100, 200, 300)
-    private suspend fun deliver() = sender.source("b").recordsSince(Hlc.ZERO, 100).also { records -> records.forEach { receiver.sink("a").apply(it) } }
+    private suspend fun deliver() = sender.source("b", receiverKeys.pair.publicKey).recordsSince(Hlc.ZERO, 100).also { records -> records.forEach { receiver.sink("a", senderKeys.pair.publicKey).apply(it) } }
     private suspend fun accept(id: String) {
         deliver()
         receiver.accept(id)
-        receiver.source("a").recordsSince(Hlc.ZERO, 100).forEach { sender.sink("b").apply(it) }
+        receiver.source("a", senderKeys.pair.publicKey).recordsSince(Hlc.ZERO, 100).forEach { sender.sink("b", receiverKeys.pair.publicKey).apply(it) }
     }
 
     @Test fun consentFiltersBothEndsAndNeverMutatesRecipientClinicalTables() = runBlocking {
-        assertTrue(sender.source("b").recordsSince(Hlc.ZERO, 100).isEmpty())
+        assertTrue(sender.source("b", receiverKeys.pair.publicKey).recordsSince(Hlc.ZERO, 100).isEmpty())
         val id = grant()
         val offer = deliver().single()
         val envelope = Json.decodeFromString<CareEnvelope>((offer.payload.getValue(1) as SyncValue.Text).value)
@@ -98,7 +100,7 @@ class CareGrantRepositoryTest {
         assertEquals(0, b.memberDao().count())
         assertTrue(snapshot.type == SyncEntityType.CARE_SHARE)
         // An identical replay is a no-op; source deletions replace the snapshot.
-        receiver.sink("a").apply(snapshot)
+        receiver.sink("a", senderKeys.pair.publicKey).apply(snapshot)
         a.openHelper.writableDatabase.execSQL("DELETE FROM bp_reading WHERE id = 'allowed'")
         deliver()
         assertTrue(receiver.state(b.careGrantDao().find(id)!!).records.isEmpty())
@@ -111,8 +113,8 @@ class CareGrantRepositoryTest {
         assertTrue(runCatching { sender.export(id) }.isFailure)
         deliver()
         assertNull(b.careGrantDao().find(id)!!.snapshotJson)
-        receiver.sink("a").apply(oldOffer)
-        receiver.sink("a").apply(oldSnapshot)
+        receiver.sink("a", senderKeys.pair.publicKey).apply(oldOffer)
+        receiver.sink("a", senderKeys.pair.publicKey).apply(oldSnapshot)
         assertFalse(receiver.state(b.careGrantDao().find(id)!!).grant.isActive(now))
         assertTrue(runCatching { receiver.accept(id) }.isFailure)
     }
@@ -140,7 +142,7 @@ class CareGrantRepositoryTest {
     @Test fun manualMemberExportRechecksScopeAndRestoreRevokesConsent() = runBlocking {
         val id = sender.create("owner", CareRecipientKind.Member, "other", null, setOf(CareDataType.BloodPressure), 100, 200, 300)
         assertEquals(listOf("BloodPressure:allowed"), sender.export(id).records.map { it.id })
-        assertTrue(sender.source("b").recordsSince(Hlc.ZERO, 100).isEmpty())
+        assertTrue(sender.source("b", receiverKeys.pair.publicKey).recordsSince(Hlc.ZERO, 100).isEmpty())
         sender.revokeAll()
         assertTrue(runCatching { sender.export(id) }.isFailure)
     }
@@ -153,9 +155,9 @@ class CareGrantRepositoryTest {
         val foreign = CareRecord("foreign", "other", CareDataType.BloodPressure, 100, mapOf("systolic" to "120"))
         val envelope = CareCipher.seal(scope, listOf(foreign), sequence.packed, senderKeys.pair.privateKey, receiverKeys.pair.publicKey)
         val bad = snapshot.copy(hlc = sequence, payload = mapOf(1 to SyncValue.Text(Json.encodeToString(envelope))))
-        assertTrue(runCatching { receiver.sink("a").apply(bad) }.isFailure)
+        assertTrue(runCatching { receiver.sink("a", senderKeys.pair.publicKey).apply(bad) }.isFailure)
         assertEquals(listOf("BloodPressure:allowed"), receiver.state(b.careGrantDao().find(id)!!).records.map { it.id })
-        assertTrue(runCatching { receiver.sink("a").apply(snapshot.copy(type = SyncEntityType.BP_READING)) }.isFailure)
+        assertTrue(runCatching { receiver.sink("a", senderKeys.pair.publicKey).apply(snapshot.copy(type = SyncEntityType.BP_READING)) }.isFailure)
         assertEquals(0, b.bpDao().count())
     }
 }

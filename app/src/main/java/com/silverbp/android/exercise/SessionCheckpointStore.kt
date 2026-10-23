@@ -25,14 +25,14 @@ class SessionCheckpointStore(private val file: File) {
         runCatching {
             file.parentFile?.mkdirs()
             file.writeText(json.encodeToString(live.toDto()))
-        }.onFailure { Log.w(TAG, "checkpoint save failed", it) }
+        }.onFailure { Log.w(TAG, "checkpoint save failed") }
     }
 
     /** The persisted session, or null if none / unreadable / corrupt. */
     fun load(): SessionLive? = runCatching {
         if (!file.exists()) return null
         json.decodeFromString<SessionLiveDto>(file.readText()).toLive()
-    }.onFailure { Log.w(TAG, "checkpoint load failed; ignoring", it) }.getOrNull()
+    }.onFailure { Log.w(TAG, "checkpoint load failed; ignoring") }.getOrNull()
 
     fun clear() {
         runCatching { if (file.exists()) file.delete() }

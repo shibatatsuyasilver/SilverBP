@@ -59,7 +59,7 @@ object DbCipherMigration {
     fun encrypt(context: Context, keyStore: DbKeyStore): Outcome =
         transform(context, keyStore, toEncrypted = true)
 
-    /** SQLCipher-encrypted `silverbp.db` → plaintext, then clears the key. */
+    /** SQLCipher-encrypted `silverbp.db` → plaintext; retain its wrapped key for crash recovery. */
     fun decrypt(context: Context, keyStore: DbKeyStore): Outcome =
         transform(context, keyStore, toEncrypted = false)
 
@@ -93,17 +93,21 @@ object DbCipherMigration {
     fun reconcileSwapOnStartup(context: Context, keyStore: DbKeyStore) {
         val main = context.getDatabasePath(SilverBpDatabase.DB_NAME)
         val swapJournal = File(main.path + SWAP_JOURNAL_SUFFIX)
-        if (!swapJournal.exists()) return
+        if (!swapJournal.exists()) {
+            // Death before journalling leaves the original intact but can leave
+            // a decrypted export or plaintext snapshot behind indefinitely.
+            if (main.exists()) cleanupStagingFiles(main)
+            return
+        }
 
         val side = File(main.path + ".mig")
         val recovery = swapRecoveryFor(mainExists = main.exists(), sideExists = side.exists())
         Log.w(TAG, "interrupted swap detected — repairing via $recovery")
         when (recovery) {
-            SwapRecovery.ROLL_BACK -> side.delete()
+            SwapRecovery.ROLL_BACK -> check(!side.exists() || side.delete()) { "Cannot remove migration export" }
             SwapRecovery.ROLL_FORWARD ->
                 if (!side.renameTo(main)) {
-                    Log.e(TAG, "roll-forward rename failed; journal kept for next launch")
-                    return
+                    error("Database recovery rename failed")
                 }
             SwapRecovery.FINALIZE -> Unit
             SwapRecovery.RESTORE_BACKUP -> {
@@ -114,14 +118,13 @@ object DbCipherMigration {
                     }
                 }.isSuccess
                 if (!ok || !main.exists()) {
-                    Log.e(TAG, "backup restore failed; journal + *.bak kept for next launch")
-                    return
+                    error("Database backup recovery failed")
                 }
             }
         }
         keyStore.setDbEncrypted(looksEncrypted(main))
-        swapJournal.delete()
-        (listOf(main) + sidecarFiles(main)).forEach { File(it.path + ".bak").delete() }
+        cleanupStagingFiles(main)
+        check(swapJournal.delete()) { "Cannot remove database recovery journal" }
     }
 
     /** Repair action for an interrupted swap. See [reconcileSwapOnStartup]. */
@@ -174,7 +177,20 @@ object DbCipherMigration {
         context: Context,
         keyStore: DbKeyStore,
         toEncrypted: Boolean,
+    ): Outcome = synchronized(SilverBpDatabase) {
+        transformLocked(context, keyStore, toEncrypted)
+    }
+
+    private fun transformLocked(
+        context: Context,
+        keyStore: DbKeyStore,
+        toEncrypted: Boolean,
     ): Outcome {
+        try {
+            reconcileSwapOnStartup(context, keyStore)
+        } catch (_: Exception) {
+            return Outcome.Failed("Database recovery is incomplete", restored = false)
+        }
         // Guard against a no-op / wrong-direction call corrupting state.
         if (keyStore.isDbEncrypted() == toEncrypted) {
             return Outcome.Success
@@ -191,8 +207,8 @@ object DbCipherMigration {
         // Fresh-install opt-in: no data yet. Just flip the marker; Room will
         // create the file already encrypted (or plaintext) on next open.
         if (!main.exists()) {
+            if (toEncrypted) keyStore.getOrCreatePassphrase()
             keyStore.setDbEncrypted(toEncrypted)
-            if (!toEncrypted) keyStore.clear()
             return Outcome.Success
         }
 
@@ -204,14 +220,15 @@ object DbCipherMigration {
         try {
             backups.forEach { (src, bak) -> if (src.exists()) src.copyTo(bak, overwrite = true) }
         } catch (e: Exception) {
-            Log.e(TAG, "snapshot failed", e)
+            Log.e(TAG, "snapshot failed")
             backups.forEach { (_, bak) -> bak.delete() }
-            return Outcome.Failed("snapshot: ${e.message}", restored = true)
+            return Outcome.Failed("Database snapshot failed", restored = true)
         }
 
+        var committed = false
         try {
             // ---- 3. export source → side file ---------------------------
-            val srcPass = if (toEncrypted) "" else keyStore.getOrCreatePassphrase()
+            val srcPass = if (toEncrypted) "" else keyStore.requirePassphrase()
             val dstPass = if (toEncrypted) keyStore.getOrCreatePassphrase() else ""
 
             val (before, userVersion) = openDb(main.path, srcPass) { db ->
@@ -248,35 +265,59 @@ object DbCipherMigration {
             if (!side.renameTo(main)) error("could not move encrypted db into place")
 
             keyStore.setDbEncrypted(toEncrypted)        // synchronous commit inside
-            if (!toEncrypted) keyStore.clear()
-
-            swapJournal.delete()
-            backups.forEach { (_, bak) -> bak.delete() }
+            committed = true
+            // Retain the unused wrapped key after decrypt: rollback/recovery must
+            // never lose the only key for the original encrypted snapshot.
+            cleanupStagingFiles(main)
+            check(swapJournal.delete()) { "Cannot remove database recovery journal" }
             Log.i(TAG, "migration ok toEncrypted=$toEncrypted tables=${before.size}")
             return Outcome.Success
         } catch (e: Exception) {
-            Log.e(TAG, "migration failed toEncrypted=$toEncrypted — rolling back", e)
+            if (committed) {
+                // Some backups may already have been deleted. Keep the journal
+                // so startup retries cleanup, never assemble a partial rollback.
+                Log.e(TAG, "Database migration cleanup pending")
+                return Outcome.Failed("Database migration cleanup pending", restored = false)
+            }
+            Log.e(TAG, "migration failed — rolling back")
+            if (!swapJournal.exists()) {
+                // The original has not been swapped; no destructive restore is needed.
+                val cleaned = runCatching { cleanupStagingFiles(main) }.isSuccess
+                return Outcome.Failed("Database migration failed", restored = cleaned)
+            }
             side.delete()
             val restored = runCatching {
                 backups.forEach { (orig, bak) ->
-                    orig.delete()
                     if (bak.exists()) bak.copyTo(orig, overwrite = true)
+                    else if (orig != main) orig.delete()
                 }
+                check(main.exists())
+                keyStore.setDbEncrypted(looksEncrypted(main))
             }.isSuccess
             if (restored) {
                 // Healthy original back in place → the journal has nothing
                 // left to repair. On a failed rollback both are kept so the
                 // startup reconciliation can retry from the `*.bak` files.
-                swapJournal.delete()
-                backups.forEach { (_, bak) -> bak.delete() }
+                runCatching {
+                    cleanupStagingFiles(main)
+                    check(swapJournal.delete())
+                }
             }
-            return Outcome.Failed(e.message ?: e.javaClass.simpleName, restored)
+            return Outcome.Failed("Database migration failed", restored)
         }
     }
 
     /** The `-wal` / `-shm` / `-journal` sidecars SQLite may keep next to [main]. */
     private fun sidecarFiles(main: File): List<File> =
         listOf("-wal", "-shm", "-journal").map { File(main.path + it) }
+
+    /** Remove only migration-owned files; never remove the live DB or its WAL. */
+    internal fun cleanupStagingFiles(main: File) {
+        val side = File(main.path + ".mig")
+        val files = listOf(side) + sidecarFiles(side) +
+            (listOf(main) + sidecarFiles(main)).map { File(it.path + ".bak") }
+        files.forEach { check(!it.exists() || it.delete()) { "Cannot remove database staging file" } }
+    }
 
     /** Land the swap journal durably (write + fsync) before any destructive step. */
     private fun writeSwapJournal(file: File) {

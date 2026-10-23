@@ -1,5 +1,7 @@
 package com.silverbp.android.sync
 
+import com.silverbp.android.core.PrivateImageFiles
+
 import com.silverbp.android.core.db.SyncDao
 import com.silverbp.android.core.db.TombstoneEntity
 import com.silverbp.android.core.db.WeightDao
@@ -121,7 +123,7 @@ class WeightReadingSyncMapper(
             source = extractString(p, Field.SOURCE_RAW).ifEmpty { "manual" },
             confidence = extractDouble(p, Field.CONFIDENCE),
             note = extractString(p, Field.NOTE),
-            photoFilename = optionalString(p, Field.PHOTO_FILENAME),
+            photoFilename = PrivateImageFiles.checkedPhotoName(optionalString(p, Field.PHOTO_FILENAME)),
             createdAt = extractInt(p, Field.CREATED_AT_MS),
             updatedAt = extractInt(p, Field.UPDATED_AT_MS),
             hlcUpdatedAt = record.hlc.packed,

@@ -66,10 +66,10 @@ class SleepBackfillWorker(
                     )
                 )
             }
-            Log.i(TAG, "[SleepBackfill] wrote ${rows.size} day(s)")
+            Log.i(TAG, "[SleepBackfill] wrote")
             Result.success()
         }.getOrElse { t ->
-            Log.w(TAG, "[SleepBackfill] failed; will retry", t)
+            Log.w(TAG, "[SleepBackfill] failed; will retry")
             Result.retry()
         }
     }

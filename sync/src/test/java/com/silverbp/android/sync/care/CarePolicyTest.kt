@@ -11,6 +11,16 @@ class CarePolicyTest {
     private val row = CareRecord("r", "member", CareDataType.BloodPressure, 100,
         mapOf("systolic" to "120", "note" to "private", "photoFilename" to "secret.jpg", "apiKey" to "secret"))
 
+    @Test fun `oversized clinical fields and control characters are rejected`() {
+        for (invalid in listOf(row.copy(values = mapOf("systolic" to "1".repeat(2049))),
+            row.copy(id = "bad\n"), row.copy(values = mapOf("name" to "bad\u0000")))) {
+            assertThrows(IllegalArgumentException::class.java) { CarePolicy.filter(grant, listOf(invalid), 20) }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            CarePolicy.filter(grant, List(CarePolicy.MAX_RECORDS + 1) { row }, 20)
+        }
+    }
+
     @Test fun `member type and half open dates are all enforced`() {
         val rows = listOf(row, row.copy(memberId = "other"), row.copy(type = CareDataType.Glucose),
             row.copy(timestamp = 99), row.copy(timestamp = 200), row.copy(timestamp = 199))

@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.UUID
+import com.silverbp.android.reporting.ReportFiles
 
 data class FamilyCareState(
     val members: List<MemberEntity> = emptyList(),
@@ -72,8 +72,7 @@ class FamilyCareViewModel : ViewModel() {
     fun accept(id: String) = action { repository.accept(id) }
 
     fun export(id: String, onReady: (File) -> Unit) = action {
-        val dir = File(ServiceLocator.context.cacheDir, "reports").apply { mkdirs() }
-        val file = File(dir, "Care-${UUID.randomUUID()}.json")
+        val file = ReportFiles.create(ServiceLocator.context.cacheDir, "json")
         try {
             file.outputStream().use { ServiceLocator.backupManager.exportCare(it, id) }
             withContext(Dispatchers.Main) { onReady(file) }

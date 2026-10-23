@@ -70,7 +70,7 @@ class HealthConnectBpBridge(private val context: Context) {
                 metadata = Metadata.manualEntry(clientRecordId = reading.id.toString()),
             )
             c.insertRecords(listOf(record)).recordIdsList.firstOrNull()
-        }.onFailure { Log.w(TAG, "[HC] BP write failed", it) }.getOrNull()
+        }.onFailure { Log.w(TAG, "[HC] BP write failed") }.getOrNull()
     }
 
     /**
@@ -86,7 +86,7 @@ class HealthConnectBpBridge(private val context: Context) {
                 recordIdsList = emptyList(),
                 clientRecordIdsList = listOf(readingId),
             )
-        }.onFailure { Log.w(TAG, "[HC] BP delete failed", it) }
+        }.onFailure { Log.w(TAG, "[HC] BP delete failed") }
     }
 
     private fun bodyPosition(p: Posture): Int = when (p) {

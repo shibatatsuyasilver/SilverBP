@@ -540,20 +540,7 @@ class CombinedRoomSyncSource(
         }
 
         val out = selectRecordsSince(candidates, peerLastHlcSeen, limit)
-        val routeCount = out.count { it.type == SyncEntityType.ROUTE_POINT }
-
-        Log.i(
-            "CombinedSyncSrc",
-            "emit member=$memberCount bp=${bpRows.size} ex=${sessions.size} med=${meds.size} " +
-                "sched=${schedules.size} dose=${doses.size} step=${stepLogs.size} " +
-                "ach=${achievements.size} plan=${coachPlans.size} " +
-                "task=${coachTasks.size} sleep=${sleeps.size} diet=${diets.size} " +
-                "catalog=$catalogCount strSession=$strengthSessionCount set=$setLogCount " +
-                "assoc=$assocCount food=$foodLogCount glucose=$glucoseCount " +
-                "weight=$weightCount " +
-                "route=$routeCount " +
-                "(total=${out.size}/limit=$limit)",
-        )
+        Log.i("CombinedSyncSrc", "Snapshot prepared")
         return out
     }
 
@@ -868,11 +855,7 @@ class CombinedRoomSyncSink(
             // catch below and aborts the session.
             throw unknown
         } catch (t: Throwable) {
-            Log.e(
-                "CombinedSyncSink",
-                "apply ${record.type} pk=${record.pk} hlc=${record.hlc.packed} failed",
-                t,
-            )
+            Log.e("CombinedSyncSink", "Record application failed")
             throw t
         }
     }

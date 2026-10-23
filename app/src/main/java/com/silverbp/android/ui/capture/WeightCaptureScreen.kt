@@ -130,7 +130,7 @@ fun WeightCaptureScreen(
                 )
                 imageCapture = cap
             } catch (e: Exception) {
-                Log.e("WeightCapture", "[Capture] bind failed", e)
+                Log.e("WeightCapture", "[Capture] bind failed")
             }
         }
     }
@@ -448,7 +448,7 @@ private fun capturePhoto(
                 val bmp = try {
                     decodeFileWithExif(outFile)
                 } catch (t: Throwable) {
-                    Log.e("WeightCapture", "[Capture] decode failed", t)
+                    Log.e("WeightCapture", "[Capture] decode failed")
                     null
                 } finally {
                     outFile.delete()
@@ -456,7 +456,7 @@ private fun capturePhoto(
                 finish(bmp)
             }
             override fun onError(exception: ImageCaptureException) {
-                Log.e("WeightCapture", "[Capture] capture failed", exception)
+                Log.e("WeightCapture", "[Capture] capture failed")
                 finish(null)
             }
         }

@@ -20,7 +20,7 @@ class StepSyncWorker(
             .fold(
                 onSuccess = { Result.success() },
                 onFailure = { t ->
-                    Log.w(TAG, "[StepSync] refresh failed; will retry", t)
+                    Log.w(TAG, "[StepSync] refresh failed; will retry")
                     Result.retry()
                 },
             )

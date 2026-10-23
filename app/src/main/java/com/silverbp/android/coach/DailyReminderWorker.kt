@@ -56,7 +56,7 @@ class DailyReminderWorker(
             CoachNotifier.postDailyReminder(applicationContext, body = body)
             Result.success()
         }.getOrElse { t ->
-            Log.w(TAG, "[CoachDaily] worker failed; will retry", t)
+            Log.w(TAG, "[CoachDaily] worker failed; will retry")
             Result.retry()
         }
     }

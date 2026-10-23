@@ -76,7 +76,7 @@ class HealthConnectNutritionBridge(private val context: Context) {
                 ),
             )
             c.insertRecords(listOf(record)).recordIdsList.firstOrNull()
-        }.onFailure { Log.w(TAG, "[HC] nutrition write failed", it) }.getOrNull()
+        }.onFailure { Log.w(TAG, "[HC] nutrition write failed") }.getOrNull()
     }
 
     /** Best-effort removal of a deleted log's HC mirror. Never throws. */
@@ -89,7 +89,7 @@ class HealthConnectNutritionBridge(private val context: Context) {
                 recordIdsList = emptyList(),
                 clientRecordIdsList = listOf(logId),
             )
-        }.onFailure { Log.w(TAG, "[HC] nutrition delete failed", it) }
+        }.onFailure { Log.w(TAG, "[HC] nutrition delete failed") }
     }
 
     private companion object { const val TAG = "HCNutritionBridge" }

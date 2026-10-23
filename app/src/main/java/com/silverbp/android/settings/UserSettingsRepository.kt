@@ -116,7 +116,7 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
             selectedModelId = prefs[Keys.MODEL_ID] ?: ModelCatalog.default.id,
             geminiApiKey = reveal(prefs[Keys.GEMINI_KEY] ?: ""),
             geminiModel = prefs[Keys.GEMINI_MODEL] ?: GeminiCloudRecognizer.DEFAULT_MODEL,
-            maxNumTokens = prefs[Keys.MAX_NUM_TOKENS] ?: 2048,
+            maxNumTokens = (prefs[Keys.MAX_NUM_TOKENS] ?: 2048).coerceIn(512, 8192),
             systemPrompt = reveal(prefs[Keys.SYSTEM_PROMPT] ?: ""),
             visionBackendOverride = prefs[Keys.VISION_OVERRIDE]
                 ?.let { VisionBackendOverride.fromRaw(it) }
@@ -194,7 +194,7 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
         context.dataStore.edit { it[Keys.GEMINI_MODEL] = id }
     }
     suspend fun setMaxNumTokens(v: Int) {
-        context.dataStore.edit { it[Keys.MAX_NUM_TOKENS] = v }
+        context.dataStore.edit { it[Keys.MAX_NUM_TOKENS] = v.coerceIn(512, 8192) }
     }
     suspend fun setSystemPrompt(v: String) {
         context.dataStore.edit { it[Keys.SYSTEM_PROMPT] = protect(v) }
@@ -245,6 +245,7 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
         context.dataStore.edit { it[Keys.DAILY_SODIUM_MG] = v.coerceIn(1000, 4000) }
     }
     suspend fun setTargetSleepHours(v: Float) {
+        require(v.isFinite()) { "Invalid sleep target" }
         context.dataStore.edit { it[Keys.TARGET_SLEEP_HOURS] = v.coerceIn(4f, 12f) }
     }
     suspend fun setGlucoseUnit(raw: String) {
@@ -435,7 +436,7 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
         prefs[Keys.REMINDER_ENABLED]?.let { out[Keys.REMINDER_ENABLED.name] = KvValue.B(it) }
         prefs[Keys.SLEEP_TRACKING]?.let { out[Keys.SLEEP_TRACKING.name] = KvValue.B(it) }
         prefs[Keys.DIET_TRACKING]?.let { out[Keys.DIET_TRACKING.name] = KvValue.B(it) }
-        prefs[Keys.APP_LOCK_ENABLED]?.let { out[Keys.APP_LOCK_ENABLED.name] = KvValue.B(it) }
+        // App-lock is device-local; restoring a backup must not change it.
 
         // ints
         prefs[Keys.MAX_NUM_TOKENS]?.let { out[Keys.MAX_NUM_TOKENS.name] = KvValue.I(it) }
@@ -446,7 +447,6 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
         prefs[Keys.WEEKLY_AEROBIC_MIN]?.let { out[Keys.WEEKLY_AEROBIC_MIN.name] = KvValue.I(it) }
         prefs[Keys.DAILY_SODIUM_MG]?.let { out[Keys.DAILY_SODIUM_MG.name] = KvValue.I(it) }
         prefs[Keys.ACCEPTED_POLICY_VERSION]?.let { out[Keys.ACCEPTED_POLICY_VERSION.name] = KvValue.I(it) }
-        prefs[Keys.APP_LOCK_TIMEOUT]?.let { out[Keys.APP_LOCK_TIMEOUT.name] = KvValue.I(it) }
         prefs[Keys.WEEKLY_AVAILABILITY_DAYS]?.let { out[Keys.WEEKLY_AVAILABILITY_DAYS.name] = KvValue.I(it) }
 
         // floats
@@ -461,6 +461,7 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
      * 未知鍵安靜忽略(跨版本 forward-compat).
      */
     suspend fun applyKvSingle(keyName: String, value: KvValue) {
+        if (!PortableSettingsPolicy.allows(keyName)) return
         context.dataStore.edit { prefs ->
             when (keyName) {
                 // strings
@@ -499,10 +500,9 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
                 Keys.REMINDER_ENABLED.name -> if (value is KvValue.B) prefs[Keys.REMINDER_ENABLED] = value.value
                 Keys.SLEEP_TRACKING.name -> if (value is KvValue.B) prefs[Keys.SLEEP_TRACKING] = value.value
                 Keys.DIET_TRACKING.name -> if (value is KvValue.B) prefs[Keys.DIET_TRACKING] = value.value
-                Keys.APP_LOCK_ENABLED.name -> if (value is KvValue.B) prefs[Keys.APP_LOCK_ENABLED] = value.value
 
                 // ints
-                Keys.MAX_NUM_TOKENS.name -> if (value is KvValue.I) prefs[Keys.MAX_NUM_TOKENS] = value.value
+                Keys.MAX_NUM_TOKENS.name -> if (value is KvValue.I) prefs[Keys.MAX_NUM_TOKENS] = value.value.coerceIn(512, 8192)
                 Keys.DAILY_STEP_GOAL.name -> if (value is KvValue.I) prefs[Keys.DAILY_STEP_GOAL] = value.value.coerceIn(2_000, 30_000)
                 Keys.REMINDER_HOUR.name -> if (value is KvValue.I) prefs[Keys.REMINDER_HOUR] = value.value.coerceIn(0, 23)
                 Keys.REMINDER_MINUTE.name -> if (value is KvValue.I) prefs[Keys.REMINDER_MINUTE] = value.value.coerceIn(0, 59)
@@ -510,11 +510,10 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
                 Keys.WEEKLY_AEROBIC_MIN.name -> if (value is KvValue.I) prefs[Keys.WEEKLY_AEROBIC_MIN] = value.value.coerceIn(60, 600)
                 Keys.DAILY_SODIUM_MG.name -> if (value is KvValue.I) prefs[Keys.DAILY_SODIUM_MG] = value.value.coerceIn(1000, 4000)
                 Keys.ACCEPTED_POLICY_VERSION.name -> if (value is KvValue.I) prefs[Keys.ACCEPTED_POLICY_VERSION] = value.value
-                Keys.APP_LOCK_TIMEOUT.name -> if (value is KvValue.I) prefs[Keys.APP_LOCK_TIMEOUT] = value.value.coerceIn(0, 600)
                 Keys.WEEKLY_AVAILABILITY_DAYS.name -> if (value is KvValue.I) prefs[Keys.WEEKLY_AVAILABILITY_DAYS] = value.value.coerceIn(0, 7)
 
                 // floats
-                Keys.TARGET_SLEEP_HOURS.name -> if (value is KvValue.F) prefs[Keys.TARGET_SLEEP_HOURS] = value.value.coerceIn(4f, 12f)
+                Keys.TARGET_SLEEP_HOURS.name -> if (value is KvValue.F && value.value.isFinite()) prefs[Keys.TARGET_SLEEP_HOURS] = value.value.coerceIn(4f, 12f)
 
                 // 未知鍵: 跨版本 forward-compat,安靜忽略.
             }
@@ -523,6 +522,7 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
 
     /** 刪除單一鍵 — 等於把該欄位重設為預設值(因為 Settings flow 內所有讀取都有 `?: default`). */
     suspend fun removeKv(keyName: String) {
+        if (!PortableSettingsPolicy.allows(keyName)) return
         context.dataStore.edit { prefs ->
             val key = prefs.asMap().keys.firstOrNull { it.name == keyName } ?: return@edit
             prefs.remove(key)

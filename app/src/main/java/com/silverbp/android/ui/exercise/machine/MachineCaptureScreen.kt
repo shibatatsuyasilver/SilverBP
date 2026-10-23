@@ -125,7 +125,7 @@ fun MachineCaptureScreen(
                 )
                 imageCapture = cap
             } catch (e: Exception) {
-                Log.e("MachineCapture", "[Capture] bind failed", e)
+                Log.e("MachineCapture", "[Capture] bind failed")
             }
         }
     }
@@ -376,7 +376,7 @@ private fun capturePhoto(
                 val bmp = try {
                     decodeFileWithExif(outFile)
                 } catch (t: Throwable) {
-                    Log.e("MachineCapture", "[Capture] decode failed", t)
+                    Log.e("MachineCapture", "[Capture] decode failed")
                     null
                 } finally {
                     outFile.delete()
@@ -384,7 +384,7 @@ private fun capturePhoto(
                 finish(bmp)
             }
             override fun onError(exception: ImageCaptureException) {
-                Log.e("MachineCapture", "[Capture] capture failed", exception)
+                Log.e("MachineCapture", "[Capture] capture failed")
                 finish(null)
             }
         }

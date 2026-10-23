@@ -194,7 +194,7 @@ object ServiceLocator {
         )
     }
 
-    val chatRepository: ChatRepository by lazy { ChatRepository(database.chatDao()) }
+    val chatRepository: ChatRepository by lazy { ChatRepository(database.chatDao(), context.cacheDir) }
 
     val nutritionRepository: NutritionRepository by lazy {
         NutritionRepository(

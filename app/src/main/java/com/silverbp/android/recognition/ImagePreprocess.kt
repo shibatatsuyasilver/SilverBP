@@ -108,7 +108,7 @@ fun decodeUriWithExif(context: Context, uri: Uri, maxDim: Int = 2048): Bitmap? {
             )
         }
     } catch (e: Exception) {
-        Log.w("ImagePreprocess", "decodeUriWithExif failed for $uri", e)
+        Log.w("ImagePreprocess", "Image decode failed")
         null
     }
 }

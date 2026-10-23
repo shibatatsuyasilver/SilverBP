@@ -108,10 +108,10 @@ class GlucoseCaptureViewModel(
                 }
             } catch (e: BpExtractionError.InvalidReading) {
                 // #22: out-of-range / implausible value — mirror BP's specific copy.
-                Log.i(TAG, "[Capture] glucose invalidReading ${e.reason}")
+                Log.i(TAG, "[Capture] glucose invalidReading")
                 failToManual(photoName, appContext.getString(R.string.capture_err_invalid_reading))
             } catch (e: BpExtractionError.LowConfidence) {
-                Log.i(TAG, "[Capture] glucose lowConfidence ${e.confidence}")
+                Log.i(TAG, "[Capture] glucose lowConfidence")
                 failToManual(
                     photoName,
                     appContext.getString(R.string.capture_err_low_confidence, (e.confidence * 100).toInt()),
@@ -120,7 +120,7 @@ class GlucoseCaptureViewModel(
                 Log.w(TAG, "[Capture] glucose network error")
                 failToManual(photoName, appContext.getString(R.string.capture_err_no_network))
             } catch (e: BpExtractionError.ApiError) {
-                Log.w(TAG, "[Capture] glucose api error ${e.code}")
+                Log.w(TAG, "[Capture] glucose api error")
                 val msg = when (e.code) {
                     429 -> appContext.getString(R.string.capture_err_quota)
                     401, 403 -> appContext.getString(R.string.capture_err_invalid_key)
@@ -129,7 +129,7 @@ class GlucoseCaptureViewModel(
                 failToManual(photoName, msg)
             } catch (t: Throwable) {
                 // InvalidJson / MissingFields / anything else → generic, like BP's VM.
-                Log.w(TAG, "[Capture] glucose analysis failed: ${t.message}", t)
+                Log.w(TAG, "[Capture] glucose analysis failed")
                 failToManual(
                     photoName,
                     appContext.getString(
@@ -213,6 +213,6 @@ class GlucoseCaptureViewModel(
     }
 
     private fun deletePhoto(filename: String) {
-        runCatching { File(File(appContext.filesDir, "photos"), filename).delete() }
+        runCatching { com.silverbp.android.core.PrivateImageFiles.photoFile(appContext.filesDir, filename)?.delete() }
     }
 }

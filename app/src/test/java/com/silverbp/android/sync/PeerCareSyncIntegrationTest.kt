@@ -32,6 +32,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.encodeToString
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -120,6 +121,108 @@ class PeerCareSyncIntegrationTest {
         }
     }
 
+    @Test
+    fun replacingPeerIdentityCannotInheritConsentOrUseAnOldSession() = runTest {
+        val peers = Peers()
+        peers.pair()
+        peers.offerAndAccept()
+        peers.round()
+        val originalKey = peers.b.keys.pair.publicKey
+        val staleSource = LanSyncAdapters.buildSource("b", originalKey, peers.a.grants)
+        val staleSink = LanSyncAdapters.buildSink("b", originalKey, peers.a.grants)
+        val acceptance = peers.b.sent.first { envelope(it).action == CareAction.Accept }
+        val replacement = NoiseXk.generateKeyPair().publicKey
+        peers.a.keys.storeRootKey(replacement, "b")
+        assertTrue(runCatching { peers.a.grants.rememberPeer("b", replacement) }.isFailure)
+        assertArrayEquals(originalKey, peers.a.store.peers.getValue("b").pubKey)
+        // A changed trust entry invalidates both directions of a session already in progress.
+        assertTrue(runCatching { staleSource.recordsSince(Hlc.ZERO, 100) }.isFailure)
+        assertTrue(runCatching { staleSink.apply(acceptance) }.isFailure)
+        // Also reject a DB-key change even if the key store still contains the old key.
+        peers.a.keys.storeRootKey(originalKey, "b")
+        val oldPeer = peers.a.store.peers.getValue("b")
+        peers.a.store.peers["b"] = oldPeer.copy(pubKey = replacement)
+        assertTrue(runCatching { staleSource.recordsSince(Hlc.ZERO, 100) }.isFailure)
+        assertTrue(runCatching { staleSink.apply(acceptance) }.isFailure)
+    }
+
+    @Test
+    fun forgetAndPairAgainRetainsRevocationsAndRequiresFreshConsent() = runTest {
+        val peers = Peers()
+        peers.pair()
+        peers.offerAndAccept()
+        peers.round()
+        peers.a.grants.forgetPeer("b")
+        peers.a.keys.forget("b")
+        assertNull(peers.a.store.peers["b"])
+        assertTrue(runCatching { peers.a.source.recordsSince(Hlc.ZERO, 100) }.isFailure)
+        peers.a.keys.storeRootKey(peers.b.keys.pair.publicKey, "b")
+        peers.a.grants.rememberPeer("b", peers.b.keys.pair.publicKey)
+        val outgoing = peers.a.source.recordsSince(Hlc.ZERO, 100)
+        assertTrue(outgoing.isNotEmpty())
+        assertTrue(outgoing.all { envelope(it).action == CareAction.Revoke })
+        assertTrue(runCatching { peers.a.grants.export(peers.a.grantId) }.isFailure)
+    }
+
+    @Test
+    fun authenticatedPeerCannotFillDatabaseWithUnlimitedUnacceptedOffers() = runTest {
+        val peers = Peers()
+        peers.pair()
+        val id = peers.a.grants.create(peers.a.memberId, CareRecipientKind.Device, "b", "b",
+            setOf(CareDataType.BloodPressure), 1_000, 2_000, 3_000)
+        val offer = peers.a.source.recordsSince(Hlc.ZERO, 100).single { it.pk == id }
+        val original = envelope(offer)
+        val sink = peers.b.sink
+        suspend fun send(index: Int) {
+            val grant = original.grant.copy(id = "offered-$index")
+            sink.apply(offer.copy(pk = grant.id, hlc = peers.a.coordinator.clock.next(), payload = mapOf(
+                1 to SyncValue.Text(Json.encodeToString(original.copy(grant = grant))),
+            )))
+        }
+        repeat(CareGrantRepository.MAX_GRANTS_PER_PEER) { send(it) }
+        assertTrue(runCatching { send(CareGrantRepository.MAX_GRANTS_PER_PEER) }.isFailure)
+        assertEquals(CareGrantRepository.MAX_GRANTS_PER_PEER, peers.b.store.grants.rows.size)
+        assertTrue(peers.b.store.grants.rows.values.all { !it.accepted && it.snapshotJson == null })
+    }
+
+    @Test
+    fun exportIndependentlyEnforcesConsentProjection() = runTest {
+        val peers = Peers()
+        peers.pair()
+        peers.offerAndAccept()
+        assertEquals(peers.a.allowed(), peers.a.grants.export(peers.a.grantId).records)
+        peers.a.grants.revoke(peers.a.grantId)
+        assertTrue(runCatching { peers.a.grants.export(peers.a.grantId) }.isFailure)
+    }
+
+    @Test
+    fun validPeerCannotWidenScopeSpoofSourceOrWriteClinicalRows() = runTest {
+        val peers = Peers()
+        peers.pair()
+        peers.offerAndAccept()
+        peers.round()
+        val snapshot = peers.a.sent.single { envelope(it).action == CareAction.Snapshot }
+        val grant = envelope(snapshot).grant
+        suspend fun assertRejected(message: CareEnvelope) {
+            val record = snapshot.copy(hlc = peers.a.coordinator.clock.next(), payload = mapOf(
+                1 to SyncValue.Text(Json.encodeToString(message)),
+            ))
+            assertTrue(runCatching { peers.b.sink.apply(record) }.isFailure)
+        }
+        assertRejected(CareEnvelope(CareAction.Offer, grant.copy(sourceDeviceId = "third-device")))
+        assertRejected(CareEnvelope(CareAction.Offer, grant.copy(memberId = peers.b.memberId)))
+        assertRejected(CareEnvelope(CareAction.Offer, grant.copy(dataTypes = CareGrant.ALL_TYPES)))
+        val sequence = peers.a.coordinator.clock.next()
+        val wrongMember = peers.a.allowed().map { it.copy(memberId = peers.b.memberId) }
+        val encrypted = CareCipher.seal(grant, wrongMember, sequence.packed,
+            peers.a.keys.pair.privateKey, peers.b.keys.pair.publicKey)
+        assertTrue(runCatching { peers.b.sink.apply(snapshot.copy(hlc = sequence,
+            payload = mapOf(1 to SyncValue.Text(Json.encodeToString(encrypted))))) }.isFailure)
+        assertTrue(runCatching { peers.b.sink.apply(snapshot.copy(type = SyncEntityType.BP_READING)) }.isFailure)
+        assertEquals(peers.a.allowed(), peers.b.snapshot(grant.id))
+        assertEquals(peers.b.originalRows, peers.b.store.records)
+    }
+
     private class Peers {
         val a = Peer("a", "b", 1)
         val b = Peer("b", "a", 2)
@@ -145,8 +248,8 @@ class PeerCareSyncIntegrationTest {
                 pb.confirmAndPersist(ob)
                 assertArrayEquals(b.keys.pair.publicKey, a.keys.rootKey(b.id))
                 assertArrayEquals(a.keys.pair.publicKey, b.keys.rootKey(a.id))
-                a.store.peers[b.id] = SyncDeviceEntity(b.id, "Sample B", oa.peerStaticPub, 0, Hlc.ZERO.packed)
-                b.store.peers[a.id] = SyncDeviceEntity(a.id, "Sample A", ob.peerStaticPub, 0, Hlc.ZERO.packed)
+                a.grants.rememberPeer(b.id, oa.peerStaticPub)
+                b.grants.rememberPeer(a.id, ob.peerStaticPub)
             }
             coroutineScope {
                 val ja = async {
@@ -225,8 +328,8 @@ class PeerCareSyncIntegrationTest {
         val received = mutableListOf<SyncRecord>()
         val frames = mutableListOf<ByteArray>()
         // Keep adapters alive across accept/revoke: stale adapter instances must re-read consent.
-        private val careSource = LanSyncAdapters.buildSource(peerId, grants)
-        private val careSink = LanSyncAdapters.buildSink(peerId, grants)
+        private val careSource by lazy { LanSyncAdapters.buildSource(peerId, store.peers.getValue(peerId).pubKey, grants) }
+        private val careSink by lazy { LanSyncAdapters.buildSink(peerId, store.peers.getValue(peerId).pubKey, grants) }
         val source = SyncRecordSource { watermark, limit ->
             careSource.recordsSince(watermark, limit).also { sent.addAll(it) }
         }
@@ -267,6 +370,8 @@ class PeerCareSyncIntegrationTest {
         ) else null
         override suspend fun ownerId() = memberId
         override suspend fun peer(id: String) = peers[id]
+        override suspend fun putPeer(peer: SyncDeviceEntity) { peers[peer.deviceId] = peer }
+        override suspend fun removePeer(id: String) { peers.remove(id) }
         override suspend fun collect(grant: CareGrant, now: Long) = records.toList()
         // runTest confines both peers to one scheduler; these fake operations never suspend.
         override suspend fun <T> withTransaction(block: suspend () -> T): T = block()

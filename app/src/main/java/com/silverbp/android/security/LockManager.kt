@@ -25,7 +25,8 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 class LockManager {
 
-    private val _locked = MutableStateFlow(false)
+    // Fail closed until the first settings binding resolves the cold-start gate.
+    private val _locked = MutableStateFlow(true)
     val locked: StateFlow<Boolean> = _locked.asStateFlow()
 
     @Volatile private var enabled = false

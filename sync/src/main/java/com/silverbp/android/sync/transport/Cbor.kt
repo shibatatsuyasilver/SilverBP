@@ -1,8 +1,5 @@
 package com.silverbp.android.sync.transport
 
-import com.silverbp.android.sync.engine.Hlc
-import com.silverbp.android.sync.engine.SyncEntityType
-import com.silverbp.android.sync.engine.SyncRecord
 import java.io.ByteArrayOutputStream
 
 /**
@@ -114,164 +111,121 @@ class CborWriter {
     }
 }
 
-/** Streaming CBOR reader. Throws [IllegalStateException] on unexpected types. */
+/** Bounded reader: every allocation and recursive skip is checked before consuming input. */
 class CborReader(private val bytes: ByteArray) {
     private var pos = 0
-
+    init { require(bytes.size <= SyncFraming.MAX_FRAME_BYTES) { "CBOR frame too large" } }
     val remaining: Int get() = bytes.size - pos
 
-    fun peekMajorType(): Int {
-        require(pos < bytes.size) { "CBOR: unexpected EOF (peek)" }
-        return (bytes[pos].toInt() and 0xFF) ushr 5
+    private fun need(count: Int) {
+        require(count >= 0 && count <= remaining) { "CBOR: truncated value" }
     }
 
-    /** First (unconsumed) byte at the cursor. Useful for distinguishing
-     *  bool / null / float64 within major-type-7 simple values. */
-    fun peekFirstByte(): Int {
-        require(pos < bytes.size) { "CBOR: unexpected EOF (peek)" }
-        return bytes[pos].toInt() and 0xFF
-    }
+    fun peekFirstByte(): Int { need(1); return bytes[pos].toInt() and 0xFF }
+    fun peekMajorType(): Int = peekFirstByte() ushr 5
+    fun isNextNull(): Boolean = remaining > 0 && peekFirstByte() == 0xf6
+    fun consumeNull() { require(isNextNull()) { "CBOR: expected null" }; pos++ }
 
-    fun isNextNull(): Boolean {
-        if (pos >= bytes.size) return false
-        val b = bytes[pos].toInt() and 0xFF
-        return b == ((Cbor.MT_SIMPLE shl 5) or Cbor.SIMPLE_NULL)
-    }
-
-    fun consumeNull() {
-        check(isNextNull()) { "CBOR: expected null, got byte 0x${"%02x".format(bytes[pos].toInt() and 0xFF)}" }
-        pos++
-    }
-
-    fun readBool(): Boolean {
-        val b = bytes[pos].toInt() and 0xFF
-        pos++
-        return when (b) {
-            (Cbor.MT_SIMPLE shl 5) or Cbor.SIMPLE_TRUE -> true
-            (Cbor.MT_SIMPLE shl 5) or Cbor.SIMPLE_FALSE -> false
-            else -> error("CBOR: expected bool, got 0x${"%02x".format(b)}")
-        }
+    fun readBool(): Boolean = when (peekFirstByte()) {
+        0xf4 -> { pos++; false }
+        0xf5 -> { pos++; true }
+        else -> error("CBOR: expected bool")
     }
 
     fun readDouble(): Double {
-        val b = bytes[pos].toInt() and 0xFF
-        check(b == ((Cbor.MT_SIMPLE shl 5) or Cbor.SIMPLE_FLOAT64)) {
-            "CBOR: expected float64, got 0x${"%02x".format(b)}"
-        }
+        require(peekFirstByte() == 0xfb) { "CBOR: expected float64" }
         pos++
+        need(8)
         var bits = 0L
-        for (i in 0 until 8) {
-            bits = (bits shl 8) or (bytes[pos + i].toLong() and 0xFF)
+        repeat(8) { bits = (bits shl 8) or (bytes[pos++].toLong() and 0xFF) }
+        return java.lang.Double.longBitsToDouble(bits).also {
+            require(it.isFinite()) { "CBOR: non-finite float" }
         }
-        pos += 8
-        return java.lang.Double.longBitsToDouble(bits)
     }
 
     fun readUInt(): Long {
         val (mt, len) = readHeader()
-        check(mt == Cbor.MT_UINT) { "CBOR: expected uint, got mt=$mt" }
+        require(mt == Cbor.MT_UINT) { "CBOR: expected uint" }
         return len
     }
+
+    fun readUIntInt(): Int = readUInt().also {
+        require(it <= Int.MAX_VALUE) { "CBOR: integer out of range" }
+    }.toInt()
 
     fun readInt(): Long {
         val (mt, len) = readHeader()
         return when (mt) {
             Cbor.MT_UINT -> len
             Cbor.MT_NINT -> -1L - len
-            else -> error("CBOR: expected int, got mt=$mt")
+            else -> error("CBOR: expected int")
         }
+    }
+
+    private fun length(expected: Int, max: Int): Int {
+        val (mt, len) = readHeader()
+        require(mt == expected && len <= max.toLong()) { "CBOR: invalid type or length" }
+        val count = len.toInt()
+        // Every array member needs at least one byte; every map entry needs two.
+        need(if (expected == Cbor.MT_MAP) count * 2 else count)
+        return count
     }
 
     fun readText(): String {
-        val (mt, len) = readHeader()
-        check(mt == Cbor.MT_TEXT) { "CBOR: expected text, got mt=$mt" }
-        val s = String(bytes, pos, len.toInt(), Charsets.UTF_8)
-        pos += len.toInt()
-        return s
+        val count = length(Cbor.MT_TEXT, remaining)
+        val decoder = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+        return decoder.decode(java.nio.ByteBuffer.wrap(bytes, pos, count)).toString().also { pos += count }
     }
 
     fun readBytes(): ByteArray {
-        val (mt, len) = readHeader()
-        check(mt == Cbor.MT_BYTES) { "CBOR: expected bytes, got mt=$mt" }
-        val out = bytes.copyOfRange(pos, pos + len.toInt())
-        pos += len.toInt()
-        return out
+        val count = length(Cbor.MT_BYTES, remaining)
+        return bytes.copyOfRange(pos, pos + count).also { pos += count }
     }
 
-    fun readArrayHeader(): Int {
-        val (mt, len) = readHeader()
-        check(mt == Cbor.MT_ARRAY) { "CBOR: expected array, got mt=$mt" }
-        return len.toInt()
-    }
+    fun readArrayHeader(): Int = length(Cbor.MT_ARRAY, MAX_COLLECTION_ITEMS)
+    fun readMapHeader(): Int = length(Cbor.MT_MAP, MAX_COLLECTION_ITEMS)
 
-    fun readMapHeader(): Int {
-        val (mt, len) = readHeader()
-        check(mt == Cbor.MT_MAP) { "CBOR: expected map, got mt=$mt" }
-        return len.toInt()
-    }
+    fun skipValue() = skipValue(0)
 
-    /** Skips one complete CBOR value, including nested arrays/maps. */
-    fun skipValue() {
-        if (isNextNull()) {
-            consumeNull()
-            return
-        }
-        when (val mt = peekMajorType()) {
+    private fun skipValue(depth: Int) {
+        require(depth <= MAX_NESTING_DEPTH) { "CBOR: nesting too deep" }
+        if (isNextNull()) { consumeNull(); return }
+        when (peekMajorType()) {
             Cbor.MT_UINT, Cbor.MT_NINT -> readInt()
             Cbor.MT_TEXT -> readText()
             Cbor.MT_BYTES -> readBytes()
-            Cbor.MT_ARRAY -> {
-                val n = readArrayHeader()
-                repeat(n) { skipValue() }
-            }
-            Cbor.MT_MAP -> {
-                val n = readMapHeader()
-                repeat(n) {
-                    skipValue()
-                    skipValue()
-                }
-            }
-            Cbor.MT_TAG -> {
-                readHeader()
-                skipValue()
-            }
-            Cbor.MT_SIMPLE -> {
-                val info = peekFirstByte() and 0x1F
-                if (info == Cbor.SIMPLE_FLOAT64) readDouble() else readBool()
-            }
-            else -> error("CBOR: cannot skip major type $mt")
+            Cbor.MT_ARRAY -> repeat(readArrayHeader()) { skipValue(depth + 1) }
+            Cbor.MT_MAP -> repeat(readMapHeader()) { skipValue(depth + 1); skipValue(depth + 1) }
+            Cbor.MT_TAG -> { readHeader(); skipValue(depth + 1) }
+            Cbor.MT_SIMPLE -> if (peekFirstByte() == 0xfb) readDouble() else readBool()
+            else -> error("CBOR: unsupported type")
         }
     }
 
     private fun readHeader(): Pair<Int, Long> {
-        require(pos < bytes.size) { "CBOR: unexpected EOF" }
-        val first = bytes[pos].toInt() and 0xFF
+        val first = peekFirstByte()
         pos++
-        val mt = first ushr 5
         val info = first and 0x1F
-        val length = when (info) {
-            in 0..23 -> info.toLong()
-            24 -> { val v = bytes[pos].toLong() and 0xFF; pos += 1; v }
-            25 -> {
-                var v = 0L
-                for (i in 0 until 2) { v = (v shl 8) or (bytes[pos + i].toLong() and 0xFF) }
-                pos += 2
-                v
-            }
-            26 -> {
-                var v = 0L
-                for (i in 0 until 4) { v = (v shl 8) or (bytes[pos + i].toLong() and 0xFF) }
-                pos += 4
-                v
-            }
-            27 -> {
-                var v = 0L
-                for (i in 0 until 8) { v = (v shl 8) or (bytes[pos + i].toLong() and 0xFF) }
-                pos += 8
-                v
-            }
-            else -> error("CBOR: unsupported length info $info (indefinite-length not supported)")
+        val count = when (info) {
+            in 0..23 -> 0
+            24 -> 1
+            25 -> 2
+            26 -> 4
+            27 -> 8
+            else -> error("CBOR: indefinite or reserved length")
         }
-        return mt to length
+        need(count)
+        // This protocol uses signed Long values; uint64 values above Long.MAX_VALUE are invalid.
+        if (count == 8) require(bytes[pos].toInt() >= 0) { "CBOR: uint64 overflow" }
+        var value = if (count == 0) info.toLong() else 0L
+        repeat(count) { value = (value shl 8) or (bytes[pos++].toLong() and 0xFF) }
+        return (first ushr 5) to value
+    }
+
+    companion object {
+        const val MAX_COLLECTION_ITEMS = 100_000
+        const val MAX_NESTING_DEPTH = 32
     }
 }

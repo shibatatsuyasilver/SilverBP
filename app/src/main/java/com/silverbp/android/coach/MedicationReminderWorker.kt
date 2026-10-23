@@ -58,7 +58,7 @@ class MedicationReminderWorker(
             MedicationReminderScheduler.scheduleOne(applicationContext, scheduleId)
             Result.success()
         }.getOrElse { t ->
-            Log.w(TAG, "[MedReminder] worker failed; will retry", t)
+            Log.w(TAG, "[MedReminder] worker failed; will retry")
             Result.retry()
         }
     }

@@ -373,7 +373,7 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
                     backupManager.import(ByteArrayInputStream(bytes), passphrase, mode)
                 }
             }.onFailure { t ->
-                android.util.Log.e("BackupViewModel", "Drive restore failed", t)
+                android.util.Log.e("BackupViewModel", "Drive restore failed")
                 emitError(t.localizedMessage ?: ctx.getString(R.string.backup_read_failed))
             }
         }

@@ -68,11 +68,11 @@ class ModelDownloadWorker(
         } catch (e: IOException) {
             // Network blip / interrupted stream — keep the .part file and let
             // WorkManager retry; the next run resumes via the Range header.
-            Log.w(TAG, "[ModelDownload] network error, will retry: ${e.message}")
+            Log.w(TAG, "[ModelDownload] network error, will retry")
             status.set(ModelLoadPhase.Downloading(0f, variant.id))
             Result.retry()
         } catch (e: Throwable) {
-            Log.w(TAG, "[ModelDownload] failed: ${e.message}", e)
+            Log.w(TAG, "[ModelDownload] failed")
             status.set(ModelLoadPhase.Failed(e.message ?: "download failed"))
             clearTokenRef = true
             Result.failure()

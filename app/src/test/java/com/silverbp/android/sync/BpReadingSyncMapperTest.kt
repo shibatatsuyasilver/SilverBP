@@ -150,6 +150,17 @@ class BpReadingSyncMapperTest {
     }
 
     @Test
+    fun apply_rejects_photo_path_traversal_before_writing() = runTest {
+        val dao = FakeBpDao()
+        val mapper = BpReadingSyncMapper(dao, FakeSyncDao())
+        val record = mapper.encode(fixture(), Hlc.of(1L, 0, 1L))
+        for (path in listOf("../shared_prefs/secrets.xml", "/data/private.jpg", "photos/../../database.db")) {
+            assertTrue(runCatching { mapper.apply(record.copy(payload = record.payload + (9 to SyncValue.Text(path)))) }.isFailure)
+            assertNull(dao.findById(record.pk))
+        }
+    }
+
+    @Test
     fun apply_tombstone_deletes_row_and_writes_tombstone() = runTest {
         val bpDao = FakeBpDao().apply {
             insert(fixture())

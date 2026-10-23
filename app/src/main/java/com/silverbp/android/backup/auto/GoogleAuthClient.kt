@@ -72,7 +72,7 @@ class GoogleAuthClient(context: Context) {
         val result = try {
             client.authorize(request).awaitTask()
         } catch (e: ApiException) {
-            Log.w(TAG, "authorize() failed", e)
+            Log.w(TAG, "authorize() failed")
             throw e
         }
         return resultToToken(result)
@@ -87,7 +87,7 @@ class GoogleAuthClient(context: Context) {
         val result = try {
             client.getAuthorizationResultFromIntent(data)
         } catch (e: ApiException) {
-            Log.w(TAG, "getAuthorizationResultFromIntent failed", e)
+            Log.w(TAG, "getAuthorizationResultFromIntent failed")
             return TokenResult.Cancelled
         }
         return resultToToken(result)

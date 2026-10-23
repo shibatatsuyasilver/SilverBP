@@ -480,7 +480,7 @@ private fun MealRow(log: FoodLog, onClick: () -> Unit) {
     ) {
         log.photoFilename?.let { name ->
             AsyncImage(
-                model = File(File(context.filesDir, "photos"), name),
+                model = com.silverbp.android.core.PrivateImageFiles.photoFile(context.filesDir, name),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),

@@ -10,6 +10,14 @@
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
+# Application logs are static event labels (no PHI or exception text) in every
+# build. Strip routine diagnostics from release as an additional safeguard.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}
+
 # ---- Room ----
 -keep class * extends androidx.room.RoomDatabase { *; }
 -keep @androidx.room.Entity class *

@@ -159,7 +159,7 @@ class ReportViewModel(
             } catch (t: Throwable) {
                 // Disk full / no write permission / renderer failure: never let
                 // the tap silently no-op — surface a plain message.
-                android.util.Log.w("ReportViewModel", "PDF generation failed", t)
+                android.util.Log.w("ReportViewModel", "PDF generation failed")
                 errorFlow.value = ServiceLocator.context.getString(R.string.report_generate_failed)
             } finally {
                 generatingFlow.value = false

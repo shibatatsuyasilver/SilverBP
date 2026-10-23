@@ -51,11 +51,7 @@ private fun memSnapshot(context: Context?, tag: String) {
         (it.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.getMemoryInfo(info)
         info.availMem
     } ?: 0L
-    android.util.Log.i(
-        TAG,
-        "[Mem $tag] footprint=${mb(heapUsed + native)} avail=${mb(avail)} " +
-            "heap=${mb(heapUsed)} native=${mb(native)}",
-    )
+    android.util.Log.i(TAG, "[Memory] checkpoint")
 }
 
 object GemmaBpService {
@@ -114,33 +110,17 @@ object GemmaBpService {
                 try {
                     engine = Engine(cfg).also { it.initialize() }
                     val elapsed = SystemClock.elapsedRealtime() - t0
-                    android.util.Log.i(
-                        TAG,
-                        "[ModelLoad] preload ok vision=$choice speculative=$speculative " +
-                            "attempt=$attemptLabel elapsedMs=$elapsed model=${modelFile.name} " +
-                            "maxTokens=$maxNumTokens override=$override",
-                    )
+                    android.util.Log.i(TAG, "[ModelLoad] preload ok vision")
                     return@withContext
                 } catch (t: Throwable) {
                     val elapsed = SystemClock.elapsedRealtime() - t0
                     lastErr = t
-                    android.util.Log.w(
-                        TAG,
-                        "[ModelLoad] preload failed vision=$choice speculative=$speculative " +
-                            "attempt=$attemptLabel elapsedMs=$elapsed model=${modelFile.name} " +
-                            "err=${t.javaClass.simpleName}: ${t.message}",
-                    )
+                    android.util.Log.w(TAG, "[ModelLoad] preload failed vision")
                 }
             }
             val cause = lastErr
                 ?: IllegalStateException("preload exhausted attempts with no recorded error")
-            android.util.Log.e(
-                TAG,
-                "[ModelLoad] preload exhausted all vision backends for ${modelFile.name}. " +
-                    "Likely GPU OOM — try a smaller variant (E2B), lower maxNumTokens, " +
-                    "or set Settings → Vision encoder backend → Force CPU.",
-                cause,
-            )
+            android.util.Log.e(TAG, "[ModelLoad] all vision backends unavailable")
             throw cause
         }
     }
@@ -200,29 +180,17 @@ object GemmaBpService {
                 )
                 val inferMs = SystemClock.elapsedRealtime() - tInferStart
                 val raw = response.toString()
-                android.util.Log.i(TAG, "[Extract] stream done, ${raw.length} chars")
+                android.util.Log.i(TAG, "[Extract] stream done")
                 memSnapshot(appCtx, "post-generate")
                 if (BuildConfig.DEBUG) {
-                    android.util.Log.d(TAG, "[Extract] raw output: ${raw.take(200)}")
+                    android.util.Log.d(TAG, "[Extract] response received")
                 }
                 try {
                     val parsed = BpResponseParser.parse(raw)
-                    android.util.Log.i(
-                        TAG,
-                        "[Extract] complete inferMs=$inferMs " +
-                            "totalMs=${SystemClock.elapsedRealtime() - tExtractStart} " +
-                            "bitmapPx=${bitmap.width}x${bitmap.height} respChars=${raw.length}",
-                    )
+                    android.util.Log.i(TAG, "[Extract] complete")
                     parsed
                 } catch (e: BpExtractionError) {
-                    if (BuildConfig.DEBUG) {
-                        android.util.Log.w(TAG, "[Extract] parse failed (${e.message}); raw was: ${raw.take(500)}")
-                    } else {
-                        android.util.Log.w(
-                            TAG,
-                            "[Extract] parse failed (${e.message}); respChars=${raw.length}",
-                        )
-                    }
+                    android.util.Log.w(TAG, "[Extract] parse failed")
                     throw e
                 }
             }

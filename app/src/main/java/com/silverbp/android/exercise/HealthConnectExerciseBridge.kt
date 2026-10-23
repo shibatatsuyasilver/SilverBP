@@ -93,7 +93,7 @@ class HealthConnectExerciseBridge(private val context: Context) {
                 DailyStepCount(dayStartMillis = dayStart, steps = steps)
             }
         }.onFailure { t ->
-            Log.w(TAG, "[HealthConnect] step query failed", t)
+            Log.w(TAG, "[HealthConnect] step query failed")
         }.getOrNull()
     }
 
@@ -156,7 +156,7 @@ class HealthConnectExerciseBridge(private val context: Context) {
             )
             c.insertRecords(listOf(record)).recordIdsList.firstOrNull()
         }.onFailure { t ->
-            Log.w(TAG, "[HealthConnect] write failed", t)
+            Log.w(TAG, "[HealthConnect] write failed")
         }.getOrNull()
     }
 
@@ -174,7 +174,7 @@ class HealthConnectExerciseBridge(private val context: Context) {
                 clientRecordIdsList = listOf(sessionId),
             )
         }.onFailure { t ->
-            Log.w(TAG, "[HealthConnect] delete failed", t)
+            Log.w(TAG, "[HealthConnect] delete failed")
         }
     }
 

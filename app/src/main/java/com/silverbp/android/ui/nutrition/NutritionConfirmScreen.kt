@@ -157,7 +157,7 @@ private fun RecognizedMealContent(
         ) {
             meal.photoFilename?.let { name ->
                 AsyncImage(
-                    model = File(File(context.filesDir, "photos"), name),
+                    model = com.silverbp.android.core.PrivateImageFiles.photoFile(context.filesDir, name),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -406,7 +406,7 @@ private fun FlatConfirmContent(
         ) {
             d.photoFilename?.let { name ->
                 AsyncImage(
-                    model = File(File(context.filesDir, "photos"), name),
+                    model = com.silverbp.android.core.PrivateImageFiles.photoFile(context.filesDir, name),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

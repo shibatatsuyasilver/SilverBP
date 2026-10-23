@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="report_share_expired">這份報告已過期，請重新產生報告再分享。</string>
+</resources>

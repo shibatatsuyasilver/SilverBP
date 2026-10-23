@@ -48,7 +48,7 @@ class MedicationActionReceiver : BroadcastReceiver() {
                     NotificationManagerCompat.from(context).cancel(notifId)
                 }
             } catch (t: Throwable) {
-                Log.w(TAG, "[MedAction] mark-taken failed", t)
+                Log.w(TAG, "[MedAction] mark-taken failed")
             } finally {
                 pending.finish()
             }
@@ -86,7 +86,8 @@ class MedicationActionReceiver : BroadcastReceiver() {
             nowMs: Long,
         ): MedicationDoseEntity? {
             if (medicationId.isNullOrBlank() || scheduleId.isNullOrBlank()) return null
-            if (dayStart < 0 || scheduledHour < 0) return null
+            if (medicationId.length > 128 || scheduleId.length > 128) return null
+            if (dayStart < 0 || scheduledHour !in 0..23 || scheduledMinute !in 0..59) return null
             return MedicationDoseEntity(
                 id = doseId(dayStart, scheduleId),
                 dayStart = dayStart,

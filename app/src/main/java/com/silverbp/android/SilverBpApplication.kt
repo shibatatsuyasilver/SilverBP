@@ -49,7 +49,7 @@ class SilverBpApplication : Application() {
         // before the first MapView is created, so it lives here in onCreate.
         // The callback logs which renderer Play services actually granted.
         MapsInitializer.initialize(this, MapsInitializer.Renderer.LEGACY) { renderer ->
-            Log.i("SilverBpApplication", "[Maps] renderer in use: $renderer")
+            Log.i("SilverBpApplication", "[Maps] renderer in use")
         }
         ExerciseNotification.createChannel(this)
         MedalNotifier.createChannel(this)
@@ -64,6 +64,13 @@ class SilverBpApplication : Application() {
 
         appScope.launch { loadBulkNutrition() }
         appScope.launch { sweepOldChatImages() }
+        appScope.launch {
+            // Expire PHI exports even if the process stays alive for days.
+            while (true) {
+                com.silverbp.android.reporting.ReportFiles.cleanup(cacheDir)
+                kotlinx.coroutines.delay(TimeUnit.MINUTES.toMillis(15))
+            }
+        }
         appScope.launch { reconcileHealthConnect() }
         appScope.launch { reconcileCoach() }
         appScope.launch { reconcileEntitlement() }
@@ -84,7 +91,7 @@ class SilverBpApplication : Application() {
     private fun loadBulkNutrition() {
         runCatching { NutritionDatabase.bulk = BulkNutritionStore.fromAsset(this) }
             .onFailure {
-                android.util.Log.w("SilverBpApplication", "[Nutrition] bulk load failed: ${it.message}")
+                android.util.Log.w("SilverBpApplication", "[Nutrition] bulk load failed")
             }
     }
 
@@ -221,7 +228,7 @@ class SilverBpApplication : Application() {
             if (f.lastModified() < cutoff && f.delete()) removed++
         }
         if (removed > 0) {
-            android.util.Log.i("SilverBpApplication", "[ChatCache] swept $removed old chat-image files")
+            android.util.Log.i("SilverBpApplication", "[ChatCache] swept")
         }
     }
 }

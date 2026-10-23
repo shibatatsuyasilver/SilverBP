@@ -33,7 +33,7 @@ class WeeklyReportWorker(
             CoachNotifier.postWeeklyReport(applicationContext)
             Result.success()
         }.getOrElse { t ->
-            Log.w(TAG, "[CoachWeekly] worker failed; will retry", t)
+            Log.w(TAG, "[CoachWeekly] worker failed; will retry")
             Result.retry()
         }
     }

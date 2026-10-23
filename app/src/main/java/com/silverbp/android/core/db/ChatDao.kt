@@ -60,6 +60,12 @@ interface ChatDao {
     @Query("SELECT imagePath FROM chat_message WHERE sessionId = :sessionId AND imagePath IS NOT NULL")
     suspend fun imagePathsFor(sessionId: String): List<String>
 
+    @Query("SELECT imagePath FROM chat_message WHERE id = :id LIMIT 1")
+    suspend fun imagePathForMessage(id: String): String?
+
+    @Query("SELECT DISTINCT imagePath FROM chat_message WHERE imagePath IS NOT NULL")
+    suspend fun imagePathsInUse(): List<String>
+
     @Query("SELECT * FROM chat_message WHERE sessionId = :sessionId ORDER BY createdAt ASC")
     fun observeMessages(sessionId: String): Flow<List<ChatMessageEntity>>
 

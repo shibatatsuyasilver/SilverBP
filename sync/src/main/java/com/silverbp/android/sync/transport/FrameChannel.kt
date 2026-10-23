@@ -1,6 +1,11 @@
 package com.silverbp.android.sync.transport
 
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.InputStream
@@ -44,7 +49,7 @@ class StreamFrameChannel(
     private val din = DataInputStream(input)
     private val dout = DataOutputStream(output)
 
-    override suspend fun send(frame: ByteArray) {
+    override suspend fun send(frame: ByteArray): Unit = blockingIo {
         require(frame.size <= SyncFraming.MAX_FRAME_BYTES) {
             "frame too large: ${frame.size} > ${SyncFraming.MAX_FRAME_BYTES}"
         }
@@ -53,24 +58,38 @@ class StreamFrameChannel(
         dout.flush()
     }
 
-    override suspend fun receive(): ByteArray? {
-        val len = try {
-            din.readInt()
-        } catch (e: java.io.EOFException) {
-            return null
-        }
+    override suspend fun receive(): ByteArray? = blockingIo {
+        val first = din.read()
+        if (first == -1) return@blockingIo null
+        // EOF after any prefix byte is truncation, not a clean channel close.
+        val len = (first shl 24) or (din.readUnsignedByte() shl 16) or
+            (din.readUnsignedByte() shl 8) or din.readUnsignedByte()
         require(len in 0..SyncFraming.MAX_FRAME_BYTES) {
             "frame length out of range: $len"
         }
         val buf = ByteArray(len)
         din.readFully(buf)
-        return buf
+        buf
     }
 
-    override suspend fun close() {
+    // Coroutine timeouts must close blocking socket streams; SO_TIMEOUT alone
+    // can be defeated by a peer sending one byte before each timeout expires.
+    private suspend fun <T> blockingIo(block: () -> T): T = withContext(Dispatchers.IO) {
+        suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { closeStreams() }
+            if (continuation.isActive) {
+                try { continuation.resume(block()) }
+                catch (e: Exception) { continuation.resumeWithException(e) }
+            }
+        }
+    }
+
+    private fun closeStreams() {
         runCatching { input.close() }
         runCatching { output.close() }
     }
+
+    override suspend fun close() = closeStreams()
 }
 
 /**

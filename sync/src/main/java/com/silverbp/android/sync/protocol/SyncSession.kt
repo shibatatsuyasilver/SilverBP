@@ -100,6 +100,10 @@ class SyncSession(
         val peerRecordsBytes = transport.receiveFrame() ?: error("EOF before peer RECORDS")
         val peerRecords = decodeExpected<ProtocolMessage.Records>(peerRecordsBytes, "RECORDS")
 
+        // Reject future-clock poisoning before applying even the first record.
+        require(peerRecords.records.size <= recordsBatchLimit) { "Incoming record limit exceeded" }
+        peerRecords.records.forEach { clock.validateRemote(it.hlc) }
+
         // 3. Apply incoming, advance HLC clock + watermark
         var maxIncoming = ourHello.lastHlcSeen
         var anyDeferred = false

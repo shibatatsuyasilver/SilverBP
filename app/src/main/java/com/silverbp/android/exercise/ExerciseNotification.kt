@@ -12,7 +12,7 @@ import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.content.getSystemService
 import androidx.core.graphics.drawable.IconCompat
-import com.silverbp.android.MainActivity
+import com.silverbp.android.NotificationActivity
 import com.silverbp.android.R
 import com.silverbp.android.coach.CoachNotifier
 import com.silverbp.android.ui.nav.Routes
@@ -507,7 +507,7 @@ object ExerciseNotification {
      * required so FLAG_UPDATE_CURRENT updates each slot independently.
      */
     private fun stopAndReviewPendingIntent(ctx: Context, requestCode: Int): PendingIntent {
-        val intent = Intent(ctx, MainActivity::class.java).apply {
+        val intent = Intent(ctx, NotificationActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra(EXTRA_STOP_AND_REVIEW, true)
         }
@@ -530,7 +530,7 @@ object ExerciseNotification {
         // MainActivity.forwardDeepLink → DeepLinkBus → AppNavHost wiring
         // applies without changes. The constant name is misleading for an
         // exercise deep link but a rename is out of scope.
-        val intent = Intent(ctx, MainActivity::class.java).apply {
+        val intent = Intent(ctx, NotificationActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra(CoachNotifier.EXTRA_COACH_ROUTE, Routes.EXERCISE_SESSION)
         }

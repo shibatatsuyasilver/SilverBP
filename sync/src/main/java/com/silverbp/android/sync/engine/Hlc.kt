@@ -23,7 +23,7 @@ package com.silverbp.android.sync.engine
 value class Hlc(val packed: String) : Comparable<Hlc> {
 
     init {
-        require(packed.length == HEX_LEN) {
+        require(packed.length == HEX_LEN && packed.all { it in '0'..'9' || it in 'a'..'f' }) {
             "Hlc must be $HEX_LEN-char hex string, got ${packed.length}"
         }
     }
@@ -90,17 +90,15 @@ class HlcClock(
         val issued = synchronized(lock) {
             val prev = state
             val nowMs = now()
-            val nextPhys: Long
-            val nextLog: Int
+            var nextPhys: Long
+            var nextLog: Int
             if (nowMs > prev.physicalMs) {
                 nextPhys = nowMs
                 nextLog = 0
             } else {
                 nextPhys = prev.physicalMs
                 nextLog = prev.logical + 1
-                check(nextLog <= 0xFFFF) {
-                    "HLC logical counter exhausted at $nextPhys ms — clock skew?"
-                }
+                if (nextLog > 0xFFFF) { nextPhys++; nextLog = 0 }
             }
             Hlc.of(nextPhys, nextLog, nodeId).also { state = it }
         }
@@ -114,11 +112,16 @@ class HlcClock(
      * Observe an HLC from a peer. Bumps our internal max so subsequent local
      * writes are strictly after the peer's. Returns the new high-water mark.
      */
+    fun validateRemote(peer: Hlc) {
+        require(peer.physicalMs <= now() + MAX_REMOTE_FUTURE_SKEW_MS) { "Remote clock is too far ahead" }
+    }
+
     fun observe(peer: Hlc): Hlc {
+        validateRemote(peer)
         val updated = synchronized(lock) {
             val prev = state
             val nowMs = now()
-            val maxPhys = maxOf(nowMs, prev.physicalMs, peer.physicalMs)
+            var maxPhys = maxOf(nowMs, prev.physicalMs, peer.physicalMs)
             val nextLog: Int = if (maxPhys > prev.physicalMs && maxPhys > peer.physicalMs) {
                 0
             } else {
@@ -126,14 +129,13 @@ class HlcClock(
                 if (maxPhys == prev.physicalMs) seed = maxOf(seed, prev.logical)
                 if (maxPhys == peer.physicalMs) seed = maxOf(seed, peer.logical)
                 val bumped = seed + 1
-                check(bumped <= 0xFFFF) {
-                    "HLC logical counter exhausted at $maxPhys ms — clock skew?"
-                }
-                bumped
+                if (bumped > 0xFFFF) { maxPhys++; 0 } else bumped
             }
             Hlc.of(maxPhys, nextLog, nodeId).also { state = it }
         }
         persist(updated)
         return updated
     }
+
+    companion object { const val MAX_REMOTE_FUTURE_SKEW_MS = 5 * 60 * 1000L }
 }

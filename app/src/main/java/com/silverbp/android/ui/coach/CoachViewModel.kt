@@ -143,7 +143,7 @@ class CoachViewModel(
     fun refreshHealthConnectBackfills() {
         viewModelScope.launch {
             val s = runCatching { userSettings.flow.first() }.getOrNull() ?: return@launch
-            Log.i(TAG_SYNC, "resume sync: enableCoach=${s.enableCoach} sleep=${s.sleepTrackingEnabled} diet=${s.dietTrackingEnabled}")
+            Log.i(TAG_SYNC, "Health sync starting")
             if (!s.enableCoach) return@launch
             val bridge = ServiceLocator.healthConnectBridge
             val today = LocalDate.now(zone)
@@ -153,9 +153,9 @@ class CoachViewModel(
                 runCatching {
                     val perm = bridge.hasSleepReadPermission()
                     val rows = bridge.querySleep(from, today, zone)
-                    Log.i(TAG_SYNC, "sleep: hasPerm=$perm rows=${rows?.size} window=$from..$today")
+                    Log.i(TAG_SYNC, "Sleep query completed")
                     rows?.forEach { e ->
-                        Log.i(TAG_SYNC, "  sleep day=${e.dayStartMillis} min=${e.durationMin}")
+                        Log.i(TAG_SYNC, "Sleep record synchronized")
                         coachRepo.upsertSleep(
                             SleepLogEntity(
                                 dayStart = e.dayStartMillis,
@@ -165,7 +165,7 @@ class CoachViewModel(
                             )
                         )
                     }
-                }.onFailure { Log.w(TAG_SYNC, "sleep sync failed", it) }
+                }.onFailure { Log.w(TAG_SYNC, "sleep sync failed") }
             }
             if (s.dietTrackingEnabled) {
                 runCatching {

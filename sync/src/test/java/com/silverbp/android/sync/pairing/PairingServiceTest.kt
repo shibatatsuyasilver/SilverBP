@@ -54,11 +54,29 @@ class PairingServiceTest {
         assertEquals("device-joiner", showerOutcome.peerDeviceId)
         assertEquals("device-shower", joinerOutcome.peerDeviceId)
 
+        // A transport and arbitrary outcome do not authorize health-data transfer.
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+            pairShower.confirmAndPersist(showerOutcome.copy(peerDeviceId = "forged"))
+        }
+        try {
+            pairShower.runInitialSyncRound("device-shower", com.silverbp.android.sync.engine.HlcClock(1),
+                com.silverbp.android.sync.protocol.SyncRecordSource { _, _ -> error("Must not read health data") },
+                com.silverbp.android.sync.protocol.SyncRecordSink { error("Must not write health data") },
+                { com.silverbp.android.sync.engine.Hlc.ZERO }, {})
+            org.junit.Assert.fail("Unconfirmed SAS must not sync")
+        } catch (expected: IllegalStateException) {
+            org.junit.Assert.assertTrue(expected.message!!.contains("SAS confirmation"))
+        }
+        storeShower.storeRootKey(ByteArray(32) { 9 }, "device-joiner")
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) { pairShower.confirmAndPersist(showerOutcome) }
+        storeShower.forget("device-joiner")
         // Persist after user confirms SAS.
         pairShower.confirmAndPersist(showerOutcome)
         pairJoiner.confirmAndPersist(joinerOutcome)
         assertArrayEquals(joinerStaticPub, storeShower.rootKey("device-joiner"))
         assertArrayEquals(showerStaticPub, storeJoiner.rootKey("device-shower"))
+        pairShower.cancelPendingHandshake()
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) { pairShower.confirmAndPersist(showerOutcome) }
     }
 
     @Test

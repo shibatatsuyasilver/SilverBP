@@ -23,15 +23,15 @@ class RecoveryCodeStore(private val prefs: SharedPreferences) {
 
     /** 寫入恢復碼(52 字元正規化形式 — 無連字號). */
     fun set(code: String) {
-        require(code.length == RecoveryCode.ENCODED_CHAR_COUNT) {
+        require(code.length == RecoveryCode.ENCODED_CHAR_COUNT && RecoveryCode.decode(code) != null) {
             "recovery code must be ${RecoveryCode.ENCODED_CHAR_COUNT} chars"
         }
-        prefs.edit().putString(KEY_CODE, code).apply()
+        check(prefs.edit().putString(KEY_CODE, code).commit()) { "Recovery code could not be persisted" }
     }
 
     /** 清除已存的恢復碼(使用者選擇重新生成時呼叫). */
     fun clear() {
-        prefs.edit().remove(KEY_CODE).apply()
+        check(prefs.edit().remove(KEY_CODE).commit()) { "Recovery code could not be removed" }
     }
 
     companion object {

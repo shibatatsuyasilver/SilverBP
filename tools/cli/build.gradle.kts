@@ -17,6 +17,7 @@ dependencies {
     implementation(libs.litertlm.jvm)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android) // brings JVM coroutines
+    testImplementation(libs.junit)
 }
 
 // Reuse the small pure-JVM recognition files (Prompt, Parser, ExtractedReading)
@@ -26,13 +27,12 @@ sourceSets {
         kotlin.srcDirs(
             "../../app/src/main/java/com/silverbp/android/recognition"
         )
-        // Filter to only the JVM-safe files (the full directory pulls in Bitmap-using files).
-        kotlin.exclude(
-            "**/GemmaBpService.kt",
-            "**/ImagePreprocess.kt",
-            "**/ModelDownloader.kt",
-            "**/ModelLoadStatus.kt",
-            "**/ModelBootstrap.kt",
+        // Explicit allowlist: adding Android recognizers must not break the desktop build.
+        kotlin.include(
+            "com/silverbp/cli/**",
+            "BpPrompt.kt",
+            "BpResponseParser.kt",
+            "ExtractedReading.kt",
         )
     }
 }

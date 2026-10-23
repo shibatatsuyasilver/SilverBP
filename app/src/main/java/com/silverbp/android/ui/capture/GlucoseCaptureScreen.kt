@@ -132,7 +132,7 @@ fun GlucoseCaptureScreen(
                 )
                 imageCapture = cap
             } catch (e: Exception) {
-                Log.e("GlucoseCapture", "[Capture] bind failed", e)
+                Log.e("GlucoseCapture", "[Capture] bind failed")
             }
         }
     }
@@ -387,7 +387,7 @@ private fun capturePhoto(
                 val bmp = try {
                     decodeFileWithExif(outFile)
                 } catch (t: Throwable) {
-                    Log.e("GlucoseCapture", "[Capture] decode failed", t)
+                    Log.e("GlucoseCapture", "[Capture] decode failed")
                     null
                 } finally {
                     outFile.delete()
@@ -395,7 +395,7 @@ private fun capturePhoto(
                 finish(bmp)
             }
             override fun onError(exception: ImageCaptureException) {
-                Log.e("GlucoseCapture", "[Capture] capture failed", exception)
+                Log.e("GlucoseCapture", "[Capture] capture failed")
                 finish(null)
             }
         }

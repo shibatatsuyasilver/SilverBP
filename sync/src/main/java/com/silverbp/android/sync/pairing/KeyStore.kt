@@ -14,7 +14,7 @@ import java.util.Base64
  * `KeychainPairingKeyStore`.
  *
  * Concrete impl uses [EncryptedSharedPreferences] backed by a Keystore-
- * wrapped master key (StrongBox where available). Each value (32-byte root
+ * wrapped master key (hardware backing is device-dependent). Each value (32-byte root
  * key, 8-byte nodeId, 32-byte static key) is base64-encoded for storage.
  */
 interface PairingKeyStore {
@@ -56,25 +56,43 @@ class EncryptedPairingKeyStore(
     private val random: SecureRandom = SecureRandom(),
 ) : PairingKeyStore {
 
+    @Synchronized
     override fun storeRootKey(key: ByteArray, deviceId: String) {
-        require(key.size >= PairingKeyStore.MIN_ROOT_KEY_BYTES) {
-            "root key must be at least ${PairingKeyStore.MIN_ROOT_KEY_BYTES} bytes"
-        }
-        prefs.edit().putString(deviceId, Base64.getEncoder().encodeToString(key)).apply()
+        PeerIdentity.validate(deviceId)
+        require(key.size == NoiseXk.DH_LEN) { "Peer public key must be 32 bytes" }
+        check(prefs.edit().putString(peerAccount(deviceId), Base64.getEncoder().encodeToString(key))
+            .remove(deviceId).commit()) { "Unable to persist peer identity" }
     }
 
+    @Synchronized
     override fun rootKey(deviceId: String): ByteArray? {
-        val s = prefs.getString(deviceId, null) ?: return null
-        return runCatching { Base64.getDecoder().decode(s) }.getOrNull()
+        PeerIdentity.validate(deviceId)
+        // Read legacy accounts only after validation excludes internal (__device.*) names.
+        val key = readAccount(peerAccount(deviceId)) ?: readAccount(deviceId) ?: return null
+        check(key.size == NoiseXk.DH_LEN) { "Invalid stored peer identity" }
+        return key
     }
 
+    @Synchronized
     override fun forget(deviceId: String) {
-        prefs.edit().remove(deviceId).apply()
+        PeerIdentity.validate(deviceId)
+        check(prefs.edit().remove(peerAccount(deviceId)).remove(deviceId).commit()) {
+            "Unable to remove peer identity"
+        }
     }
 
+    private fun peerAccount(deviceId: String): String = "__peer.$deviceId"
+
+    private fun readAccount(account: String): ByteArray? {
+        val encoded = prefs.getString(account, null) ?: return null
+        return Base64.getDecoder().decode(encoded)
+    }
+
+    @Synchronized
     override fun loadOrCreateNodeId(): Long {
-        val existing = rootKey(PairingKeyStore.ACCOUNT_NODE_ID)
-        if (existing != null && existing.size == 8) {
+        val existing = readAccount(PairingKeyStore.ACCOUNT_NODE_ID)
+        if (existing != null) {
+            check(existing.size == 8) { "Invalid stored node identity" }
             var v = 0L
             for (i in 0 until 8) {
                 v = (v shl 8) or (existing[i].toLong() and 0xFF)
@@ -82,10 +100,10 @@ class EncryptedPairingKeyStore(
             return v
         }
         val bytes = ByteArray(8).also { random.nextBytes(it) }
-        prefs.edit().putString(
+        check(prefs.edit().putString(
             PairingKeyStore.ACCOUNT_NODE_ID,
             Base64.getEncoder().encodeToString(bytes),
-        ).apply()
+        ).commit()) { "Unable to persist node identity" }
         var v = 0L
         for (i in 0 until 8) {
             v = (v shl 8) or (bytes[i].toLong() and 0xFF)
@@ -93,10 +111,17 @@ class EncryptedPairingKeyStore(
         return v
     }
 
+    @Synchronized
     override fun loadOrCreateStaticKey(): Pair<ByteArray, ByteArray> {
-        val priv = rootKey(PairingKeyStore.ACCOUNT_STATIC_PRIV)
-        val pub = rootKey(PairingKeyStore.ACCOUNT_STATIC_PUB)
-        if (priv != null && priv.size == 32 && pub != null && pub.size == 32) {
+        val priv = readAccount(PairingKeyStore.ACCOUNT_STATIC_PRIV)
+        val pub = readAccount(PairingKeyStore.ACCOUNT_STATIC_PUB)
+        if (priv != null || pub != null) {
+            check(priv != null && priv.size == 32 && pub != null && pub.size == 32) {
+                "Incomplete stored static identity"
+            }
+            check(com.google.crypto.tink.subtle.X25519.publicFromPrivate(priv).contentEquals(pub)) {
+                "Stored static identity mismatch"
+            }
             return priv to pub
         }
         // First use: generate raw X25519 bytes without relying on Android's
@@ -104,11 +129,10 @@ class EncryptedPairingKeyStore(
         val kp = NoiseXk.generateKeyPair()
         val privRaw = kp.privateKey
         val pubRaw = kp.publicKey
-        prefs.edit().apply {
-            putString(PairingKeyStore.ACCOUNT_STATIC_PRIV, Base64.getEncoder().encodeToString(privRaw))
-            putString(PairingKeyStore.ACCOUNT_STATIC_PUB, Base64.getEncoder().encodeToString(pubRaw))
-            apply()
-        }
+        check(prefs.edit()
+            .putString(PairingKeyStore.ACCOUNT_STATIC_PRIV, Base64.getEncoder().encodeToString(privRaw))
+            .putString(PairingKeyStore.ACCOUNT_STATIC_PUB, Base64.getEncoder().encodeToString(pubRaw))
+            .commit()) { "Unable to persist static identity" }
         return privRaw to pubRaw
     }
 

@@ -24,17 +24,21 @@ import kotlinx.coroutines.launch
 
 // FragmentActivity (a ComponentActivity subclass) is required by
 // androidx.biometric.BiometricPrompt for the app-lock gate.
-class MainActivity : FragmentActivity() {
+open class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleStopAndReview(intent)
+        if (this is NotificationActivity) handleStopAndReview(intent)
         // savedInstanceState == null gates the dose write to the first launch:
         // recreation after process death re-delivers the ORIGINAL intent with
         // extras intact (removeExtra only mutates the app-side copy), and
         // FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY is not set on that path.
-        if (savedInstanceState == null) handleMedicationBodyTap(intent)
-        forwardDeepLink(intent)
+        if (this is NotificationActivity) {
+            if (savedInstanceState == null) handleMedicationBodyTap(intent)
+            forwardDeepLink(intent)
+            returnToLauncher()
+            return
+        }
         setContent {
             // Observe only the theme mode here (a second cheap subscription to the
             // same DataStore-backed flow that SilverBpApp collects). Initial value
@@ -60,9 +64,23 @@ class MainActivity : FragmentActivity() {
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleStopAndReview(intent)
-        handleMedicationBodyTap(intent)
-        forwardDeepLink(intent)
+        // The exported launcher is an untrusted entry point, including explicit
+        // intents. Only our non-exported notification activity accepts actions.
+        if (this is NotificationActivity) {
+            handleStopAndReview(intent)
+            handleMedicationBodyTap(intent)
+            forwardDeepLink(intent)
+            returnToLauncher()
+        }
+    }
+
+    private fun returnToLauncher() {
+        // Keep one UI/nav graph. Internal actions are already consumed; the
+        // exported launcher receives no privileged extras.
+        startActivity(Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        })
+        finish()
     }
 
     /**
@@ -122,7 +140,7 @@ class MainActivity : FragmentActivity() {
             try {
                 ServiceLocator.coachRepository.upsertDose(dose)
             } catch (t: Throwable) {
-                Log.w("MainActivity", "[MedBodyTap] mark-taken failed", t)
+                Log.w("MainActivity", "[MedBodyTap] mark-taken failed")
             }
         }
     }
@@ -146,7 +164,7 @@ class MainActivity : FragmentActivity() {
         // Release the native LiteRT engine + OpenCL GPU context when the user
         // truly exits (back-out / swipe-from-recents). A leaked OpenCL context
         // can wedge the GPU driver until the phone is rebooted.
-        if (isFinishing) {
+        if (isFinishing && this !is NotificationActivity) {
             ModelBootstrap.shutdown()
         }
         super.onDestroy()

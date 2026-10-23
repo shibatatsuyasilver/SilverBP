@@ -16,6 +16,28 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class GoogleDriveBackupClientTest {
+    @Test fun `Drive identifiers cannot inject path segments or queries`() = runBlocking {
+        val client = driveClient { fail("invalid identifiers must not reach HTTP"); error("unreachable") }
+        for (id in listOf("../other", "id?alt=other", "id#fragment", "https://example.invalid", "")) {
+            try {
+                client.downloadFile(id, "token")
+                fail("expected invalid identifier")
+            } catch (_: IllegalArgumentException) { }
+        }
+    }
+
+    @Test fun `Drive error bodies are excluded from exceptions`() = runBlocking {
+        val client = driveClient { request ->
+            jsonResponse(request, "sensitive patient details and bearer token").newBuilder().code(403).build()
+        }
+        try {
+            client.downloadFile("valid-id", "token")
+            fail("expected HTTP error")
+        } catch (error: java.io.IOException) {
+            assertEquals("Drive download HTTP 403", error.message)
+        }
+    }
+
 
     @Test
     fun `upload marks backup files with prefix and appProperties`() = runBlocking {

@@ -205,7 +205,7 @@ class AchievementStore(
                 (raw - savedRaw).toInt().coerceAtLeast(0)
             } else {
                 // Reboot mid-day: raw counter restarted. Best-effort: keep going.
-                Log.i(TAG, "[Achievements] Sensor counter reset detected; using raw=$raw as today's count.")
+                Log.i(TAG, "[Achievements] Sensor counter reset detected; using raw")
                 baseline.write(0L, todayDayStart)
                 raw.toInt().coerceAtLeast(0)
             }

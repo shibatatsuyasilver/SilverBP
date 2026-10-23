@@ -9,9 +9,7 @@ import com.silverbp.android.R
 import com.silverbp.android.core.db.SyncDeviceEntity
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.sync.PeerSyncRunner
-import com.silverbp.android.sync.CombinedRoomSyncSink
 import com.silverbp.android.sync.engine.Hlc
-import com.silverbp.android.sync.CombinedRoomSyncSource
 import com.silverbp.android.sync.SyncCoordinator
 import com.silverbp.android.sync.pairing.PairingKeyStore
 import com.silverbp.android.sync.pairing.PairingService
@@ -19,7 +17,11 @@ import com.silverbp.android.sync.pairing.QrPairingPayload
 import com.silverbp.android.sync.transport.NsdDiscovery
 import com.silverbp.android.sync.transport.StreamFrameChannel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,7 +29,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.security.MessageDigest
+import java.net.Socket
 
 /**
  * Drives the pairing flow as a state machine. UI observes [state] and
@@ -69,10 +73,12 @@ class PairingViewModel(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private var activeJob: Job? = null
+    private var cleanupJob: Job? = null
     private var discovery: NsdDiscovery? = null
+    @Volatile private var activeSocket: Socket? = null
 
     fun onShowQrTapped() {
-        dlog("onShowQrTapped invoked, deviceId=$localDeviceId")
+        dlog("Show QR requested")
         cancelActive()
         val payload = QrPairingPayload(
             publicKey = coordinator.staticPublicKey,
@@ -84,11 +90,12 @@ class PairingViewModel(
             statusText = context.getString(R.string.pairing_status_starting_lan),
         )
         activeJob = viewModelScope.launch {
+            cleanupJob?.join()
             try {
                 val nsd = NsdDiscovery(context)
                 discovery = nsd
                 val fp = sha256Fingerprint(coordinator.staticPublicKey)
-                dlog("Show: startAdvertising deviceId=$localDeviceId fp=$fp")
+                dlog("Show: start advertising")
                 withContext(Dispatchers.IO) {
                     nsd.startAdvertising(localDeviceId, fp)
                 }
@@ -96,28 +103,29 @@ class PairingViewModel(
                 _state.update {
                     State.ShowingQr(payload.toUrl(), context.getString(R.string.pairing_status_waiting_scan))
                 }
-                val socket = withContext(Dispatchers.IO) { nsd.acceptIncoming() }
-                dlog("Show: incoming connection from ${socket.inetAddress}:${socket.port}")
+                val socket = withContext(Dispatchers.IO) { nsd.acceptIncoming().also { activeSocket = it } }
+                dlog("Show: incoming connection")
                 _state.update { State.ShowingQr(payload.toUrl(), context.getString(R.string.pairing_status_handshake)) }
                 val channel = StreamFrameChannel(
                     socket.getInputStream(),
                     socket.getOutputStream(),
                 )
                 val outcome = withContext(Dispatchers.IO) {
-                    pairingService.runHandshakeAsQrShower(channel)
+                    withTimeout(30_000) { pairingService.runHandshakeAsQrShower(channel) }
                 }
-                dlog("Show: handshake done, peerDeviceId=${outcome.peerDeviceId}")
+                dlog("Show: handshake completed")
                 _state.value = State.ConfirmingSas(outcome, asJoiner = false)
             } catch (t: Throwable) {
                 if (isActiveCancelled(t)) {
-                    dlog("Show: coroutine cancelled (expected on navigation away)")
+                    throw t
                 } else {
-                    Log.e(TAG, "Show: pairing failed", t)
-                    _state.value = State.Error(context.getString(R.string.pairing_err_failed, t.message ?: t.javaClass.simpleName))
+                    Log.e(TAG, "Show: pairing failed")
+                    _state.value = State.Error(context.getString(R.string.pairing_err_failed, "—"))
                 }
             } finally {
                 runCatching { discovery?.stop() }
                 discovery = null
+                if (_state.value !is State.ConfirmingSas) closeActiveSocket()
             }
         }
     }
@@ -130,46 +138,54 @@ class PairingViewModel(
     /** Called by the Compose camera analyzer when it has decoded a URL. */
     fun onScanned(url: String) {
         if (_state.value !is State.Scanning) {
-            Log.w(TAG, "onScanned ignored — state=${_state.value}")
+            Log.w(TAG, "QR scan ignored outside scanning state")
             return
         }
         dlog("onScanned: QR scanned")
         cancelActive()
+        _state.value = State.Syncing("")
         activeJob = viewModelScope.launch {
+            cleanupJob?.join()
             try {
                 val qr = QrPairingPayload.parse(url)
-                dlog("Scan: QR parsed deviceId=${qr.deviceId} svc=${qr.bonjourServiceName}")
+                require(qr.deviceId != localDeviceId)
+                dlog("Scan: QR parsed")
                 val nsd = NsdDiscovery(context)
                 discovery = nsd
                 nsd.startBrowsing()
                 dlog("Scan: browsing started; awaiting peer")
-                val peer = withContext(Dispatchers.IO) { nsd.waitForPeer() }
-                dlog("Scan: peer found name=${peer.bonjourName} host=${peer.host} port=${peer.port}")
-                val socket = withContext(Dispatchers.IO) { nsd.connect(peer) }
+                val peer = withContext(Dispatchers.IO) {
+                    var candidate = nsd.waitForPeer()
+                    while (candidate.deviceId != qr.deviceId) candidate = nsd.waitForPeer()
+                    candidate
+                }
+                dlog("Scan: matching peer discovered")
+                val socket = withContext(Dispatchers.IO) { nsd.connect(peer).also { activeSocket = it } }
                 dlog("Scan: TCP connected; running Noise handshake as joiner")
                 val channel = StreamFrameChannel(
                     socket.getInputStream(),
                     socket.getOutputStream(),
                 )
                 val outcome = withContext(Dispatchers.IO) {
-                    pairingService.runHandshakeAsJoiner(
+                    withTimeout(30_000) { pairingService.runHandshakeAsJoiner(
                         channel = channel,
                         localDeviceId = localDeviceId,
                         scannedQR = qr,
-                    )
+                    ) }
                 }
-                dlog("Scan: handshake done, peerDeviceId=${outcome.peerDeviceId}")
+                dlog("Scan: handshake completed")
                 _state.value = State.ConfirmingSas(outcome, asJoiner = true)
             } catch (t: Throwable) {
                 if (isActiveCancelled(t)) {
-                    dlog("Scan: coroutine cancelled")
+                    throw t
                 } else {
-                    Log.e(TAG, "Scan: pairing failed", t)
-                    _state.value = State.Error(context.getString(R.string.pairing_err_failed, t.message ?: t.javaClass.simpleName))
+                    Log.e(TAG, "Scan: pairing failed")
+                    _state.value = State.Error(context.getString(R.string.pairing_err_failed, "—"))
                 }
             } finally {
                 runCatching { discovery?.stop() }
                 discovery = null
+                if (_state.value !is State.ConfirmingSas) closeActiveSocket()
             }
         }
     }
@@ -178,45 +194,32 @@ class PairingViewModel(
         val current = _state.value
         if (current !is State.ConfirmingSas) return
         if (!matched) {
+            cancelActive()
             _state.value = State.Picker
             return
         }
         try {
             pairingService.confirmAndPersist(current.outcome)
         } catch (t: Throwable) {
-            _state.value = State.Error(context.getString(R.string.pairing_err_save, t.message ?: t.javaClass.simpleName))
+            cancelActive()
+            _state.value = State.Error(context.getString(R.string.pairing_err_save, "—"))
             return
         }
         // Pairing establishes identity only. Exchange any existing care consent;
         // a new peer receives no clinical data until both users authorize it.
         _state.value = State.Syncing(current.outcome.peerDeviceId)
-        viewModelScope.launch {
+        activeJob = viewModelScope.launch {
             try {
-                dlog("InitialSync: starting round with ${current.outcome.peerDeviceId}")
+                dlog("InitialSync: starting round")
                 val db = ServiceLocator.database
                 val syncDao = db.syncDao()
                 val peerId = current.outcome.peerDeviceId
-                // Register/refresh the peer so its incremental watermark can be
-                // persisted and reused across rounds. Always upsert so a re-pair
-                // of the SAME deviceId with a NEW key refreshes pubKey/name/lastSeen
-                // — otherwise a rotated key would be ignored and the handshake would
-                // verify against a stale pubkey. Preserve any existing watermark so
-                // repeat syncs still ship only new records (not reset on re-pair). (QA #4)
-                val existingDevice = syncDao.device(peerId)
-                syncDao.upsertDevice(
-                    SyncDeviceEntity(
-                        deviceId = peerId,
-                        name = peerId,
-                        pubKey = current.outcome.peerStaticPub,
-                        lastSeenAt = System.currentTimeMillis(),
-                        lastHlcSeen = existingDevice?.lastHlcSeen ?: Hlc.ZERO.packed,
-                    ),
-                )
+                ServiceLocator.careGrantRepository.rememberPeer(peerId, current.outcome.peerStaticPub)
                 // Shared wiring with background re-sync — see [LanSyncAdapters].
-                val source = com.silverbp.android.sync.LanSyncAdapters.buildSource(peerId)
-                val sink = com.silverbp.android.sync.LanSyncAdapters.buildSink(peerId)
+                val source = com.silverbp.android.sync.LanSyncAdapters.buildSource(peerId, current.outcome.peerStaticPub)
+                val sink = com.silverbp.android.sync.LanSyncAdapters.buildSink(peerId, current.outcome.peerStaticPub)
                 withContext(Dispatchers.IO) {
-                    pairingService.runInitialSyncRound(
+                    withTimeout(30_000) { pairingService.runInitialSyncRound(
                         localDeviceId = localDeviceId,
                         clock = coordinator.clock,
                         source = source,
@@ -230,12 +233,16 @@ class PairingViewModel(
                         updateLocalLastHlcSeen = { hlc ->
                             syncDao.touchDevice(peerId, System.currentTimeMillis(), hlc.packed)
                         },
-                    )
+                    ) }
                 }
                 _state.value = State.Done(current.outcome.peerDeviceId)
             } catch (t: Throwable) {
-                Log.e(TAG, "InitialSync: failed", t)
-                _state.value = State.Error(context.getString(R.string.pairing_err_sync_after, t.message ?: t.javaClass.simpleName))
+                if (isActiveCancelled(t)) throw t
+                Log.e(TAG, "InitialSync: failed")
+                _state.value = State.Error(context.getString(R.string.pairing_err_sync_after, "—"))
+            } finally {
+                closeActiveSocket()
+                withContext(NonCancellable) { pairingService.cancelPendingHandshake() }
             }
         }
     }
@@ -250,6 +257,7 @@ class PairingViewModel(
         cancelActive()
         _state.value = State.Syncing(device.deviceId)
         activeJob = viewModelScope.launch {
+            cleanupJob?.join()
             val ok = withContext(Dispatchers.IO) {
                 runCatching { PeerSyncRunner(context, localDeviceId).syncWithPeer(device) }
                     .getOrDefault(false)
@@ -264,17 +272,18 @@ class PairingViewModel(
 
     /** Remove a paired peer so it no longer syncs or appears in the list. */
     fun forgetPeer(device: SyncDeviceEntity) {
-        viewModelScope.launch {
-            ServiceLocator.careGrantRepository.forgetPeer(device.deviceId)
-            ServiceLocator.database.syncDao().forgetDevice(device.deviceId)
-            // Also drop the peer's trust material (shared root key) from the
-            // keystore — leaving it behind would let a stale secret linger after
-            // "forget" and silently authenticate a future re-pair. (QA)
-            withContext(Dispatchers.IO) { pairingKeyStore.forget(device.deviceId) }
+        cancelActive()
+        activeJob = viewModelScope.launch {
+            cleanupJob?.join()
+            withContext(NonCancellable + Dispatchers.IO) {
+                ServiceLocator.careGrantRepository.forgetPeer(device.deviceId)
+                pairingKeyStore.forget(device.deviceId)
+            }
         }
     }
 
     fun onDismissError() {
+        cancelActive()
         _state.value = State.Picker
     }
 
@@ -284,14 +293,28 @@ class PairingViewModel(
     }
 
     private fun cancelActive() {
-        activeJob?.cancel()
+        val previous = activeJob
+        previous?.cancel()
         activeJob = null
         runCatching { discovery?.stop() }
         discovery = null
+        closeActiveSocket()
+        val earlierCleanup = cleanupJob
+        // Close socket I/O before joining, and finish cleanup even when this ViewModel is cleared.
+        cleanupJob = viewModelScope.launch(NonCancellable, start = CoroutineStart.UNDISPATCHED) {
+            earlierCleanup?.join()
+            previous?.join()
+            pairingService.cancelPendingHandshake()
+        }
+    }
+
+    private fun closeActiveSocket() {
+        runCatching { activeSocket?.close() }
+        activeSocket = null
     }
 
     private fun isActiveCancelled(t: Throwable): Boolean =
-        t is kotlinx.coroutines.CancellationException
+        t is CancellationException && t !is TimeoutCancellationException
 
     /**
      * Debug-only pairing diagnostics. Pairing traces carry sensitive material —

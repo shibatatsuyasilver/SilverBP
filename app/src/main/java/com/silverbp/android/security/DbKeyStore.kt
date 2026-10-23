@@ -14,7 +14,7 @@ import java.util.Base64
  * Design (see notes/biometric-app-lock-plan.md — "Core design principle"):
  *
  *  - The passphrase is 32 random bytes, generated once on opt-in and held in
- *    [EncryptedSharedPreferences] (Keystore-wrapped, StrongBox where available).
+ *    [EncryptedSharedPreferences] (Keystore-wrapped).
  *    It is **NOT** derived from any user secret and the wrapping Keystore key
  *    is **NOT** `setUserAuthenticationRequired`-bound — a failed / reset / lock-
  *    ed-out fingerprint must never destroy health data, and background work
@@ -49,7 +49,12 @@ class DbKeyStore(
      * `ATTACH DATABASE ... KEY '<passphrase>'`. Base64's alphabet is SQL-safe
      * (no quotes), and an ASCII string round-trips identically through both.
      */
-    fun passphraseOrNull(): String? = prefs.getString(KEY_PASSPHRASE, null)
+    fun passphraseOrNull(): String? = prefs.getString(KEY_PASSPHRASE, null)?.also {
+        require(Base64.getDecoder().decode(it).size == PASSPHRASE_BYTES) { "Invalid database key" }
+    }
+
+    /** Opening existing ciphertext must never create a replacement key. */
+    fun requirePassphrase(): String = checkNotNull(passphraseOrNull()) { "Database key is missing" }
 
     /**
      * Returns the existing passphrase, creating + persisting a fresh one
@@ -60,12 +65,18 @@ class DbKeyStore(
      * encrypts anything — an `apply()` lost to process death would strand the
      * freshly-encrypted data forever.
      */
-    fun getOrCreatePassphrase(): String {
-        passphraseOrNull()?.let { return it }
+    fun getOrCreatePassphrase(): String = synchronized(KEY_LOCK) {
+        passphraseOrNull()?.let {
+            // A failed SharedPreferences.commit() can still update memory. A
+            // retry must durably flush that value before handing it to SQLCipher.
+            check(prefs.edit().putString(KEY_PASSPHRASE, it).commit()) { "Database key could not be persisted" }
+            return@synchronized it
+        }
         val bytes = ByteArray(PASSPHRASE_BYTES).also { random.nextBytes(it) }
         val b64 = Base64.getEncoder().encodeToString(bytes)
-        prefs.edit().putString(KEY_PASSPHRASE, b64).commit()
-        return b64
+        bytes.fill(0)
+        check(prefs.edit().putString(KEY_PASSPHRASE, b64).commit()) { "Database key could not be persisted" }
+        b64
     }
 
     /**
@@ -79,7 +90,7 @@ class DbKeyStore(
      * lost mid-flush left plain SQLite opening ciphertext → crash loop.
      */
     fun setDbEncrypted(value: Boolean) {
-        prefs.edit().putBoolean(KEY_ENCRYPTED, value).commit()
+        check(prefs.edit().putBoolean(KEY_ENCRYPTED, value).commit()) { "Database state could not be persisted" }
     }
 
     /**
@@ -89,13 +100,14 @@ class DbKeyStore(
      * [setDbEncrypted] — the marker gates DB-open behaviour.
      */
     fun clear() {
-        prefs.edit()
+        check(prefs.edit()
             .remove(KEY_PASSPHRASE)
             .remove(KEY_ENCRYPTED)
-            .commit()
+            .commit()) { "Database key could not be removed" }
     }
 
     companion object {
+        private val KEY_LOCK = Any()
         const val PREFS_NAME = "silverbp.dbkey"
         const val KEY_PASSPHRASE = "__db.passphrase"
         const val KEY_ENCRYPTED = "__db.encrypted"
@@ -103,7 +115,7 @@ class DbKeyStore(
 
         /**
          * Production constructor: [EncryptedSharedPreferences] backed by a
-         * Keystore-wrapped AES-256-GCM master key (StrongBox where available),
+         * Keystore-wrapped AES-256-GCM master key (hardware backing depends on the device),
          * AES256-SIV key encryption + AES256-GCM value encryption — same
          * scheme as the sync key store.
          */

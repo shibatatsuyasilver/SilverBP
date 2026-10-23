@@ -84,7 +84,7 @@ class HealthConnectGlucoseBridge(private val context: Context) : GlucoseHealthCo
                 metadata = Metadata.manualEntry(clientRecordId = reading.id.toString()),
             )
             c.insertRecords(listOf(record)).recordIdsList.firstOrNull()
-        }.onFailure { Log.w(TAG, "[HC] glucose write failed", it) }.getOrNull()
+        }.onFailure { Log.w(TAG, "[HC] glucose write failed") }.getOrNull()
     }
 
     /**
@@ -100,7 +100,7 @@ class HealthConnectGlucoseBridge(private val context: Context) : GlucoseHealthCo
                 recordIdsList = emptyList(),
                 clientRecordIdsList = listOf(readingId),
             )
-        }.onFailure { Log.w(TAG, "[HC] glucose delete failed", it) }
+        }.onFailure { Log.w(TAG, "[HC] glucose delete failed") }
     }
 
     // Home meters measure capillary (whole-blood) samples; the timing context

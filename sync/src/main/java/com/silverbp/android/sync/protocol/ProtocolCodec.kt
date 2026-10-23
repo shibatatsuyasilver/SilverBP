@@ -64,7 +64,7 @@ object ProtocolCodec {
 
     fun decode(bytes: ByteArray): ProtocolMessage =
         runCatching { decodeStrict(bytes) }
-            .getOrElse { ProtocolMessage.ProtocolError("malformed protocol message: ${it.message}") }
+            .getOrElse { ProtocolMessage.ProtocolError("malformed protocol message") }
 
     private fun decodeStrict(bytes: ByteArray): ProtocolMessage {
         val r = CborReader(bytes)
@@ -75,14 +75,16 @@ object ProtocolCodec {
         var records: List<SyncRecord>? = null
         var ackHlc: String? = null
 
+        val seen = HashSet<Int>()
         repeat(mapEntries) {
-            val key = r.readUInt().toInt()
+            val key = r.readUIntInt()
+            require(seen.add(key)) { "Duplicate protocol field" }
             // The codec is parsed greedily: we read the type first, but value
             // semantics for the same numeric key (2, 3) depend on the type.
             // We only know the type when we hit field 1 — so we decode each
             // value into the most likely slot for THAT type, post-resolving.
             when (key) {
-                KEY_TYPE -> typeTag = r.readUInt().toInt()
+                KEY_TYPE -> typeTag = r.readUIntInt()
                 KEY_DEVICE_ID -> {
                     // KEY_DEVICE_ID == KEY_RECORDS == KEY_ACK_HLC == 2.
                     // Disambiguate by current major type peek.
@@ -97,6 +99,7 @@ object ProtocolCodec {
                         }
                         Cbor.MT_ARRAY -> {
                             val n = r.readArrayHeader()
+                            require(n <= 50_000) { "Too many records" }
                             // readBytes() advances the reader for every element even
                             // when the record's type is unknown; decodeOrNull then
                             // drops it so a newer peer's record can't abort the round.
@@ -114,6 +117,10 @@ object ProtocolCodec {
             }
         }
 
+        require(r.remaining == 0) { "Trailing protocol data" }
+        if (typeTag == SyncMessageType.HELLO.tag && deviceId != null) {
+            com.silverbp.android.sync.pairing.PeerIdentity.validate(deviceId!!)
+        }
         val tag = typeTag
             ?: return ProtocolMessage.ProtocolError("missing type tag")
         return when (tag) {

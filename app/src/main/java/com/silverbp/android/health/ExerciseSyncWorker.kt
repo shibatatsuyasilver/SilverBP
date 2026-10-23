@@ -40,7 +40,7 @@ class ExerciseSyncWorker(
 
         val dao = ServiceLocator.database.exerciseDao()
         val pending = runCatching { dao.findUnmirrored() }.getOrElse {
-            Log.w(TAG, "[ExerciseSync] query failed; will retry", it)
+            Log.w(TAG, "[ExerciseSync] query failed; will retry")
             return Result.retry()
         }
         if (pending.isEmpty()) return Result.success()
@@ -50,11 +50,7 @@ class ExerciseSyncWorker(
         for (entity in pending) {
             val pointsResult = runCatching { dao.pointsFor(entity.id).map { it.toDomain() } }
             if (pointsResult.isFailure) {
-                Log.w(
-                    TAG,
-                    "[ExerciseSync] route query failed for ${entity.id}; will retry",
-                    pointsResult.exceptionOrNull(),
-                )
+                Log.w(TAG, "[ExerciseSync] route query failed for")
                 anyFailure = true
                 continue
             }
@@ -74,7 +70,7 @@ class ExerciseSyncWorker(
                 anyFailure = true
             }
         }
-        Log.i(TAG, "[ExerciseSync] mirrored $mirrored/${pending.size}")
+        Log.i(TAG, "[ExerciseSync] mirrored")
         return if (anyFailure) Result.retry() else Result.success()
     }
 

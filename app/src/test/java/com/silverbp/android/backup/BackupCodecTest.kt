@@ -15,6 +15,27 @@ import org.junit.Test
 import java.io.ByteArrayOutputStream
 
 class BackupCodecTest {
+    @Test fun `unknown deeply nested CBOR is rejected before stack exhaustion`() {
+        val writer = CborWriter()
+        writer.writeMapHeader(1)
+        writer.writeUInt(999)
+        repeat(40) { writer.writeArrayHeader(1) }
+        writer.writeUInt(0)
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BackupCodec.decodeHeader(writer.toByteArray())
+        }
+    }
+
+    @Test fun `manifest integers cannot wrap into supported versions`() {
+        val writer = CborWriter()
+        writer.writeMapHeader(1)
+        writer.writeUInt(1)
+        writer.writeUInt(0x1_0000_0001L)
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BackupCodec.decodeManifest(writer.toByteArray())
+        }
+    }
+
 
     private fun sampleHlc(): Hlc =
         Hlc.of(physicalMs = 1_700_000_000_000L, logical = 0, nodeId = 0x1ABCDEF012345678L)

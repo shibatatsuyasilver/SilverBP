@@ -77,13 +77,13 @@ class AutoBackupWorker(
                 ours.drop(KEEP_LAST).forEach { stale ->
                     client.deleteBackup(stale, token)
                 }
-            }.onFailure { Log.w(TAG, "retention prune failed (non-fatal)", it) }
+            }.onFailure { Log.w(TAG, "retention prune failed (non-fatal)") }
 
             ServiceLocator.userSettings.recordBackupSuccess(System.currentTimeMillis())
             Result.success()
         } catch (t: Throwable) {
-            Log.e(TAG, "auto-backup failed", t)
-            val message = t.localizedMessage ?: t::class.java.simpleName
+            Log.e(TAG, "auto-backup failed")
+            val message = applicationContext.getString(R.string.backup_notif_failure_title)
             ServiceLocator.userSettings.recordBackupFailure(message, System.currentTimeMillis())
             // WorkManager will exponentially back off until MAX_AUTO_RETRIES
             // attempts then mark the work failed; the UI will already show

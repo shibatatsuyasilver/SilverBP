@@ -61,7 +61,9 @@ object NoiseXk {
         require(peerPublic.size == DH_LEN) {
             "X25519 public key must be $DH_LEN bytes, got ${peerPublic.size}"
         }
-        return X25519.computeSharedSecret(privateKey, peerPublic)
+        return X25519.computeSharedSecret(privateKey, peerPublic).also { shared ->
+            require(shared.any { it != 0.toByte() }) { "Invalid X25519 shared secret" }
+        }
     }
 }
 
@@ -86,8 +88,11 @@ class NoiseCipherState(private val key: ByteArray) {
     }
 
     private var nonce: Long = 0
+    private var failed = false
 
+    @Synchronized
     fun encrypt(ad: ByteArray, plaintext: ByteArray): ByteArray {
+        checkUsable()
         val cipher = Cipher.getInstance("ChaCha20-Poly1305")
         val n = chachaNonce(nonce)
         cipher.init(
@@ -101,8 +106,11 @@ class NoiseCipherState(private val key: ByteArray) {
         return out
     }
 
+    @Synchronized
     fun decrypt(ad: ByteArray, ciphertext: ByteArray): ByteArray {
+        checkUsable()
         if (ciphertext.size < NoiseXk.MAC_LEN) {
+            failed = true
             throw NoiseXk.NoiseException.DecryptionFailed("ciphertext too short")
         }
         val cipher = Cipher.getInstance("ChaCha20-Poly1305")
@@ -115,17 +123,20 @@ class NoiseCipherState(private val key: ByteArray) {
         cipher.updateAAD(ad)
         val out = try {
             cipher.doFinal(ciphertext)
-        } catch (t: Throwable) {
-            throw NoiseXk.NoiseException.DecryptionFailed("AEAD auth failed: ${t.message}")
+        } catch (e: java.security.GeneralSecurityException) {
+            failed = true
+            throw NoiseXk.NoiseException.DecryptionFailed("AEAD authentication failed")
         }
         advance()
         return out
     }
 
-    private fun advance() {
+    private fun checkUsable() {
+        check(!failed) { "Cipher state is closed after authentication failure" }
         if (nonce == Long.MAX_VALUE) throw NoiseXk.NoiseException.NonceOverflow()
-        nonce++
     }
+
+    private fun advance() { nonce++ }
 
     private fun chachaNonce(n: Long): ByteArray {
         // Noise: 4-byte zero prefix || 8-byte little-endian counter.
@@ -208,7 +219,7 @@ class NoiseSymmetricState(protocolName: String) {
             val pt = try {
                 cipher.doFinal(ciphertext)
             } catch (t: Throwable) {
-                throw NoiseXk.NoiseException.DecryptionFailed("AEAD auth failed: ${t.message}")
+                throw NoiseXk.NoiseException.DecryptionFailed("AEAD authentication failed")
             }
             nonce++
             mixHash(ciphertext)
@@ -283,6 +294,7 @@ class NoiseXkHandshake(
     private var localEphemeral: X25519KeyPair? = null
     private var remoteEphemeral: ByteArray? = null
     private var step: Int = 0
+    private var transportTaken = false
 
     init {
         // Pre-message: <- s. Both sides mixHash the responder's static pub.
@@ -293,7 +305,7 @@ class NoiseXkHandshake(
         symm.mixHash(responderStaticPub)
     }
 
-    val handshakeHash: ByteArray get() = symm.h
+    val handshakeHash: ByteArray get() = symm.h.copyOf()
 
     /** Initiator: write message 1 (-> e, es). */
     fun writeFirst(payload: ByteArray = ByteArray(0)): ByteArray {
@@ -419,7 +431,13 @@ class NoiseXkHandshake(
      *  - Initiator: first cipher is for sending, second for receiving.
      *  - Responder: vice-versa (Noise spec).
      */
+    @Synchronized
     fun transportCiphers(): Pair<NoiseCipherState, NoiseCipherState> {
+        check((role == Role.INITIATOR && step == 3) || (role == Role.RESPONDER && step == 2)) {
+            "Handshake authentication is incomplete"
+        }
+        check(!transportTaken) { "Transport cipher state has already been taken" }
+        transportTaken = true
         val (a, b) = symm.split()
         return when (role) {
             Role.INITIATOR -> a to b

@@ -73,10 +73,12 @@ object SyncRecordCodec {
         var deletedAt: Long? = null
         var payload: Map<Int, SyncValue> = emptyMap()
 
+        val seen = HashSet<Int>()
         repeat(mapEntries) {
-            val key = r.readUInt().toInt()
+            val key = r.readUIntInt()
+            require(seen.add(key)) { "Duplicate SyncRecord field" }
             when (key) {
-                KEY_TYPE -> typeTag = r.readUInt().toInt()
+                KEY_TYPE -> typeTag = r.readUIntInt()
                 KEY_PK -> pk = r.readText()
                 KEY_HLC -> hlc = r.readText()
                 KEY_DELETED_AT -> {
@@ -91,6 +93,8 @@ object SyncRecordCodec {
             }
         }
 
+        require(r.remaining == 0) { "Trailing SyncRecord data" }
+        require(pk != null && pk!!.length in 1..256 && pk!!.none { it.isISOControl() }) { "Invalid record identifier" }
         val type = SyncEntityType.fromTag(
             requireNotNull(typeTag) { "SyncRecord missing type" },
         ) ?: return null
@@ -129,7 +133,8 @@ object SyncRecordCodec {
         val entries = r.readMapHeader()
         val out = LinkedHashMap<Int, SyncValue>(entries)
         repeat(entries) {
-            val k = r.readUInt().toInt()
+            val k = r.readUIntInt()
+            require(!out.containsKey(k)) { "Duplicate payload field" }
             out[k] = readValue(r)
         }
         return out
@@ -154,25 +159,5 @@ object SyncRecordCodec {
     }
 
     /** Skips a single CBOR value (used to ignore unknown map keys for forward-compat). */
-    private fun skipValue(r: CborReader) {
-        if (r.isNextNull()) { r.consumeNull(); return }
-        when (val mt = r.peekMajorType()) {
-            Cbor.MT_UINT, Cbor.MT_NINT -> r.readInt()
-            Cbor.MT_TEXT -> r.readText()
-            Cbor.MT_BYTES -> r.readBytes()
-            Cbor.MT_ARRAY -> {
-                val n = r.readArrayHeader()
-                repeat(n) { skipValue(r) }
-            }
-            Cbor.MT_MAP -> {
-                val n = r.readMapHeader()
-                repeat(n) { skipValue(r); skipValue(r) }
-            }
-            Cbor.MT_SIMPLE -> {
-                val info = r.peekFirstByte() and 0x1F
-                if (info == Cbor.SIMPLE_FLOAT64) r.readDouble() else r.readBool()
-            }
-            else -> error("CBOR: cannot skip major type $mt")
-        }
-    }
+    private fun skipValue(r: CborReader) = r.skipValue()
 }
