@@ -157,9 +157,10 @@ abstract class SilverBpDatabase : RoomDatabase() {
                         ),
                     )
                 }
-            } else if (DbCipherMigration.looksEncrypted(appContext.getDatabasePath(DB_NAME))) {
+            } else if (DbCipherMigration.looksEncrypted(appContext.getDatabasePath(DB_NAME)) ||
+                DbCipherMigration.hasPendingMigration(appContext.getDatabasePath(DB_NAME))) {
                 throw IllegalStateException(
-                    "$DB_NAME is SQLCipher ciphertext but DbKeyStore is unavailable",
+                    "$DB_NAME requires its key or migration recovery but DbKeyStore is unavailable",
                     keyStoreResult.exceptionOrNull(),
                 )
             } else {

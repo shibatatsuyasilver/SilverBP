@@ -110,10 +110,81 @@ class EncryptedPairingKeyStoreTest {
         assertThrows(IllegalStateException::class.java) { EncryptedPairingKeyStore(prefs).loadOrCreateStaticKey() }
     }
 
+    @Test fun failed_static_identity_commit_cannot_be_bypassed_through_cached_preferences() {
+        val prefs = FakePrefs().apply { commitSucceeds = false }
+        val store = EncryptedPairingKeyStore(prefs)
+        assertThrows(IllegalStateException::class.java) { store.loadOrCreateStaticKey() }
+        val cachedPrivate = prefs.getString(PairingKeyStore.ACCOUNT_STATIC_PRIV, null)
+        assertNull(prefs.durableString(PairingKeyStore.ACCOUNT_STATIC_PRIV))
+        val otherWrapper = object : SharedPreferences by prefs {}
+        assertThrows(IllegalStateException::class.java) { EncryptedPairingKeyStore(otherWrapper).loadOrCreateStaticKey() }
+        prefs.commitSucceeds = true
+        val persisted = EncryptedPairingKeyStore(prefs).loadOrCreateStaticKey()
+        assertEquals(cachedPrivate, java.util.Base64.getEncoder().encodeToString(persisted.first))
+        assertEquals(cachedPrivate, prefs.durableString(PairingKeyStore.ACCOUNT_STATIC_PRIV))
+    }
+
+    @Test fun failed_node_identity_commit_cannot_be_bypassed_through_cached_preferences() {
+        val prefs = FakePrefs().apply { commitSucceeds = false }
+        assertThrows(IllegalStateException::class.java) { EncryptedPairingKeyStore(prefs).loadOrCreateNodeId() }
+        val cached = prefs.getString(PairingKeyStore.ACCOUNT_NODE_ID, null)
+        assertNull(prefs.durableString(PairingKeyStore.ACCOUNT_NODE_ID))
+        assertThrows(IllegalStateException::class.java) { EncryptedPairingKeyStore(prefs).loadOrCreateNodeId() }
+        prefs.commitSucceeds = true
+        val first = EncryptedPairingKeyStore(prefs).loadOrCreateNodeId()
+        assertEquals(first, EncryptedPairingKeyStore(prefs).loadOrCreateNodeId())
+        assertEquals(cached, prefs.getString(PairingKeyStore.ACCOUNT_NODE_ID, null))
+        assertEquals(cached, prefs.durableString(PairingKeyStore.ACCOUNT_NODE_ID))
+    }
+
+    @Test fun failed_peer_commit_is_not_trusted_until_durable_retry() {
+        val prefs = FakePrefs().apply { commitSucceeds = false }
+        val key = ByteArray(32) { 7 }
+        assertThrows(IllegalStateException::class.java) { EncryptedPairingKeyStore(prefs).storeRootKey(key, "peer") }
+        assertNull(prefs.durableString("__peer.peer"))
+        assertThrows(IllegalStateException::class.java) { EncryptedPairingKeyStore(prefs).rootKey("peer") }
+        prefs.commitSucceeds = true
+        assertArrayEquals(key, EncryptedPairingKeyStore(prefs).rootKey("peer"))
+        assertEquals(java.util.Base64.getEncoder().encodeToString(key), prefs.durableString("__peer.peer"))
+    }
+
+    @Test fun failed_forget_is_retried_before_cached_identity_can_be_used() {
+        val prefs = FakePrefs()
+        val store = EncryptedPairingKeyStore(prefs)
+        store.storeRootKey(ByteArray(32) { 7 }, "peer")
+        prefs.commitSucceeds = false
+        assertThrows(IllegalStateException::class.java) { store.forget("peer") }
+        assertNotEquals(null, prefs.durableString("__peer.peer"))
+        assertThrows(IllegalStateException::class.java) { EncryptedPairingKeyStore(prefs).rootKey("peer") }
+        prefs.commitSucceeds = true
+        assertNull(EncryptedPairingKeyStore(prefs).rootKey("peer"))
+        assertNull(prefs.durableString("__peer.peer"))
+    }
+
+    @Test fun normal_identity_reads_do_not_commit_again() {
+        val prefs = FakePrefs()
+        val store = EncryptedPairingKeyStore(prefs)
+        store.loadOrCreateNodeId()
+        store.loadOrCreateStaticKey()
+        store.storeRootKey(ByteArray(32) { 7 }, "peer")
+        val writes = prefs.commitCount
+        repeat(3) {
+            val other = EncryptedPairingKeyStore(prefs)
+            other.loadOrCreateNodeId()
+            other.loadOrCreateStaticKey()
+            other.rootKey("peer")
+        }
+        assertEquals(writes, prefs.commitCount)
+    }
+
     // ---- in-memory SharedPreferences fake ----
 
     private class FakePrefs : SharedPreferences {
         private val data = mutableMapOf<String, Any?>()
+        private val durableData = mutableMapOf<String, Any?>()
+        var commitSucceeds = true
+        var commitCount = 0
+        fun durableString(key: String): String? = durableData[key] as? String
         override fun getAll(): MutableMap<String, *> = data.toMutableMap()
         override fun getString(key: String, defValue: String?): String? =
             data[key] as? String ?: defValue
@@ -125,11 +196,15 @@ class EncryptedPairingKeyStoreTest {
         override fun getFloat(key: String, defValue: Float): Float = data[key] as? Float ?: defValue
         override fun getBoolean(key: String, defValue: Boolean): Boolean = data[key] as? Boolean ?: defValue
         override fun contains(key: String): Boolean = data.containsKey(key)
-        override fun edit(): SharedPreferences.Editor = FakeEditor(data)
+        override fun edit(): SharedPreferences.Editor = FakeEditor(data) {
+            commitCount++
+            if (commitSucceeds) { durableData.clear(); durableData.putAll(data) }
+            commitSucceeds
+        }
         override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
         override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
 
-        private class FakeEditor(private val data: MutableMap<String, Any?>) : SharedPreferences.Editor {
+        private class FakeEditor(private val data: MutableMap<String, Any?>, private val commitResult: () -> Boolean) : SharedPreferences.Editor {
             override fun putString(key: String, value: String?) = apply { data[key] = value }
             override fun putStringSet(key: String, values: MutableSet<String>?) = apply { data[key] = values }
             override fun putInt(key: String, value: Int) = apply { data[key] = value }
@@ -138,7 +213,7 @@ class EncryptedPairingKeyStoreTest {
             override fun putBoolean(key: String, value: Boolean) = apply { data[key] = value }
             override fun remove(key: String) = apply { data.remove(key) }
             override fun clear() = apply { data.clear() }
-            override fun commit(): Boolean = true
+            override fun commit(): Boolean = commitResult()
             override fun apply() {}
         }
     }

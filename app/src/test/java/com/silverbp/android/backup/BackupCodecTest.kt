@@ -5,6 +5,7 @@ import com.silverbp.android.sync.engine.SyncEntityType
 import com.silverbp.android.sync.engine.SyncRecord
 import com.silverbp.android.sync.engine.SyncValue
 import com.silverbp.android.sync.transport.CborWriter
+import com.silverbp.android.sync.transport.SyncFraming
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -15,6 +16,86 @@ import org.junit.Test
 import java.io.ByteArrayOutputStream
 
 class BackupCodecTest {
+    @Test fun `header manifest and nested crypto maps reject duplicate fields`() {
+        val header = BackupCodec.encodeHeader(validImportHeader())
+        val duplicateHeader = header.copyOf().apply { this[0] = (this[0] + 1).toByte() } + byteArrayOf(1, 1)
+        assertFailsWithMessage("Duplicate") { BackupCodec.decodeHeader(duplicateHeader) }
+        val manifest = BackupCodec.encodeManifest(sampleManifest())
+        val duplicateManifest = manifest.copyOf().apply { this[0] = (this[0] + 1).toByte() } + byteArrayOf(1, 1)
+        assertFailsWithMessage("Duplicate") { BackupCodec.decodeManifest(duplicateManifest) }
+        for (mapKey in listOf(9L, 12L, 13L)) {
+            val writer = CborWriter()
+            writer.writeMapHeader(1)
+            writer.writeUInt(mapKey)
+            writer.writeMapHeader(2)
+            repeat(2) {
+                writer.writeUInt(2)
+                if (mapKey == 9L) writer.writeUInt(65536) else writer.writeBytes(ByteArray(12))
+            }
+            assertFailsWithMessage("Duplicate") { BackupCodec.decodeHeader(writer.toByteArray()) }
+        }
+    }
+
+    @Test fun `header and manifest reject trailing CBOR values`() {
+        assertFailsWithMessage("Trailing") {
+            BackupCodec.decodeHeader(BackupCodec.encodeHeader(validImportHeader()) + byteArrayOf(0))
+        }
+        assertFailsWithMessage("Trailing") {
+            BackupCodec.decodeManifest(BackupCodec.encodeManifest(sampleManifest()) + byteArrayOf(0))
+        }
+    }
+
+    @Test fun `record blocks are bounded before CBOR decoding`() {
+        val payload = appendRawRecordBlock(
+            BackupCodec.encodePayload(sampleManifest(), emptyList()),
+            ByteArray(SyncFraming.MAX_FRAME_BYTES + 1),
+        )
+        assertFailsWithMessage("block is too large") { BackupCodec.decodePayload(payload) }
+    }
+
+    @Test fun `backup record budget counts unknown records and applies to export and headers`() {
+        val unknown = unknownFutureRecordBlock()
+        val payload = ByteArrayOutputStream().apply {
+            write(BackupCodec.encodePayload(sampleManifest(), emptyList()))
+            repeat(BackupCodec.MAX_RECORDS) { writeBlock(unknown) }
+        }.toByteArray()
+        assertEquals(BackupCodec.MAX_RECORDS, BackupCodec.decodePayload(payload).rawRecordBlockCount)
+        assertFailsWithMessage("Too many backup records") {
+            BackupCodec.decodePayload(appendRawRecordBlock(payload, unknown))
+        }
+        assertFailsWithMessage("Too many backup records") {
+            BackupCodec.encodePayload(sampleManifest(), List(BackupCodec.MAX_RECORDS + 1) { sampleTombstone() })
+        }
+        assertFailsWithMessage("record count") {
+            BackupCodec.validateHeaderForImport(validImportHeader().copy(recordCount = BackupCodec.MAX_RECORDS + 1), 16)
+        }
+    }
+
+    @Test fun `unsupported versions and inconsistent manifest metadata are rejected before import`() {
+        for (schema in listOf(0, com.silverbp.android.core.db.SilverBpDatabase.VERSION + 1)) {
+            assertFailsWithMessage("schema") {
+                BackupCodec.validateHeaderForImport(validImportHeader().copy(schemaVersion = schema), 16)
+            }
+            assertFailsWithMessage("schema") {
+                BackupCodec.validateManifestForImport(sampleManifest().copy(schemaVersion = schema), validImportHeader())
+            }
+        }
+        assertFailsWithMessage("content version") {
+            BackupCodec.validateHeaderForImport(validImportHeader().copy(contentVersion = 2), 16)
+        }
+        assertFailsWithMessage("manifest version") {
+            BackupCodec.validateManifestForImport(sampleManifest().copy(manifestVersion = 3), validImportHeader())
+        }
+        assertFailsWithMessage("schema") {
+            BackupCodec.validateManifestForImport(sampleManifest().copy(schemaVersion = 11), validImportHeader())
+        }
+        assertFailsWithMessage("chat metadata") {
+            BackupCodec.validateManifestForImport(sampleManifest().copy(includesChat = false), validImportHeader())
+        }
+        BackupCodec.validateManifestForImport(sampleManifest(), validImportHeader())
+        BackupCodec.validateManifestForImport(sampleManifest().copy(manifestVersion = 2), validImportHeader())
+    }
+
     @Test fun `unknown deeply nested CBOR is rejected before stack exhaustion`() {
         val writer = CborWriter()
         writer.writeMapHeader(1)

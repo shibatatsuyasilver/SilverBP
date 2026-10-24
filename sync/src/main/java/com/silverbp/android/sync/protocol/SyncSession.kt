@@ -4,6 +4,9 @@ import com.silverbp.android.sync.engine.Hlc
 import com.silverbp.android.sync.engine.HlcClock
 import com.silverbp.android.sync.engine.OrphanRecordException
 import com.silverbp.android.sync.engine.SyncRecord
+import com.silverbp.android.sync.engine.SyncEntityType
+import com.silverbp.android.sync.engine.SyncValue
+import com.silverbp.android.sync.care.CarePolicy
 import com.silverbp.android.sync.transport.NoiseTransport
 
 /**
@@ -103,6 +106,12 @@ class SyncSession(
         // Reject future-clock poisoning before applying even the first record.
         require(peerRecords.records.size <= recordsBatchLimit) { "Incoming record limit exceeded" }
         peerRecords.records.forEach { clock.validateRemote(it.hlc) }
+        // A malicious peer does not use our bounded care source. Enforce its
+        // aggregate envelope budget before applying any record in the round.
+        val careBytes = peerRecords.records.asSequence()
+            .filter { it.type == SyncEntityType.CARE_SHARE }
+            .sumOf { ((it.payload[1] as? SyncValue.Text)?.value?.toByteArray(Charsets.UTF_8)?.size ?: 0).toLong() }
+        require(careBytes <= CarePolicy.MAX_TRANSFER_BYTES) { "Care transfer exceeds limit" }
 
         // 3. Apply incoming, advance HLC clock + watermark
         var maxIncoming = ourHello.lastHlcSeen

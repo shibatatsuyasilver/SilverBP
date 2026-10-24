@@ -1,5 +1,6 @@
 package com.silverbp.android.backup.auto
 
+import com.silverbp.android.core.network.MAX_CLOUD_RESPONSE_BYTES
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -7,8 +8,12 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
+import okio.Source
+import okio.Timeout
+import okio.buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -16,6 +21,44 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class GoogleDriveBackupClientTest {
+    @Test fun `Drive metadata endpoints bound unknown length responses and close them on failure`() = runBlocking {
+        var closedCount = 0
+        val client = driveClient { request ->
+            val source = object : Source {
+                private var remaining = MAX_CLOUD_RESPONSE_BYTES + 1
+                override fun read(sink: Buffer, byteCount: Long): Long {
+                    if (remaining == 0L) return -1
+                    val count = minOf(byteCount, remaining).toInt()
+                    sink.write(ByteArray(count) { ' '.code.toByte() })
+                    remaining -= count
+                    return count.toLong()
+                }
+                override fun timeout() = Timeout.NONE
+                override fun close() { closedCount++ }
+            }.buffer()
+            val body = object : ResponseBody() {
+                override fun contentType() = "application/json".toMediaType()
+                override fun contentLength() = -1L
+                override fun source() = source
+            }
+            jsonResponse(request, "{}").newBuilder().body(body).build()
+        }
+        val requests: List<suspend () -> Unit> = listOf(
+            { client.upload(byteArrayOf(1), "test", "token"); Unit },
+            { client.listBackups("token"); Unit },
+            { client.whoAmI("token"); Unit },
+        )
+        for (request in requests) {
+            try {
+                request()
+                fail("Expected oversized response rejection")
+            } catch (error: java.io.IOException) {
+                assertEquals("Response exceeds size limit", error.message)
+            }
+        }
+        assertEquals(requests.size, closedCount)
+    }
+
     @Test fun `Drive identifiers cannot inject path segments or queries`() = runBlocking {
         val client = driveClient { fail("invalid identifiers must not reach HTTP"); error("unreachable") }
         for (id in listOf("../other", "id?alt=other", "id#fragment", "https://example.invalid", "")) {

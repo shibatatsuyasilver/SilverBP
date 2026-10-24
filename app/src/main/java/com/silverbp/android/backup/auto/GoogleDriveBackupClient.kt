@@ -2,6 +2,7 @@ package com.silverbp.android.backup.auto
 
 import com.silverbp.android.backup.BackupContainer
 import com.silverbp.android.backup.readBounded
+import com.silverbp.android.core.network.readLimitedText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -82,7 +83,7 @@ class GoogleDriveBackupClient(private val http: OkHttpClient) {
             if (!resp.isSuccessful) {
                 throw IOException("Drive upload HTTP ${resp.code}")
             }
-            val payload = resp.body?.string().orEmpty()
+            val payload = resp.body?.readLimitedText().orEmpty()
             JSONObject(payload).getString("id")
         }
     }
@@ -116,7 +117,7 @@ class GoogleDriveBackupClient(private val http: OkHttpClient) {
             if (!resp.isSuccessful) {
                 throw IOException("Drive list HTTP ${resp.code}")
             }
-            val payload = resp.body?.string().orEmpty()
+            val payload = resp.body?.readLimitedText().orEmpty()
             val files = JSONObject(payload).optJSONArray("files") ?: JSONArray()
             (0 until files.length()).mapNotNull { i ->
                 val f = files.getJSONObject(i)
@@ -187,7 +188,7 @@ class GoogleDriveBackupClient(private val http: OkHttpClient) {
             if (!resp.isSuccessful) {
                 throw IOException("Drive about HTTP ${resp.code}")
             }
-            val payload = resp.body?.string().orEmpty()
+            val payload = resp.body?.readLimitedText().orEmpty()
             val user = JSONObject(payload).getJSONObject("user")
             DriveUser(
                 email = user.optString("emailAddress", ""),

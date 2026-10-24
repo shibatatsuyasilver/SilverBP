@@ -1,11 +1,13 @@
 package com.silverbp.android.nutrition
 
+import com.silverbp.android.core.network.readLimitedText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import java.io.IOException
 import java.time.Instant
@@ -53,9 +55,14 @@ object OpenFoodFactsClient {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    suspend fun lookup(barcode: String): BarcodeLookupResult = withContext(Dispatchers.IO) {
-        val url = "https://world.openfoodfacts.org/api/v2/product/$barcode.json" +
-            "?fields=product_name,product_name_zh,brands,serving_size,nutriments"
+    suspend fun lookup(barcode: String): BarcodeLookupResult = lookup(barcode, client)
+
+    internal suspend fun lookup(barcode: String, http: OkHttpClient): BarcodeLookupResult = withContext(Dispatchers.IO) {
+        if (!barcode.matches(Regex("[0-9]{8,14}"))) return@withContext BarcodeLookupResult.Error
+        val url = "https://world.openfoodfacts.org/api/v2/product/".toHttpUrl().newBuilder()
+            .addPathSegment("$barcode.json")
+            .addQueryParameter("fields", "product_name,product_name_zh,brands,serving_size,nutriments")
+            .build()
         val req = Request.Builder()
             .url(url)
             // OFF asks API clients to identify themselves via User-Agent.
@@ -63,15 +70,19 @@ object OpenFoodFactsClient {
             .build()
 
         val resp = try {
-            client.newCall(req).execute()
+            http.newCall(req).execute()
         } catch (e: IOException) {
             return@withContext BarcodeLookupResult.Error
         }
         resp.use {
-            val bodyStr = it.body?.string().orEmpty()
             // OFF answers 404 for unknown barcodes — that's a miss, not a failure.
             if (it.code == 404) return@withContext BarcodeLookupResult.NotFound
             if (!it.isSuccessful) return@withContext BarcodeLookupResult.Error
+            val bodyStr = try {
+                it.body?.readLimitedText().orEmpty()
+            } catch (_: IOException) {
+                return@withContext BarcodeLookupResult.Error
+            }
             val parsed = try {
                 json.decodeFromString<OffResponse>(bodyStr)
             } catch (e: Exception) {

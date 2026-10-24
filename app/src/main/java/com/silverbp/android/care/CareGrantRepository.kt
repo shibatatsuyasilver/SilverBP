@@ -185,7 +185,7 @@ class CareGrantRepository internal constructor(
                     val encoded = Json.encodeToString(envelope)
                     require(encoded.length <= MAX_ENVELOPE_CHARS) { "Care snapshot exceeds transfer limit" }
                     transferBytes += encoded.toByteArray(Charsets.UTF_8).size
-                    require(transferBytes <= MAX_TRANSFER_BYTES) { "Care transfer exceeds limit" }
+                    require(transferBytes <= CarePolicy.MAX_TRANSFER_BYTES) { "Care transfer exceeds limit" }
                     SyncRecord(SyncEntityType.CARE_SHARE, grant.id, sequence, null, mapOf(1 to SyncValue.Text(encoded)))
                 }
             }
@@ -273,7 +273,6 @@ class CareGrantRepository internal constructor(
     companion object {
         val OWNER_ONLY_TYPES = setOf(CareDataType.Diet, CareDataType.Exercise, CareDataType.Sleep)
         private const val MAX_ENVELOPE_CHARS = 4_000_000
-        private const val MAX_TRANSFER_BYTES = 4_000_000L
         internal const val MAX_GRANTS_PER_PEER = 256
     }
 }

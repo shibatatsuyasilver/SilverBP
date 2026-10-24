@@ -118,6 +118,7 @@ internal class BackupModule(private val services: ServiceLocator) {
                 localNodeIdHex = "%016x".format(pairingKeyStore.loadOrCreateNodeId()),
                 appVersionName = BuildConfig.VERSION_NAME,
                 appVersionCode = BuildConfig.VERSION_CODE,
+                chatRepository = chatRepository,
                 // 向後相容:匯入 pre-v18 (無 member 表) 備份時合成 owner,
                 // 讓無 memberId 的讀數歸 owner。
                 ensureOwnerId = { memberRepository.ownerId() },

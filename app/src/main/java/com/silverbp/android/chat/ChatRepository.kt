@@ -6,6 +6,7 @@ import com.silverbp.android.core.db.ChatSessionEntity
 import com.silverbp.android.core.db.SessionWithLastMessage
 import com.silverbp.android.core.PrivateImageFiles
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -71,16 +72,29 @@ class ChatRepository(private val dao: ChatDao, private val cacheDir: File) {
 
     /**
      * Delete a session and all its messages. Image files attached to those
-     * messages are removed from the cache directory first; the CASCADE on
-     * `chat_message.sessionId` then drops the rows.
+     * messages are removed after the CASCADE drops the rows, if no other
+     * message still references the image.
      */
     suspend fun deleteSession(id: String) = imageMutex.withLock {
         val paths = dao.imagePathsFor(id)
-        dao.deleteSession(id)
-        deleteUnreferencedImages(paths)
+        try {
+            dao.deleteSession(id)
+        } finally {
+            deleteUnreferencedImages(paths)
+        }
     }
 
-    private suspend fun deleteUnreferencedImages(paths: List<String>) {
+    /** Hold the same lock as local writes, and reconcile files only after Room commits or rolls back. */
+    internal suspend fun <T> withBackupImageCleanup(block: suspend () -> T): T = imageMutex.withLock {
+        val paths = dao.imagePathsInUse()
+        try {
+            block()
+        } finally {
+            deleteUnreferencedImages(paths)
+        }
+    }
+
+    private suspend fun deleteUnreferencedImages(paths: List<String>) = withContext(NonCancellable) {
         if (paths.isNotEmpty()) {
             val remaining = dao.imagePathsInUse()
             withContext(Dispatchers.IO) {
@@ -139,14 +153,20 @@ class ChatRepository(private val dao: ChatDao, private val cacheDir: File) {
 
     suspend fun deleteMessage(messageId: String) = imageMutex.withLock {
         val path = dao.imagePathForMessage(messageId)
-        dao.deleteMessage(messageId)
-        deleteUnreferencedImages(listOfNotNull(path))
+        try {
+            dao.deleteMessage(messageId)
+        } finally {
+            deleteUnreferencedImages(listOfNotNull(path))
+        }
     }
 
     suspend fun clear(sessionId: String) = imageMutex.withLock {
         val paths = dao.imagePathsFor(sessionId)
-        dao.clearSession(sessionId)
-        deleteUnreferencedImages(paths)
+        try {
+            dao.clearSession(sessionId)
+        } finally {
+            deleteUnreferencedImages(paths)
+        }
     }
 
     private fun ChatMessageEntity.toDomain() = ChatMessage(

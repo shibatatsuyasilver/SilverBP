@@ -56,29 +56,27 @@ class EncryptedPairingKeyStore(
     private val random: SecureRandom = SecureRandom(),
 ) : PairingKeyStore {
 
-    @Synchronized
-    override fun storeRootKey(key: ByteArray, deviceId: String) {
+    override fun storeRootKey(key: ByteArray, deviceId: String): Unit = synchronized(KEY_LOCK) {
         PeerIdentity.validate(deviceId)
         require(key.size == NoiseXk.DH_LEN) { "Peer public key must be 32 bytes" }
-        check(prefs.edit().putString(peerAccount(deviceId), Base64.getEncoder().encodeToString(key))
-            .remove(deviceId).commit()) { "Unable to persist peer identity" }
+        retryFailedCommits()
+        persist(prefs.edit().putString(peerAccount(deviceId), Base64.getEncoder().encodeToString(key))
+            .remove(deviceId))
     }
 
-    @Synchronized
-    override fun rootKey(deviceId: String): ByteArray? {
+    override fun rootKey(deviceId: String): ByteArray? = synchronized(KEY_LOCK) {
         PeerIdentity.validate(deviceId)
+        retryFailedCommits()
         // Read legacy accounts only after validation excludes internal (__device.*) names.
-        val key = readAccount(peerAccount(deviceId)) ?: readAccount(deviceId) ?: return null
+        val key = readAccount(peerAccount(deviceId)) ?: readAccount(deviceId) ?: return@synchronized null
         check(key.size == NoiseXk.DH_LEN) { "Invalid stored peer identity" }
-        return key
+        key
     }
 
-    @Synchronized
-    override fun forget(deviceId: String) {
+    override fun forget(deviceId: String): Unit = synchronized(KEY_LOCK) {
         PeerIdentity.validate(deviceId)
-        check(prefs.edit().remove(peerAccount(deviceId)).remove(deviceId).commit()) {
-            "Unable to remove peer identity"
-        }
+        retryFailedCommits()
+        persist(prefs.edit().remove(peerAccount(deviceId)).remove(deviceId))
     }
 
     private fun peerAccount(deviceId: String): String = "__peer.$deviceId"
@@ -88,8 +86,8 @@ class EncryptedPairingKeyStore(
         return Base64.getDecoder().decode(encoded)
     }
 
-    @Synchronized
-    override fun loadOrCreateNodeId(): Long {
+    override fun loadOrCreateNodeId(): Long = synchronized(KEY_LOCK) {
+        retryFailedCommits()
         val existing = readAccount(PairingKeyStore.ACCOUNT_NODE_ID)
         if (existing != null) {
             check(existing.size == 8) { "Invalid stored node identity" }
@@ -97,22 +95,22 @@ class EncryptedPairingKeyStore(
             for (i in 0 until 8) {
                 v = (v shl 8) or (existing[i].toLong() and 0xFF)
             }
-            return v
+            return@synchronized v
         }
         val bytes = ByteArray(8).also { random.nextBytes(it) }
-        check(prefs.edit().putString(
+        persist(prefs.edit().putString(
             PairingKeyStore.ACCOUNT_NODE_ID,
             Base64.getEncoder().encodeToString(bytes),
-        ).commit()) { "Unable to persist node identity" }
+        ))
         var v = 0L
         for (i in 0 until 8) {
             v = (v shl 8) or (bytes[i].toLong() and 0xFF)
         }
-        return v
+        v
     }
 
-    @Synchronized
-    override fun loadOrCreateStaticKey(): Pair<ByteArray, ByteArray> {
+    override fun loadOrCreateStaticKey(): Pair<ByteArray, ByteArray> = synchronized(KEY_LOCK) {
+        retryFailedCommits()
         val priv = readAccount(PairingKeyStore.ACCOUNT_STATIC_PRIV)
         val pub = readAccount(PairingKeyStore.ACCOUNT_STATIC_PUB)
         if (priv != null || pub != null) {
@@ -122,21 +120,41 @@ class EncryptedPairingKeyStore(
             check(com.google.crypto.tink.subtle.X25519.publicFromPrivate(priv).contentEquals(pub)) {
                 "Stored static identity mismatch"
             }
-            return priv to pub
+            return@synchronized priv to pub
         }
         // First use: generate raw X25519 bytes without relying on Android's
         // optional JCA provider support for X25519.
         val kp = NoiseXk.generateKeyPair()
         val privRaw = kp.privateKey
         val pubRaw = kp.publicKey
-        check(prefs.edit()
+        persist(prefs.edit()
             .putString(PairingKeyStore.ACCOUNT_STATIC_PRIV, Base64.getEncoder().encodeToString(privRaw))
-            .putString(PairingKeyStore.ACCOUNT_STATIC_PUB, Base64.getEncoder().encodeToString(pubRaw))
-            .commit()) { "Unable to persist static identity" }
-        return privRaw to pubRaw
+            .putString(PairingKeyStore.ACCOUNT_STATIC_PUB, Base64.getEncoder().encodeToString(pubRaw)))
+        privRaw to pubRaw
+    }
+
+    private fun persist(editor: SharedPreferences.Editor) {
+        // A failed commit may already have changed the shared in-memory map.
+        // Retain the failing wrapper so another instance cannot trust that map.
+        pendingCommits += prefs
+        check(editor.commit()) { "Unable to persist pairing identity" }
+        pendingCommits -= prefs
+    }
+
+    private fun retryFailedCommits() {
+        for (failed in pendingCommits.toList()) {
+            // SharedPreferences commits the cached generation even for an empty
+            // editor after a failed disk write. Do not re-encrypt keys on reads.
+            check(failed.edit().commit()) { "Unable to persist pairing identity" }
+            pendingCommits -= failed
+        }
     }
 
     companion object {
+        private val KEY_LOCK = Any()
+        private val pendingCommits = java.util.Collections.newSetFromMap(
+            java.util.IdentityHashMap<SharedPreferences, Boolean>(),
+        )
         /**
          * Production constructor. Creates an [EncryptedSharedPreferences]
          * instance using a Keystore-wrapped AES_256_GCM master key. The

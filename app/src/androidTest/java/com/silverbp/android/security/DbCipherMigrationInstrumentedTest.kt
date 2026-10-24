@@ -17,7 +17,7 @@ import java.io.File
 /**
  * End-to-end round-trip for [DbCipherMigration] against a real on-disk DB:
  * seed plaintext → encrypt (data preserved, file no longer readable plaintext)
- * → decrypt (data preserved, readable plaintext again, key cleared).
+ * → decrypt (data preserved, readable plaintext again, recovery key retained).
  */
 @RunWith(AndroidJUnit4::class)
 class DbCipherMigrationInstrumentedTest {
@@ -33,6 +33,8 @@ class DbCipherMigrationInstrumentedTest {
         listOf("", "-wal", "-shm", "-journal", ".mig", ".bak").forEach {
             File(dbFile.path + it).delete()
         }
+        DbCipherMigration.cleanupStagingFiles(dbFile)
+        File(dbFile.path + ".swap").delete()
         keyStore = DbKeyStore.create(ctx).also { it.clear() }
         seedPlaintext(rows = 7)
     }
@@ -42,6 +44,8 @@ class DbCipherMigrationInstrumentedTest {
         listOf("", "-wal", "-shm", "-journal", ".mig", ".bak").forEach {
             File(dbFile.path + it).delete()
         }
+        DbCipherMigration.cleanupStagingFiles(dbFile)
+        File(dbFile.path + ".swap").delete()
     }
 
     @Test fun encrypt_then_decrypt_round_trips_without_data_loss() {
@@ -50,11 +54,12 @@ class DbCipherMigrationInstrumentedTest {
         assertTrue("marker should be set", keyStore.isDbEncrypted())
         assertFalse("plaintext open must now fail", canOpenPlaintext())
         assertEquals(7, countWith(keyStore.getOrCreatePassphrase()))
+        val recoveryKey = keyStore.requirePassphrase()
 
         // --- decrypt ---
         assertEquals(DbCipherMigration.Outcome.Success, DbCipherMigration.decrypt(ctx, keyStore))
         assertFalse("marker cleared", keyStore.isDbEncrypted())
-        assertEquals(null, keyStore.passphraseOrNull())
+        assertEquals("wrapped key retained for interrupted swap recovery", recoveryKey, keyStore.passphraseOrNull())
         assertTrue("plaintext readable again", canOpenPlaintext())
         assertEquals(7, countWith(""))
     }

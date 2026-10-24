@@ -1,6 +1,7 @@
 package com.silverbp.android.recognition.chat
 
 import com.silverbp.android.core.network.readLimitedText
+import com.silverbp.android.core.network.readLimitedLine
 import com.silverbp.android.core.network.MAX_CLOUD_RESPONSE_BYTES
 import android.graphics.Bitmap
 import android.util.Base64
@@ -275,9 +276,8 @@ class GeminiCloudChatRecognizer(
             reader.use { source ->
                 var received = 0L
                 while (!source.exhausted()) {
-                    val line = source.readUtf8LineStrict(MAX_CLOUD_RESPONSE_BYTES)
-                    received += line.toByteArray(Charsets.UTF_8).size + 1L
-                    if (received > MAX_CLOUD_RESPONSE_BYTES) throw java.io.IOException("Response exceeds size limit")
+                    val (line, consumed) = source.readLimitedLine(MAX_CLOUD_RESPONSE_BYTES - received)
+                    received += consumed
                     currentCoroutineContext().ensureActive()
                     if (!line.startsWith("data:")) continue
                     val payloadJson = line.removePrefix("data:").trim()

@@ -1,6 +1,8 @@
 package com.silverbp.android.security
 
 import android.content.SharedPreferences
+import android.content.ContextWrapper
+import java.io.File
 import java.util.concurrent.Executors
 import org.junit.Assert.*
 import org.junit.Test
@@ -18,6 +20,53 @@ class DbKeyStoreTest {
         val prefs = FakePrefs()
         assertThrows(IllegalStateException::class.java) { DbKeyStore(prefs).requirePassphrase() }
         assertFalse(prefs.contains(DbKeyStore.KEY_PASSPHRASE))
+    }
+
+    @Test fun `encrypted swap with missing key preserves its recovery backup`() {
+        val directory = java.nio.file.Files.createTempDirectory("missing-db-key").toFile()
+        try {
+            val main = File(directory, "silverbp.db").apply { writeBytes(ByteArray(128) { 42 }) }
+            val backup = File(main.path + ".bak").apply {
+                writeBytes("SQLite format 3\u0000".toByteArray() + ByteArray(128))
+            }
+            val journal = File(main.path + ".swap").apply { writeBytes(byteArrayOf(1)) }
+            val context = object : ContextWrapper(null) {
+                override fun getDatabasePath(name: String): File = main
+            }
+            val prefs = FakePrefs()
+            assertThrows(IllegalStateException::class.java) {
+                DbCipherMigration.reconcileSwapOnStartup(context, DbKeyStore(prefs))
+            }
+            assertTrue(backup.exists())
+            assertTrue(journal.exists())
+            assertFalse(prefs.contains(DbKeyStore.KEY_PASSPHRASE))
+            assertFalse(DbKeyStore(prefs).isDbEncrypted())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun `interrupted decrypt with missing key preserves the plaintext export`() {
+        val directory = java.nio.file.Files.createTempDirectory("missing-decrypt-key").toFile()
+        try {
+            val main = File(directory, "silverbp.db").apply { writeBytes(ByteArray(128) { 42 }) }
+            File(main.path + ".bak").writeBytes(main.readBytes())
+            val export = File(main.path + ".mig").apply {
+                writeBytes("SQLite format 3\u0000".toByteArray() + ByteArray(128))
+            }
+            val journal = File(main.path + ".swap").apply { writeBytes(byteArrayOf(1)) }
+            val context = object : ContextWrapper(null) {
+                override fun getDatabasePath(name: String): File = main
+            }
+            assertThrows(IllegalStateException::class.java) {
+                DbCipherMigration.reconcileSwapOnStartup(context, DbKeyStore(FakePrefs()))
+            }
+            assertTrue(export.exists())
+            assertTrue(journal.exists())
+            assertFalse(DbCipherMigration.looksEncrypted(export))
+        } finally {
+            directory.deleteRecursively()
+        }
     }
 
     @Test fun `corrupt keys are rejected without replacement`() {

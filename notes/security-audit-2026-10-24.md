@@ -250,3 +250,98 @@ tools/cli/src/main/kotlin/com/silverbp/cli/Main.kt
 tools/cli/src/test/kotlin/com/silverbp/cli/CliArgsTest.kt
 notes/security-audit-2026-10-24.md
 ```
+
+## 第二輪複查
+
+日期：2026-10-24。範圍仍為 `app`、`:sync`、`:cli`。先逐項核對八個 High，再檢查其他項目、修補新增的邊界及回歸測試。未執行 Gradle、未連網下載或查詢、未 commit／push；沒有外觀性修改或新相依版本調整。上方保留第一輪紀錄，以下是第二輪結論。
+
+**判定：11 項完整、7 項不完整（已補修）、1 項有疑慮（AUD-04）。**「完整」表示本輪檢閱的程式入口與離線測試未找到原問題的可行繞過，不代表完整 APK／native／裝置行為已驗證。AUD-04 已補修可重現的檔案復原缺口，但仍有已確認的舊 Room 參照與現行交易競態，不能宣稱移轉已完全安全。
+
+### 19 項逐項判定
+
+| ID | 判定 | 複查證據、繞過檢查及處置 |
+|---|---|---|
+| AUD-01（High） | **完整** | `MainActivity.onCreate/onNewIntent` 只有實際 `NotificationActivity` 才消費特權 extras；exported launcher 無此路徑。通知目標為 non-exported component，PendingIntent immutable；receiver 非 exported，dose ID／時間驗證仍存在。核對 `MedicationMarkTakenTest`、`PlatformSecurityPolicyTest`；跨 app 真實 Intent／recents 重送仍須裝置測試。 |
+| AUD-02（High） | **完整** | `LockManager` 初始 locked=true；設定未載入不建立健康 NavHost 並設 FLAG_SECURE，驗證失敗不關閉鎖也不解密；只有成功 callback 解鎖。未找到 rationale activity 或備份設定可繞 gate。`LockManagerTest` 通過；硬體 lockout／accessibility 仍須實機驗證。 |
+| AUD-03（High） | **不完整（已補修）** | 原有 key 建立同步、長度及 commit(false) 處理正確；但 swap recovery 可在確認密文金鑰存在之前清除唯一可救資料的 staging。現先 `requirePassphrase`，marker 成功後才清 `.mig/.bak`；缺 key 不補造且保留復原檔。補 `DbKeyStoreTest` 缺 key 保留 plaintext export／backup 測試。 |
+| AUD-04（High） | **有疑慮** | 已修 partial rollback 被當成 FINALIZE、清理中斷、sidecar 刪除失敗被忽略、缺 main／key 卻建立空 DB 等缺口；新增 durable SWAP／RESTORE／FINALIZE journal 與檔案 fsync，保留舊 byte=1 journal 相容性。**但舊 Room transaction/raw query 可繞 `Database.get` 鎖，close 不等待所有已取得的 native connection，且 ServiceLocator 快取舊 DB／DAO；此 High 殘留未解，詳見 R2-10。** |
+| AUD-06（High） | **完整** | `PdfReportRenderer`、`VisitSummaryPdf`、Care JSON 均經 `ReportFiles.create` 原子建立 UUID 檔，沒有重用舊 URI 對應檔案；渲染失敗清理仍在。`ReportFilesTest` 通過，未找到舊 grant 讀到下一次匯出的路徑。 |
+| AUD-08（High） | **完整** | Chat mapper 的本機 imagePath 匯出／匯入皆為 null；舊 DB 投影、append、雲端讀圖及刪除都經 `PrivateImageFiles`。照片四個 mapper 驗證相對名稱，實際存取逐層拒絕 symlink／traversal。`PrivateImageFilesTest`、`ChatImageBoundaryTest`、`BpReadingSyncMapperTest` 通過；同 process 任意程式執行不在此路徑防護保證內。 |
+| AUD-13（High） | **不完整（已補修）** | peer namespace、保留 ID、32-byte key 與 private/public 對應驗證完整；但 failed commit 後同程序會再信任未落盤 cached identity，且原鎖只限 instance。新增共用鎖及 failed preferences commit 重試，成功前不提供身分；正常讀不額外寫盤。`EncryptedPairingKeyStoreTest` 覆蓋 static/node/peer/forget、跨 wrapper、cached 與 durable map 分離。此新增缺口評為 Medium，並非 namespace 再次繞過。 |
+| AUD-14（High） | **完整** | 核對 Noise/QR pin、session authenticated key、DB key、key store 三方比對；forget transaction 撤權清 snapshot，重配保留 revoked tombstone，每次 export 再驗 owner/scope/expiry。HELLO 的 deviceId 不作授權依據；未見同 ID 換 key 或舊 session 繼承授權。`PairingServiceTest`、`PeerCareSyncIntegrationTest` 通過。 |
+| AUD-05 | **完整** | `KeystoreStringCipher` 與 `BackupCrypto` 為單例，同步 get-or-create；decrypt 缺 key 不生成替代 key。manifest 無另設多 process。實際 Keystore／首次建立競態仍須實機。 |
+| AUD-07 | **完整** | provider 非 exported，open 僅接受 r、reports 的 canonical 直接子檔及兩個 URI segments；1h 後拒絕新 open，產生前／啟動／15min 清理仍接線。既有 FD、外部副本及 app 停止期間無主動清理是平台／生命週期限制。 |
+| AUD-09 | **不完整（已補修）** | backup 的 mapper 直接寫 DAO，tombstone、message overwrite、session REPLACE 的 CASCADE 及整表 Replace 原本跳過清圖；取消亦可漏掉刪圖。現在同一 `ChatRepository` mutex 包住整個 Room restore transaction，commit／rollback 後重查引用，finally 與 NonCancellable 清理；本機三種 delete 同樣處理取消。補真實 Job 取消、共用引用、rollback、CASCADE 與 Replace 測試。 |
+| AUD-10 | **不完整（已補修）** | CBOR 通用界線成立，但 BackupCodec 手動 map parser 漏 duplicate／trailing，block 在限制前先複製、總 record 無額度；Drive 三支 JSON 與 OFF 回應無界，SSE 的 CRLF 少計 byte。現補嚴格解析、16MiB block 複製前驗證、100k records、版本及 header/manifest 一致性、JSON 2MiB 與 SSE 原始 UTF-8/CRLF byte 預算。現行 manifest v1/v2 都保留；新增各路徑回歸。 |
+| AUD-11 | **完整** | BackupAgent 的 full/KV/file restore 不寫資料；cloud/D2D XML 對九個 storage domains 全域排除。`BackupPolicyTest` 通過；OEM 實際 restore 仍須裝置驗證。 |
+| AUD-12 | **不完整（已補修）** | app/sync 日誌未再找到 PHI、ID、動態例外或 stack trace；但 CLI Engine／檔案 I/O 的未捕捉 Exception 仍可把影像路徑或模型內容送 stderr。新增最外層 `cliExitCode`，只輸出固定錯誤及 exit 1，保留原參數錯誤／辨識失敗 exit 2 行為；`CliExecutionTest` 驗證 message、cause、stack trace 不外洩。第三方 native 自行輸出仍未保證。 |
+| AUD-15 | **完整** | 核對阻塞 stream 取消時關閉、socket accept/read 25s、握手／initial round 30s、connect 失敗及 SAS/VM 取消清理；NSD 去重有上限。`FrameChannelSecurityTest` 通過；兩機／NSD callback／網路切換仍須實機。 |
+| AUD-16 | **不完整（已補修）** | LAN 在首筆 apply 前已驗整批 HLC，overflow 進位與 hex 格式亦正確；但 backup Merge 是先 sink.apply 才 observe，後者拒絕未來時間卻留下已寫入列。現整批 validateRemote 通過才允許 restore transaction、撤權或清表；新增未來 HLC 在首／末位置皆不執行 callback、不推進時鐘的測試。 |
+| AUD-17 | **不完整（已補修）** | grants／records／單 snapshot 上限成立，但 4,000,000-byte round budget 原本只有送端執行，惡意 peer 可突破至 transport 上限。收端現在首筆 apply 前加總 CARE_SHARE envelope UTF-8 bytes，與送端共用常數；真 Noise 測試以字元數小於 4MB、實際 bytes 超限的兩份 envelope 驗證整輪拒絕且 DB/watermark 不變。 |
+| AUD-18 | **完整** | 匯入與 tombstone 都先查 portable allowlist，snapshot 不含 App Lock；無安全／帳號／entitlement 任意刪鍵入口。token 本機 setter、讀取及匯入限 512..8192，sleep setter／restore 拒絕非有限值。`PortableSettingsPolicyTest` 通過。 |
+| AUD-19 | **完整** | Drive download/delete 共用 `fileUrl`，ID 僅 1–256 ASCII 字母數字／_-，再 addPathSegment；例外不含錯誤 body。`GoogleDriveBackupClientTest` 通過。另發現 OFF 同類問題，列 R2-09，未把 Drive 已修項目誤判為仍可繞過。 |
+
+### 新發現／殘留缺口與修法
+
+下表的 app 程式位置相對於 `app/src/main/java/com/silverbp/android/`；sync／CLI 明列模組。位置以函式為準，避免後續編輯使行號失準。
+
+| ID | 嚴重度 | 位置與可達條件 | 修法、修改檔案及測試 |
+|---|---|---|---|
+| R2-01 | **High** | `security/DbCipherMigration.kt` 的 rollback/reconcile：copy 中途失敗會留下半份 main，舊存在性判斷視為完成並刪唯一完整 backup。 | append+fsync journal 區分 RESTORE／FINALIZE；snapshot／restore bytes fsync；cleanup 前記錄完成狀態，失敗保留可重試資料。同檔、`DbCipherMigrationTest`；instrumented decrypt 保留 key 的過時斷言亦修正。 |
+| R2-02 | **High** | `DbCipherMigration.reconcileSwapOnStartup` 清 staging 前未驗 key；`core/db/SilverBpDatabase.build` 在 main 尚缺且 key store 失敗時可當新安裝建立空 DB。 | 密文先 requirePassphrase，ROLL_BACK 延後刪 `.mig` 至 marker 持久化後；pending journal/staging 不可當空安裝。修改上述兩檔；`DbKeyStoreTest` 與 `DbCipherMigrationTest` 覆蓋唯一 plaintext export、backup 保留及 marker 失敗重試。 |
+| R2-03 | **Medium** | `sync/.../pairing/KeyStore.kt`：commit(false) 後 cached identity／刪除結果被使用，跨 instance 首次建立缺共用鎖。 | 共用鎖、保留 failed prefs 並先完成持久化重試；正常讀取不增加 commit。`EncryptedPairingKeyStoreTest` 模擬已改記憶體、未落盤及跨 wrapper 重試。 |
+| R2-04 | **Medium** | `backup/BackupCodec.kt` 的 header/manifest/decodePayload；`backup/auto/GoogleDriveBackupClient.kt` JSON；`nutrition/OpenFoodFactsClient.kt`；chat SSE 回應。 | 嚴格 map／尾資料、版本/schema/chat metadata 一致性，100k record 及複製前 block 上限；HTTP 共用 2MiB helper，SSE 正確計 CRLF。修改上述檔、`core/network/ResponseLimits.kt`、`recognition/chat/GeminiCloudChatRecognizer.kt`、BackupManager 接線；補 `BackupCodecTest`、`GoogleDriveBackupClientTest`、`OpenFoodFactsSecurityTest`、`ResponseLimitsTest`。 |
+| R2-05 | **Medium** | `backup/BackupManager.import` 的 DAO restore 繞過 `chat/ChatRepository` 圖片清理；取消後也可能只刪列不刪檔。 | 共用 mutex 包住 transaction，commit／rollback 後在 finally 重查引用並清理；`ChatRepository.kt`、`BackupManager.kt`、`di/BackupModule.kt`、`ChatImageBoundaryTest`。不在 transaction 內先刪檔，避免 rollback 丟失仍需圖片。 |
+| R2-06 | **Medium** | `BackupManager.import` Merge 模式：有效加密 owner backup 的超未來 HLC 可先持久化，再被 observe 拒絕。 | 整批 HLC preflight 後才允許 restore mutation；`BackupManager.kt`、新增 `BackupRestoreValidationTest.kt`。此入口需使用者匯入備份，非匿名 LAN 寫入。 |
+| R2-07 | **Medium** | `sync/.../protocol/SyncSession.run` 只依賴 sender 的 care round 大小限制，惡意已認證 peer 不受此約束。 | 首筆寫入前驗整輪 envelope UTF-8 bytes；`SyncSession.kt`、`sync/.../care/CareGrant.kt`、`care/CareGrantRepository.kt` 共用常數；`PeerCareSyncIntegrationTest` 驗整輪拒絕。 |
+| R2-08 | **Medium** | `tools/cli/.../Main.kt` Engine／檔案錯誤未捕捉，可將 PHI 路徑、模型輸出或 cause 印至 stderr。 | 外層固定錯誤輸出，保留退出碼；`Main.kt`、新增 `CliExecution.kt`／`CliExecutionTest.kt`。 |
+| R2-09 | **Low** | OFF barcode scanner 含 CODE_128，rawValue 可帶 path/query；`OpenFoodFactsClient.lookup` 原本直接插入網址。未發現憑證外洩或任意 host SSRF 證據。 | client 邊界限 8–14 位 ASCII 數字，addPathSegment／addQueryParameter 組 URL，無效值不發請求；`OpenFoodFactsClient.kt`、`OpenFoodFactsSecurityTest.kt`。 |
+| R2-10 | **High，未解** | `SilverBpDatabase.resetForMigration` 僅關閉 singleton；`di/ServiceLocator.kt` 的 database/repositories/DAO 持續 lazy 快取舊實例，`care/CareGrantStore.kt` 等可對舊 DB 直接 withTransaction，避開 get 鎖。 | **沒有套用僅封 getter 的不完整修法。** 快取 Room 2.7 bytecode 的 SupportSQLiteConnectionPool.close 僅呼叫 helper.close，transaction/raw query 仍能取舊 helper；SQLCipher pool.close 只關空閒 connection，不等待已取得的 connection。需統一阻止新 DB 工作、等待現行交易／cursor 結束，再移轉並重建依賴或安排受控冷啟動；涉及整個 DB 生命週期，不適合以單一 getter 鎖或未驗證自動重啟冒充修好。本輪修改未解決這個競態。 |
+
+### 本輪驗證與剩餘事項
+
+**675 個 JUnit 測試通過（103 個類別，比第一輪增加 37 個測試）**，涵蓋 app／sync 全部目前 `*Test.kt` 及 CLI 測試。直接使用快取 Kotlin 2.2.10 compiler、serialization／Compose plugin，app／sync 全部 production Kotlin、全部 JVM 測試與全部 Android instrumentation 測試來源編譯成功；CLI 完整 Main／helper／共享 parser 以 JVM21 target、快取 LiteRT Android 0.11.0 公開 API 編譯成功。最終來源時間亦核對沒有落在對應編譯開始之後；`git diff --check` 通過。
+
+驗證使用現有快取、Android36 API 及 compile-only R，不使用 Gradle dependency resolution／Room KSP／resource link；SQLCipher／Guava 新 artifact、精確桌面 `litertlm-jvm`／JNI、實際 APK/R8 與 instrumentation 執行仍未驗證。**來源離線可編譯，不等於完整 Android 發行建置成功。** 本輪沒有重查第一輪的外部 CVE／版本資料，不能把第一輪資料當成第二輪完整 SCA 結論。
+
+本機佐證：`/tmp/silverbp-security-round2/{sync,app,sync-test,app-test,cli-test,android-test}.log`、`tests-final.log`（`OK (675 tests)`）；CLI：`/tmp/silverbp-cli-security-round2/compile.log`。R2-10 快取 bytecode 檢閱保存在 `/tmp/storage-{RoomDatabase,WithTransaction,SupportSQLiteConnectionPool,SQLCipherPool}.txt`。這些暫存檔未納入 repo，並非裝置實測證明。
+
+- **優先處理 AUD-04/R2-10**：已從程式與快取依賴確認舊 DB 繞鎖／close 不排空的路徑；須先完成 DB 工作生命週期隔離，再以持有舊 DAO、長交易及背景 worker 的 native 測試驗證。檔案 journal 修補不等於解決此競態。
+- 仍須在可建置環境完成 APK/AAB、Room KSP、manifest merge、R8、native ABI／SQLCipher 遷移及 Android instrumentation。新增 JVM fake DAO 的 commit/rollback/CASCADE 測試不等於實際 Room 執行。
+- journal 與檔案 fsync 測試涵蓋程序中斷後的檔案狀態；完整斷電、目錄 metadata durability、Keystore 失效與磁碟滿仍須實機。硬體驗證／通知 Intent／分享 grant／NSD 網路切換同第一輪待驗。
+- 128MiB 備份、100k records、care 4MB／10k／256 grants 都是拒絕式上限；尚無分頁或串流重設，合法超大資料與低 RAM 裝置可能需要後續設計。未知 wire record 被 decoder 跳過的水位相容性問題仍保留，未觀察到授權繞過，未在此輪改協定。
+- 圖片刪除與引用更新不是跨檔案系統原子交易，process kill／刪檔失敗仍可能留 cache；已開 FD／外部副本不能追回。DB 加密仍 opt-in，照片未全面 application-layer encryption，App Lock 仍為 UI gate；原設計風險沒有因本輪修補消失。
+
+### 本輪修改檔案
+
+```text
+app/src/androidTest/java/com/silverbp/android/security/DbCipherMigrationInstrumentedTest.kt
+app/src/main/java/com/silverbp/android/backup/BackupCodec.kt
+app/src/main/java/com/silverbp/android/backup/BackupManager.kt
+app/src/main/java/com/silverbp/android/backup/auto/GoogleDriveBackupClient.kt
+app/src/main/java/com/silverbp/android/care/CareGrantRepository.kt
+app/src/main/java/com/silverbp/android/chat/ChatRepository.kt
+app/src/main/java/com/silverbp/android/core/db/SilverBpDatabase.kt
+app/src/main/java/com/silverbp/android/core/network/ResponseLimits.kt
+app/src/main/java/com/silverbp/android/di/BackupModule.kt
+app/src/main/java/com/silverbp/android/nutrition/OpenFoodFactsClient.kt
+app/src/main/java/com/silverbp/android/recognition/chat/GeminiCloudChatRecognizer.kt
+app/src/main/java/com/silverbp/android/security/DbCipherMigration.kt
+app/src/test/java/com/silverbp/android/backup/BackupCodecTest.kt
+app/src/test/java/com/silverbp/android/backup/BackupRestoreValidationTest.kt
+app/src/test/java/com/silverbp/android/backup/auto/GoogleDriveBackupClientTest.kt
+app/src/test/java/com/silverbp/android/chat/ChatImageBoundaryTest.kt
+app/src/test/java/com/silverbp/android/core/network/ResponseLimitsTest.kt
+app/src/test/java/com/silverbp/android/nutrition/OpenFoodFactsSecurityTest.kt
+app/src/test/java/com/silverbp/android/security/DbCipherMigrationTest.kt
+app/src/test/java/com/silverbp/android/security/DbKeyStoreTest.kt
+app/src/test/java/com/silverbp/android/sync/PeerCareSyncIntegrationTest.kt
+notes/security-audit-2026-10-24.md
+sync/src/main/java/com/silverbp/android/sync/care/CareGrant.kt
+sync/src/main/java/com/silverbp/android/sync/pairing/KeyStore.kt
+sync/src/main/java/com/silverbp/android/sync/protocol/SyncSession.kt
+sync/src/test/java/com/silverbp/android/sync/pairing/EncryptedPairingKeyStoreTest.kt
+tools/cli/src/main/kotlin/com/silverbp/cli/CliExecution.kt
+tools/cli/src/main/kotlin/com/silverbp/cli/Main.kt
+tools/cli/src/test/kotlin/com/silverbp/cli/CliExecutionTest.kt
+```

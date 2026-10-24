@@ -40,6 +40,7 @@ class BackupManager(
     private val localNodeIdHex: String,
     private val appVersionName: String,
     private val appVersionCode: Int,
+    private val chatRepository: com.silverbp.android.chat.ChatRepository,
     /**
      * Ensures an owner member exists and returns its id. Wired to
      * [com.silverbp.android.core.member.MemberRepository.ownerId], which
@@ -255,9 +256,7 @@ class BackupManager(
             // 4. 解碼 payload(manifest + records).
             _importPhase.value = Phase.Encoding(0.5f)
             val decodedPayload = BackupCodec.decodePayload(plaintext)
-            require(decodedPayload.manifest.schemaVersion <= com.silverbp.android.core.db.SilverBpDatabase.VERSION) {
-                "Backup requires a newer application version"
-            }
+            BackupCodec.validateManifestForImport(decodedPayload.manifest, header)
             val records = decodedPayload.records
             // 完整性檢查:明文 record block 數必須等於 header 宣告的筆數。未知的
             // future record type 會被 decodePayload 計為 skippedUnknown,讓舊版 app
@@ -283,7 +282,7 @@ class BackupManager(
             // 任何 member-scoped 查詢都看不到的空 memberId 上)。Replace 模式下這
             // 要在 clearSyncTables 之後執行,所以放進同一個 transaction。
             val hasMemberRecords = records.any { it.type == SyncEntityType.MEMBER }
-            database.withTransaction {
+            withRestoreTransaction(records) {
                 // Restoring data must never restore or silently extend consent.
                 careGrants?.revokeAll()
                 if (mode == ImportMode.Replace) {
@@ -397,6 +396,11 @@ class BackupManager(
         return BackupCrypto.unwrapDek(header.recoveryWrap.wrap, kek)
     }
 
+    private suspend fun <T> withRestoreTransaction(records: List<SyncRecord>, block: suspend () -> T): T =
+        withValidatedRestoreRecords(records, hlcClock) {
+            chatRepository.withBackupImageCleanup { database.withTransaction { block() } }
+        }
+
     /**
      * 把 256-bit entropy 轉成一個穩定的字串給 Argon2id 當輸入.
      * 用 hex 表示;不論使用者輸入的時候大小寫或斷字怎樣,
@@ -463,6 +467,16 @@ class BackupManager(
     }
 
     companion object {
+        /** Validate the entire batch before revocation, Replace deletion, settings or row writes. */
+        internal suspend fun <T> withValidatedRestoreRecords(
+            records: List<SyncRecord>,
+            clock: HlcClock,
+            restore: suspend () -> T,
+        ): T {
+            records.forEach { clock.validateRemote(it.hlc) }
+            return restore()
+        }
+
         private const val TAG = "BackupManager"
 
         /** MemberSyncMapper's `isOwner` payload tag. */

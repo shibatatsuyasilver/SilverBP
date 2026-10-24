@@ -27,6 +27,7 @@ import java.io.ByteArrayOutputStream
  * 整個專案唯一一條 record 對應路徑.
  */
 object BackupCodec {
+    const val MAX_RECORDS = 100_000
 
     /** Header CBOR 整數鍵 — 與 plan 對齊,iOS 要逐一鏡像. */
     private object HeaderKey {
@@ -167,6 +168,7 @@ object BackupCodec {
     }
 
     fun decodeHeader(bytes: ByteArray): Header {
+        require(bytes.size <= BackupContainer.MAX_HEADER_LEN) { "Backup header is too large" }
         val r = CborReader(bytes)
         val entries = r.readMapHeader()
 
@@ -187,8 +189,9 @@ object BackupCodec {
         var recordCount = 0
         var includesChat = true
 
+        val seen = HashSet<Int>()
         repeat(entries) {
-            when (val key = r.readUIntInt("header_key")) {
+            when (r.readUniqueKey(seen, "header_key")) {
                 HeaderKey.FORMAT_VERSION -> formatVersion = r.readUIntInt("format_version")
                 HeaderKey.SOURCE_PLATFORM -> sourcePlatform = r.readText()
                 HeaderKey.SOURCE_APP_VER -> sourceAppVer = r.readText()
@@ -199,8 +202,9 @@ object BackupCodec {
                 HeaderKey.KDF_SALT -> kdfSalt = r.readBytes()
                 HeaderKey.KDF_PARAMS -> {
                     val subEntries = r.readMapHeader()
+                    val subSeen = HashSet<Int>()
                     repeat(subEntries) {
-                        when (r.readUIntInt("kdf_param_key")) {
+                        when (r.readUniqueKey(subSeen, "kdf_param_key")) {
                             KdfParamKey.ALG -> kdfAlg = r.readText()
                             KdfParamKey.MEM_KIB -> kdfMem = r.readUIntInt("kdf.mem_kib")
                             KdfParamKey.ITERS -> kdfIters = r.readUIntInt("kdf.iterations")
@@ -219,8 +223,9 @@ object BackupCodec {
                         var alias = ""
                         var iv = ByteArray(0)
                         var ct = ByteArray(0)
+                        val subSeen = HashSet<Int>()
                         repeat(sub) {
-                            when (r.readUIntInt("keystore_wrap_key")) {
+                            when (r.readUniqueKey(subSeen, "keystore_wrap_key")) {
                                 WrapKey.ALIAS -> alias = r.readText()
                                 WrapKey.IV -> iv = r.readBytes()
                                 WrapKey.CIPHERTEXT -> ct = r.readBytes()
@@ -234,8 +239,9 @@ object BackupCodec {
                     val sub = r.readMapHeader()
                     var iv = ByteArray(0)
                     var ct = ByteArray(0)
+                    val subSeen = HashSet<Int>()
                     repeat(sub) {
-                        when (r.readUIntInt("recovery_wrap_key")) {
+                        when (r.readUniqueKey(subSeen, "recovery_wrap_key")) {
                             WrapKey.IV -> iv = r.readBytes()
                             WrapKey.CIPHERTEXT -> ct = r.readBytes()
                             else -> skipValue(r)
@@ -249,6 +255,7 @@ object BackupCodec {
             }
         }
 
+        require(r.remaining == 0) { "Trailing backup header data" }
         return Header(
             formatVersion = formatVersion,
             sourcePlatform = sourcePlatform,
@@ -286,8 +293,9 @@ object BackupCodec {
                 "Backup header version ${header.formatVersion} does not match container version $containerVersion"
             }
         }
-        require(header.contentVersion >= 1) { "Unsupported backup content version: ${header.contentVersion}" }
-        require(header.recordCount >= 0) { "Backup record count out of range: ${header.recordCount}" }
+        require(header.contentVersion == 1) { "Unsupported backup content version: ${header.contentVersion}" }
+        require(header.schemaVersion in 1..SilverBpDatabase.VERSION) { "Unsupported backup schema version" }
+        require(header.recordCount in 0..MAX_RECORDS) { "Backup record count out of range: ${header.recordCount}" }
         require(header.aeadAlg == BackupCrypto.AEAD_ALG_AES_256_GCM) {
             "Unsupported backup AEAD algorithm: ${header.aeadAlg}"
         }
@@ -298,6 +306,13 @@ object BackupCodec {
         BackupCrypto.validateKdfInputs(header.kdfSalt, header.kdfParams)
         BackupCrypto.validateKeyWrap(header.recoveryWrap.wrap, "Recovery wrap")
         header.keystoreWrap?.let { BackupCrypto.validateKeyWrap(it.wrap, "Keystore wrap") }
+    }
+
+    fun validateManifestForImport(manifest: Manifest, header: Header) {
+        require(manifest.manifestVersion in 1..2) { "Unsupported backup manifest version" }
+        require(manifest.schemaVersion in 1..SilverBpDatabase.VERSION &&
+            manifest.schemaVersion == header.schemaVersion) { "Inconsistent backup schema version" }
+        require(manifest.includesChat == header.includesChat) { "Inconsistent backup chat metadata" }
     }
 
     // ---------------- payload (length-prefixed CBOR blocks) ----------------
@@ -322,8 +337,9 @@ object BackupCodec {
         var schema = 0
         var nodeId = ""
         var includesChat = true
+        val seen = HashSet<Int>()
         repeat(entries) {
-            when (r.readUIntInt("manifest_key")) {
+            when (r.readUniqueKey(seen, "manifest_key")) {
                 ManifestKey.MANIFEST_VERSION -> version = r.readUIntInt("manifest_version")
                 ManifestKey.SOURCE_PLATFORM -> platform = r.readText()
                 ManifestKey.SCHEMA_VERSION -> schema = r.readUIntInt("schema_version")
@@ -332,6 +348,7 @@ object BackupCodec {
                 else -> skipValue(r)
             }
         }
+        require(r.remaining == 0) { "Trailing backup manifest data" }
         return Manifest(version, platform, schema, nodeId, includesChat)
     }
 
@@ -340,6 +357,7 @@ object BackupCodec {
      * Records 可以是 live 或 tombstone(透過 SyncRecord.deletedAt 區分).
      */
     fun encodePayload(manifest: Manifest, records: List<SyncRecord>): ByteArray {
+        require(records.size <= MAX_RECORDS) { "Too many backup records" }
         val out = ByteArrayOutputStream()
         writeBlock(out, encodeManifest(manifest))
         for (rec in records) {
@@ -350,6 +368,7 @@ object BackupCodec {
 
     /** 解碼明文載荷,回傳 manifest + 解出的 record 列表(包含 tombstones). */
     fun decodePayload(bytes: ByteArray): DecodedPayload {
+        require(bytes.size <= BackupCrypto.MAX_PAYLOAD_BYTES) { "Backup exceeds the size limit" }
         var pos = 0
         // 1) manifest
         val (manifestBytes, after1) = readBlock(bytes, pos)
@@ -362,6 +381,7 @@ object BackupCodec {
         var rawRecordBlockCount = 0
         var skippedUnknownRecordCount = 0
         while (pos < bytes.size) {
+            require(rawRecordBlockCount < MAX_RECORDS) { "Too many backup records" }
             val (recBytes, after) = readBlock(bytes, pos)
                 ?: error("Truncated record block at offset $pos")
             // Skip record types this build doesn't know (forward-compat with a
@@ -405,6 +425,7 @@ object BackupCodec {
                 ((bytes[pos + 2].toInt() and 0xFF) shl 8) or
                 (bytes[pos + 3].toInt() and 0xFF)
         if (len < 0 || len > bytes.size - pos - 4) return null
+        require(len <= com.silverbp.android.sync.transport.SyncFraming.MAX_FRAME_BYTES) { "Backup block is too large" }
         val block = bytes.copyOfRange(pos + 4, pos + 4 + len)
         return block to (pos + 4 + len)
     }
@@ -414,6 +435,9 @@ object BackupCodec {
         require(value <= Int.MAX_VALUE) { "$field too large: $value" }
         return value.toInt()
     }
+
+    private fun CborReader.readUniqueKey(seen: MutableSet<Int>, field: String): Int =
+        readUIntInt(field).also { require(seen.add(it)) { "Duplicate backup field: $field" } }
 
     // ---------------- CBOR skip (for forward-compat unknown keys) ----------------
 

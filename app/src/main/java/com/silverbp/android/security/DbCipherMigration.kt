@@ -12,6 +12,9 @@ private const val TAG = "DbCipherMigration"
 
 /** Swap journal next to the db — exists only while step 5 is in flight. */
 private const val SWAP_JOURNAL_SUFFIX = ".swap"
+private const val PHASE_SWAP = 1
+private const val PHASE_RESTORE = 2
+private const val PHASE_FINALIZE = 3
 
 /**
  * One-shot, reversible migration of the Room database between plaintext and
@@ -70,9 +73,9 @@ object DbCipherMigration {
      *
      * The journal (`silverbp.db.swap`) lands (fsynced) before step 5 touches
      * anything and is deleted only after the marker commit, so its presence
-     * means "swap in flight". It carries no payload — the surviving files
-     * decide the repair ([swapRecoveryFor]), and the target marker value is
-     * re-derived from the main file's own header ([looksEncrypted]):
+     * means "swap in flight". Its last byte records swap, restore, or cleanup;
+     * during swap the surviving files decide the repair ([swapRecoveryFor]).
+     * The target marker is re-derived from the file's header ([looksEncrypted]):
      *
      *   main ✓ side ✓ → killed before the original was deleted; original is
      *                   intact → [SwapRecovery.ROLL_BACK] (drop the side file).
@@ -86,43 +89,57 @@ object DbCipherMigration {
      *
      * Every branch ends by committing the marker to match the file itself and
      * only THEN deleting the journal + `*.bak` files; if the repair fails they
-     * are all kept for the next launch. (A decrypt killed before
-     * [DbKeyStore.clear] leaves a stale passphrase behind — harmless, it is
-     * ignored while the marker is false.)
+     * are all kept for the next launch. The wrapped passphrase remains available
+     * for recovery after decrypt; it is ignored while the marker is false.
      */
     fun reconcileSwapOnStartup(context: Context, keyStore: DbKeyStore) {
         val main = context.getDatabasePath(SilverBpDatabase.DB_NAME)
+        reconcileSwapFiles(main) { encrypted ->
+            if (encrypted) keyStore.requirePassphrase()
+            keyStore.setDbEncrypted(encrypted)
+        }
+    }
+
+    internal fun reconcileSwapFiles(main: File, persistEncrypted: (Boolean) -> Unit) {
         val swapJournal = File(main.path + SWAP_JOURNAL_SUFFIX)
         if (!swapJournal.exists()) {
             // Death before journalling leaves the original intact but can leave
             // a decrypted export or plaintext snapshot behind indefinitely.
+            check(main.exists() || !hasPendingMigration(main)) { "Database recovery journal is missing" }
             if (main.exists()) cleanupStagingFiles(main)
             return
         }
 
         val side = File(main.path + ".mig")
-        val recovery = swapRecoveryFor(mainExists = main.exists(), sideExists = side.exists())
+        val recovery = when (readSwapPhase(swapJournal)) {
+            PHASE_RESTORE -> SwapRecovery.RESTORE_BACKUP
+            PHASE_FINALIZE -> {
+                check(main.exists()) { "Committed database is missing" }
+                SwapRecovery.FINALIZE
+            }
+            else -> swapRecoveryFor(mainExists = main.exists(), sideExists = side.exists())
+        }
         Log.w(TAG, "interrupted swap detected — repairing via $recovery")
         when (recovery) {
-            SwapRecovery.ROLL_BACK -> check(!side.exists() || side.delete()) { "Cannot remove migration export" }
+            // Keep the verified export until the original's key and marker
+            // are usable; it may be the only readable copy if a key is lost.
+            SwapRecovery.ROLL_BACK -> Unit
             SwapRecovery.ROLL_FORWARD ->
                 if (!side.renameTo(main)) {
                     error("Database recovery rename failed")
                 }
             SwapRecovery.FINALIZE -> Unit
             SwapRecovery.RESTORE_BACKUP -> {
-                val ok = runCatching {
-                    (listOf(main) + sidecarFiles(main)).forEach { f ->
-                        val bak = File(f.path + ".bak")
-                        if (bak.exists()) bak.copyTo(f, overwrite = true)
-                    }
-                }.isSuccess
-                if (!ok || !main.exists()) {
-                    error("Database backup recovery failed")
-                }
+                // A partial copy must never be mistaken for a completed swap
+                // on the next launch, even if the destination file now exists.
+                writeSwapJournal(swapJournal, PHASE_RESTORE, append = true)
+                restoreBackup(main)
             }
         }
-        keyStore.setDbEncrypted(looksEncrypted(main))
+        persistEncrypted(looksEncrypted(main))
+        // Cleanup may delete only some backups before failing. Record that the
+        // live database is complete before any backup can be removed.
+        writeSwapJournal(swapJournal, PHASE_FINALIZE, append = true)
         cleanupStagingFiles(main)
         check(swapJournal.delete()) { "Cannot remove database recovery journal" }
     }
@@ -218,7 +235,7 @@ object DbCipherMigration {
 
         // ---- 2. snapshot ------------------------------------------------
         try {
-            backups.forEach { (src, bak) -> if (src.exists()) src.copyTo(bak, overwrite = true) }
+            backups.forEach { (src, bak) -> if (src.exists()) copyDatabaseFile(src, bak) }
         } catch (e: Exception) {
             Log.e(TAG, "snapshot failed")
             backups.forEach { (_, bak) -> bak.delete() }
@@ -259,13 +276,14 @@ object DbCipherMigration {
             // The journal lands (fsynced) before anything destructive, so a
             // process death at ANY later point is repaired on the next launch
             // by [reconcileSwapOnStartup] — see its KDoc for the state machine.
-            writeSwapJournal(swapJournal)
-            sidecars.forEach { it.delete() }            // stale journals must not replay
+            writeSwapJournal(swapJournal, PHASE_SWAP)
+            sidecars.forEach { check(!it.exists() || it.delete()) { "Cannot remove database sidecar" } }
             if (!main.delete()) error("could not delete original db")
             if (!side.renameTo(main)) error("could not move encrypted db into place")
 
             keyStore.setDbEncrypted(toEncrypted)        // synchronous commit inside
             committed = true
+            writeSwapJournal(swapJournal, PHASE_FINALIZE, append = true)
             // Retain the unused wrapped key after decrypt: rollback/recovery must
             // never lose the only key for the original encrypted snapshot.
             cleanupStagingFiles(main)
@@ -285,14 +303,11 @@ object DbCipherMigration {
                 val cleaned = runCatching { cleanupStagingFiles(main) }.isSuccess
                 return Outcome.Failed("Database migration failed", restored = cleaned)
             }
-            side.delete()
             val restored = runCatching {
-                backups.forEach { (orig, bak) ->
-                    if (bak.exists()) bak.copyTo(orig, overwrite = true)
-                    else if (orig != main) orig.delete()
-                }
-                check(main.exists())
+                writeSwapJournal(swapJournal, PHASE_RESTORE, append = true)
+                restoreBackup(main)
                 keyStore.setDbEncrypted(looksEncrypted(main))
+                writeSwapJournal(swapJournal, PHASE_FINALIZE, append = true)
             }.isSuccess
             if (restored) {
                 // Healthy original back in place → the journal has nothing
@@ -311,20 +326,60 @@ object DbCipherMigration {
     private fun sidecarFiles(main: File): List<File> =
         listOf("-wal", "-shm", "-journal").map { File(main.path + it) }
 
+    private fun stagingFiles(main: File): List<File> {
+        val side = File(main.path + ".mig")
+        return listOf(side) + sidecarFiles(side) +
+            (listOf(main) + sidecarFiles(main)).map { File(it.path + ".bak") }
+    }
+
+    internal fun hasPendingMigration(main: File): Boolean =
+        File(main.path + SWAP_JOURNAL_SUFFIX).exists() || stagingFiles(main).any { it.exists() }
+
+    private fun restoreBackup(main: File) {
+        check(File(main.path + ".bak").isFile) { "Database recovery backup is missing" }
+        (listOf(main) + sidecarFiles(main)).forEach { original ->
+            val backup = File(original.path + ".bak")
+            if (backup.exists()) copyDatabaseFile(backup, original)
+            else check(!original.exists() || original.delete()) { "Cannot remove database sidecar" }
+        }
+    }
+
+    private fun copyDatabaseFile(source: File, destination: File) {
+        source.inputStream().use { input ->
+            FileOutputStream(destination).use { output ->
+                input.copyTo(output)
+                // A finalized journal must never precede its restored bytes
+                // on disk; snapshots must also land before the swap begins.
+                output.fd.sync()
+            }
+        }
+    }
+
     /** Remove only migration-owned files; never remove the live DB or its WAL. */
     internal fun cleanupStagingFiles(main: File) {
-        val side = File(main.path + ".mig")
-        val files = listOf(side) + sidecarFiles(side) +
-            (listOf(main) + sidecarFiles(main)).map { File(it.path + ".bak") }
-        files.forEach { check(!it.exists() || it.delete()) { "Cannot remove database staging file" } }
+        stagingFiles(main).forEach { check(!it.exists() || it.delete()) { "Cannot remove database staging file" } }
     }
 
     /** Land the swap journal durably (write + fsync) before any destructive step. */
-    private fun writeSwapJournal(file: File) {
-        FileOutputStream(file).use { out ->
-            out.write(1)
+    private fun writeSwapJournal(file: File, phase: Int, append: Boolean = false) {
+        // Append transitions so death before the write preserves the last
+        // durable phase; never truncate an in-progress recovery journal.
+        FileOutputStream(file, append).use { out ->
+            out.write(phase)
             out.fd.sync()
         }
+    }
+
+    private fun readSwapPhase(file: File): Int = file.inputStream().use { input ->
+        var phase = 0
+        while (true) {
+            val next = input.read()
+            if (next == -1) break
+            check(next in PHASE_SWAP..PHASE_FINALIZE) { "Database recovery journal is invalid" }
+            phase = next
+        }
+        check(phase != 0) { "Database recovery journal is empty" }
+        phase
     }
 
     /** 16-byte plaintext SQLite header magic; SQLCipher overwrites it with the KDF salt. */

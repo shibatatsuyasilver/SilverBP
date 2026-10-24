@@ -22,7 +22,12 @@ import kotlin.system.measureTimeMillis
  * Reuses BpPrompt + BpResponseParser from the Android app (via srcDirs) so the
  * exact same prompt and parsing logic exercised on-device is what runs here.
  */
-fun main(args: Array<String>): Unit = runBlocking {
+fun main(args: Array<String>) {
+    val code = cliExitCode(System.err) { runCli(args) }
+    if (code != 0) exitProcess(code)
+}
+
+private fun runCli(args: Array<String>): Unit = runBlocking {
     if (args.any { it == "--help" || it == "-h" }) { printUsage(); return@runBlocking }
     val parsed = try { parseArgs(args) } catch (e: IllegalArgumentException) {
         System.err.println(e.message)

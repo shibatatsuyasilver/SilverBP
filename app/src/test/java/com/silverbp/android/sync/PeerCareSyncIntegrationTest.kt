@@ -196,6 +196,30 @@ class PeerCareSyncIntegrationTest {
     }
 
     @Test
+    fun oversizedIncomingCareRoundIsRejectedBeforeAnyGrantOrWatermarkIsWritten() = runTest {
+        val peers = Peers()
+        peers.pair()
+        val id = peers.a.grants.create(peers.a.memberId, CareRecipientKind.Device, "b", "b",
+            setOf(CareDataType.BloodPressure), 1_000, 2_000, 3_000)
+        val offer = peers.a.source.recordsSince(Hlc.ZERO, 100).single { it.pk == id }
+        val original = envelope(offer)
+        // Each envelope fits the per-record bound; their UTF-8 bytes exceed
+        // the whole-round bound, including when character count stays below it.
+        val oversized = (0..1).map { index ->
+            val grant = original.grant.copy(id = "round-$index")
+            offer.copy(pk = grant.id, hlc = peers.a.coordinator.clock.next(), payload = mapOf(
+                1 to SyncValue.Text(Json.encodeToString(original.copy(grant = grant,
+                    ciphertext = "藥".repeat(700_000)))),
+            ))
+        }
+        val before = peers.b.watermark
+        val failure = runCatching { peers.round(SyncRecordSource { _, _ -> oversized }) }.exceptionOrNull()
+        assertEquals("Care transfer exceeds limit", failure?.message)
+        assertTrue(peers.b.store.grants.rows.isEmpty())
+        assertEquals(before, peers.b.watermark)
+    }
+
+    @Test
     fun validPeerCannotWidenScopeSpoofSourceOrWriteClinicalRows() = runTest {
         val peers = Peers()
         peers.pair()

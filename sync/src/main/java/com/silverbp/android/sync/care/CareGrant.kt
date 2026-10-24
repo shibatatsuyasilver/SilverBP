@@ -65,6 +65,7 @@ data class CareRecord(
 object CarePolicy {
     const val MAX_RECORDS = 10_000
     const val MAX_VALUE_CHARS = 2048
+    const val MAX_TRANSFER_BYTES = 4_000_000L
 
     fun validateRecords(records: List<CareRecord>) {
         require(records.size <= MAX_RECORDS) { "Too many care records" }
