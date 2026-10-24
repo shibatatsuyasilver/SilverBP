@@ -1,5 +1,6 @@
 package com.silverbp.android.di
 
+import com.silverbp.android.core.db.SilverBpDatabase
 import com.silverbp.android.BuildConfig
 import com.silverbp.android.backup.BackupManager
 import com.silverbp.android.backup.auto.AutoBackupScheduler
@@ -33,8 +34,35 @@ internal class BackupModule(private val services: ServiceLocator) {
     }
     val autoBackupScheduler: AutoBackupScheduler by lazy { AutoBackupScheduler(context) }
 
-    val backupManager: BackupManager by lazy {
+    val backupManager: BackupManager by SilverBpDatabase.generationLazy {
         with(services) {
+            // Factories run later, possibly after migration. Capture their DB
+            // dependencies now so a retained manager cannot mix generations.
+            val database = services.database
+            val bpReadingSyncMapper = services.bpReadingSyncMapper
+            val exerciseSessionSyncMapper = services.exerciseSessionSyncMapper
+            val routePointSyncMapper = services.routePointSyncMapper
+            val medicationSyncMapper = services.medicationSyncMapper
+            val medicationScheduleSyncMapper = services.medicationScheduleSyncMapper
+            val medicationDoseSyncMapper = services.medicationDoseSyncMapper
+            val dailyStepLogSyncMapper = services.dailyStepLogSyncMapper
+            val achievementSyncMapper = services.achievementSyncMapper
+            val coachPlanSyncMapper = services.coachPlanSyncMapper
+            val coachTaskSyncMapper = services.coachTaskSyncMapper
+            val sleepLogSyncMapper = services.sleepLogSyncMapper
+            val dietCheckSyncMapper = services.dietCheckSyncMapper
+            val exerciseCatalogItemSyncMapper = services.exerciseCatalogItemSyncMapper
+            val strengthWorkoutSessionSyncMapper = services.strengthWorkoutSessionSyncMapper
+            val setLogSyncMapper = services.setLogSyncMapper
+            val chatSessionSyncMapper = services.chatSessionSyncMapper
+            val chatMessageSyncMapper = services.chatMessageSyncMapper
+            val bpWorkoutAssociationSyncMapper = services.bpWorkoutAssociationSyncMapper
+            val foodLogSyncMapper = services.foodLogSyncMapper
+            val memberSyncMapper = services.memberSyncMapper
+            val glucoseReadingSyncMapper = services.glucoseReadingSyncMapper
+            val weightReadingSyncMapper = services.weightReadingSyncMapper
+            val memberRepository = services.memberRepository
+            val medicationRepository = services.medicationRepository
             BackupManager(
                 database = database,
                 sourceFactory = {

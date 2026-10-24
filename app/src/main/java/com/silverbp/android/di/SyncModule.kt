@@ -1,5 +1,6 @@
 package com.silverbp.android.di
 
+import com.silverbp.android.core.db.SilverBpDatabase
 import com.silverbp.android.sync.HlcClockStore
 import com.silverbp.android.sync.engine.Hlc
 import com.silverbp.android.sync.AchievementSyncMapper
@@ -54,102 +55,106 @@ internal class SyncModule(private val services: ServiceLocator) {
      * over Noise. The mapper is the only sync component that knows about
      * Room entities; everything below it is platform-neutral.
      */
-    val bpReadingSyncMapper: BpReadingSyncMapper by lazy {
+    val bpReadingSyncMapper: BpReadingSyncMapper by SilverBpDatabase.generationLazy {
+        val members = memberRepository
         BpReadingSyncMapper(
             database.bpDao(),
             database.syncDao(),
-            ownerIdProvider = { memberRepository.ownerId() },
+            ownerIdProvider = { members.ownerId() },
         )
     }
 
-    val memberSyncMapper: MemberSyncMapper by lazy {
+    val memberSyncMapper: MemberSyncMapper by SilverBpDatabase.generationLazy {
         MemberSyncMapper(database.memberDao(), database.syncDao())
     }
 
-    val glucoseReadingSyncMapper: GlucoseReadingSyncMapper by lazy {
+    val glucoseReadingSyncMapper: GlucoseReadingSyncMapper by SilverBpDatabase.generationLazy {
+        val members = memberRepository
         GlucoseReadingSyncMapper(
             database.glucoseDao(),
             database.syncDao(),
-            ownerIdProvider = { memberRepository.ownerId() },
+            ownerIdProvider = { members.ownerId() },
         )
     }
 
-    val weightReadingSyncMapper: WeightReadingSyncMapper by lazy {
+    val weightReadingSyncMapper: WeightReadingSyncMapper by SilverBpDatabase.generationLazy {
+        val members = memberRepository
         WeightReadingSyncMapper(
             database.weightDao(),
             database.syncDao(),
-            ownerIdProvider = { memberRepository.ownerId() },
+            ownerIdProvider = { members.ownerId() },
         )
     }
 
     /** Phase 2 mappers — exercise + medication. Same lifetime/scope rules as
      *  [bpReadingSyncMapper]; collectively wired into [CombinedRoomSyncSource]
      *  / [CombinedRoomSyncSink] by [BackupModule]. */
-    val exerciseSessionSyncMapper: ExerciseSessionSyncMapper by lazy {
+    val exerciseSessionSyncMapper: ExerciseSessionSyncMapper by SilverBpDatabase.generationLazy {
         ExerciseSessionSyncMapper(database.exerciseDao(), database.syncDao())
     }
 
-    val routePointSyncMapper: RoutePointSyncMapper by lazy {
+    val routePointSyncMapper: RoutePointSyncMapper by SilverBpDatabase.generationLazy {
         RoutePointSyncMapper(database.exerciseDao())
     }
 
-    val medicationSyncMapper: MedicationSyncMapper by lazy {
+    val medicationSyncMapper: MedicationSyncMapper by SilverBpDatabase.generationLazy {
+        val members = memberRepository
         MedicationSyncMapper(
             database.medicationDao(),
             database.syncDao(),
-            ownerIdProvider = { memberRepository.ownerId() },
+            ownerIdProvider = { members.ownerId() },
         )
     }
 
-    val medicationScheduleSyncMapper: MedicationScheduleSyncMapper by lazy {
+    val medicationScheduleSyncMapper: MedicationScheduleSyncMapper by SilverBpDatabase.generationLazy {
         MedicationScheduleSyncMapper(database.medicationScheduleDao(), database.syncDao())
     }
 
-    val medicationDoseSyncMapper: MedicationDoseSyncMapper by lazy {
+    val medicationDoseSyncMapper: MedicationDoseSyncMapper by SilverBpDatabase.generationLazy {
         MedicationDoseSyncMapper(database.medicationDoseDao())
     }
 
-    val dailyStepLogSyncMapper: DailyStepLogSyncMapper by lazy {
+    val dailyStepLogSyncMapper: DailyStepLogSyncMapper by SilverBpDatabase.generationLazy {
         DailyStepLogSyncMapper(database.achievementDao())
     }
 
-    val achievementSyncMapper: AchievementSyncMapper by lazy {
+    val achievementSyncMapper: AchievementSyncMapper by SilverBpDatabase.generationLazy {
         AchievementSyncMapper(database.achievementDao())
     }
 
-    val coachPlanSyncMapper: CoachPlanSyncMapper by lazy {
+    val coachPlanSyncMapper: CoachPlanSyncMapper by SilverBpDatabase.generationLazy {
         CoachPlanSyncMapper(database.coachPlanDao())
     }
 
-    val coachTaskSyncMapper: CoachTaskSyncMapper by lazy {
+    val coachTaskSyncMapper: CoachTaskSyncMapper by SilverBpDatabase.generationLazy {
         CoachTaskSyncMapper(database.coachPlanDao())
     }
 
-    val sleepLogSyncMapper: SleepLogSyncMapper by lazy {
+    val sleepLogSyncMapper: SleepLogSyncMapper by SilverBpDatabase.generationLazy {
         SleepLogSyncMapper(database.sleepDao())
     }
 
-    val dietCheckSyncMapper: DietCheckSyncMapper by lazy {
+    val dietCheckSyncMapper: DietCheckSyncMapper by SilverBpDatabase.generationLazy {
         DietCheckSyncMapper(database.dietDao())
     }
 
-    val exerciseCatalogItemSyncMapper: ExerciseCatalogItemSyncMapper by lazy {
+    val exerciseCatalogItemSyncMapper: ExerciseCatalogItemSyncMapper by SilverBpDatabase.generationLazy {
         ExerciseCatalogItemSyncMapper(database.exerciseLibraryDao(), database.syncDao())
     }
 
-    val strengthWorkoutSessionSyncMapper: StrengthWorkoutSessionSyncMapper by lazy {
+    val strengthWorkoutSessionSyncMapper: StrengthWorkoutSessionSyncMapper by SilverBpDatabase.generationLazy {
         StrengthWorkoutSessionSyncMapper(database.strengthWorkoutDao(), database.syncDao())
     }
 
-    val setLogSyncMapper: SetLogSyncMapper by lazy {
+    val setLogSyncMapper: SetLogSyncMapper by SilverBpDatabase.generationLazy {
         SetLogSyncMapper(database.strengthWorkoutDao())
     }
 
-    val bpWorkoutAssociationSyncMapper: BpWorkoutAssociationSyncMapper by lazy {
+    val bpWorkoutAssociationSyncMapper: BpWorkoutAssociationSyncMapper by SilverBpDatabase.generationLazy {
         BpWorkoutAssociationSyncMapper(database.bpWorkoutAssociationDao(), database.syncDao())
     }
 
-    val foodLogSyncMapper: FoodLogSyncMapper by lazy {
+    val foodLogSyncMapper: FoodLogSyncMapper by SilverBpDatabase.generationLazy {
         FoodLogSyncMapper(database.foodLogDao(), database.syncDao())
     }
 
@@ -180,15 +185,15 @@ internal class SyncModule(private val services: ServiceLocator) {
         )
     }
 
-    val localSyncWriter: RoomLocalSyncWriter by lazy {
+    val localSyncWriter: RoomLocalSyncWriter by SilverBpDatabase.generationLazy {
         RoomLocalSyncWriter(database.localSyncMutationDao(), syncCoordinator.clock)
     }
 
-    val chatSessionSyncMapper: ChatSessionSyncMapper by lazy {
+    val chatSessionSyncMapper: ChatSessionSyncMapper by SilverBpDatabase.generationLazy {
         ChatSessionSyncMapper(database.chatDao())
     }
 
-    val chatMessageSyncMapper: ChatMessageSyncMapper by lazy {
+    val chatMessageSyncMapper: ChatMessageSyncMapper by SilverBpDatabase.generationLazy {
         ChatMessageSyncMapper(database.chatDao())
     }
 

@@ -24,7 +24,8 @@ private const val PHASE_FINALIZE = 3
  * botched), so every path is defensive — see notes/biometric-app-lock-plan.md
  * §3. Discipline, identical for [encrypt] and [decrypt]:
  *
- *   1. Close Room ([SilverBpDatabase.resetForMigration]) so the file is idle.
+ *   1. Reject new DB work, drain transactions/cursors, then close Room via
+ *      [SilverBpDatabase.resetForMigration]; hold the gate through recovery/swap.
  *   2. Snapshot the live db + `-wal`/`-shm` to `*.bak`.
  *   3. `sqlcipher_export` source → a fresh side file, copying `user_version`
  *      so Room does not think a schema migration / destructive recreate is due.
@@ -194,8 +195,14 @@ object DbCipherMigration {
         context: Context,
         keyStore: DbKeyStore,
         toEncrypted: Boolean,
-    ): Outcome = synchronized(SilverBpDatabase) {
-        transformLocked(context, keyStore, toEncrypted)
+    ): Outcome = try {
+        SilverBpDatabase.resetForMigration {
+            transformLocked(context, keyStore, toEncrypted)
+        }
+    } catch (_: Exception) {
+        // An unsafe drain/close must never reach file replacement or be reported
+        // as a successful rollback. Keep recovery files and fail closed.
+        Outcome.Failed("Database migration could not complete safely", restored = false)
     }
 
     private fun transformLocked(
@@ -212,8 +219,6 @@ object DbCipherMigration {
         if (keyStore.isDbEncrypted() == toEncrypted) {
             return Outcome.Success
         }
-
-        SilverBpDatabase.resetForMigration()
 
         val main = context.getDatabasePath(SilverBpDatabase.DB_NAME)
         val sidecars = sidecarFiles(main)

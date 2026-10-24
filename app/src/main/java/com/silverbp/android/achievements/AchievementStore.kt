@@ -5,6 +5,7 @@ import android.util.Log
 import com.silverbp.android.core.db.AchievementDao
 import com.silverbp.android.core.db.AchievementEntity
 import com.silverbp.android.core.db.DailyStepLogEntity
+import com.silverbp.android.core.db.DatabaseUnavailableException
 import com.silverbp.android.exercise.HealthConnectExerciseBridge
 import com.silverbp.android.exercise.StepCounterReader
 import com.silverbp.android.settings.UserSettingsRepository
@@ -41,7 +42,7 @@ import kotlin.coroutines.resume
  */
 class AchievementStore(
     private val context: Context,
-    private val achievementDao: AchievementDao,
+    private val daoProvider: () -> AchievementDao,
     private val bridge: HealthConnectExerciseBridge,
     private val settings: UserSettingsRepository,
     private val sensor: StepCounterReader,
@@ -69,7 +70,14 @@ class AchievementStore(
 
     /** Fire-and-forget refresh — for callers that don't want to suspend. */
     fun launchRefresh() {
-        scope.launch { refresh() }
+        scope.launch {
+            try {
+                refresh()
+            } catch (_: DatabaseUnavailableException) {
+                // Keep the application-scoped state/subscriptions; the next refresh
+                // resolves a DAO from the database generation after migration.
+            }
+        }
     }
 
     /**
@@ -78,6 +86,9 @@ class AchievementStore(
      * foreground + post-session) collapse safely.
      */
     suspend fun refresh() = mutex.withLock {
+        // A refresh uses one generation throughout; a migration aborts this
+        // refresh instead of mixing reads/writes from two database handles.
+        val achievementDao = daoProvider()
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val userSettings = runCatching { settings.flow.first() }.getOrNull()
@@ -123,7 +134,7 @@ class AchievementStore(
         // are counted as bonus toward cumulative medals (intentional gamification);
         // totalSessionSteps() was previously defined but never summed in.
         val lifetime = achievementDao.totalLoggedSteps() + achievementDao.totalSessionSteps()
-        val streak = computeCurrentStreak(zone, dailyGoal)
+        val streak = computeCurrentStreak(achievementDao, zone, dailyGoal)
         val stats = AchievementStats(
             todaySteps = todaySteps,
             lifetimeSteps = lifetime,
@@ -215,7 +226,7 @@ class AchievementStore(
         }
     }
 
-    private suspend fun computeCurrentStreak(zone: ZoneId, goal: Int): Int {
+    private suspend fun computeCurrentStreak(achievementDao: AchievementDao, zone: ZoneId, goal: Int): Int {
         if (goal <= 0) return 0
         val to = LocalDate.now(zone)
         val from = to.minusDays(LOOKBACK_DAYS)

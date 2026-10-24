@@ -1,7 +1,6 @@
 package com.silverbp.android.di
 
 import android.content.Context
-import androidx.room.withTransaction
 import com.silverbp.android.achievements.AchievementStore
 import com.silverbp.android.achievements.StepBaselineStore
 import com.silverbp.android.chat.ChatRepository
@@ -80,8 +79,9 @@ import com.silverbp.android.sync.SyncCoordinator
 import com.silverbp.android.sync.pairing.PairingKeyStore
 
 /**
- * Hand-rolled DI. All services are application-scoped and lazily initialised
- * by this facade or its feature modules; public accessors retain their identity.
+ * Hand-rolled DI. Database-dependent services belong to one database generation;
+ * after a cipher migration their accessors rebuild them with the current database.
+ * Non-database services retain their application-scoped identity.
  * Replace with Hilt once the Hilt Gradle
  * plugin catches up to AGP 9.
  */
@@ -118,17 +118,19 @@ object ServiceLocator {
         CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 
-    val database: SilverBpDatabase by lazy { SilverBpDatabase.get(context) }
+    val database: SilverBpDatabase
+        get() = SilverBpDatabase.get(context)
 
     val careGrantRepository: com.silverbp.android.care.CareGrantRepository
         get() = careModule.careGrantRepository
 
     /** Member (family) profiles + the single-owner invariant; anchor for the HC mirror guard. */
-    val memberRepository: MemberRepository by lazy {
+    val memberRepository: MemberRepository by SilverBpDatabase.generationLazy {
+        val db = database
         MemberRepository(
-            database.memberDao(),
+            db.memberDao(),
             localSyncWriter,
-            inTransaction = { block -> database.withTransaction { block() } },
+            inTransaction = { block -> db.withGatedTransaction { block() } },
         )
     }
 
@@ -136,7 +138,7 @@ object ServiceLocator {
      * Currently-selected member, persisted device-locally (NOT in settings sync).
      * Falls back to the owner when unset; survives process death.
      */
-    val currentMemberStore: CurrentMemberStore by lazy {
+    val currentMemberStore: CurrentMemberStore by SilverBpDatabase.generationLazy {
         CurrentMemberStore(context, memberRepository)
     }
 
@@ -147,7 +149,7 @@ object ServiceLocator {
      */
     val dataRangeFilterStore: DataRangeFilterStore by lazy { DataRangeFilterStore() }
 
-    val bpRepository: BpRepository by lazy {
+    val bpRepository: BpRepository by SilverBpDatabase.generationLazy {
         BpRepository(
             dao = database.bpDao(),
             members = memberRepository,
@@ -167,7 +169,7 @@ object ServiceLocator {
      * [healthConnectGlucoseBridge]; the bridge independently checks the glucose
      * write permission, and the owner-only guard lives in the repository.
      */
-    val glucoseRepository: GlucoseRepository by lazy {
+    val glucoseRepository: GlucoseRepository by SilverBpDatabase.generationLazy {
         GlucoseRepository(
             dao = database.glucoseDao(),
             members = memberRepository,
@@ -184,7 +186,7 @@ object ServiceLocator {
      * [healthConnectWeightBridge]; the bridge independently checks the weight
      * write permission, and the owner-only guard lives in the repository.
      */
-    val weightRepository: WeightRepository by lazy {
+    val weightRepository: WeightRepository by SilverBpDatabase.generationLazy {
         WeightRepository(
             dao = database.weightDao(),
             members = memberRepository,
@@ -194,9 +196,9 @@ object ServiceLocator {
         )
     }
 
-    val chatRepository: ChatRepository by lazy { ChatRepository(database.chatDao(), context.cacheDir) }
+    val chatRepository: ChatRepository by SilverBpDatabase.generationLazy { ChatRepository(database.chatDao(), context.cacheDir) }
 
-    val nutritionRepository: NutritionRepository by lazy {
+    val nutritionRepository: NutritionRepository by SilverBpDatabase.generationLazy {
         NutritionRepository(
             dao = database.foodLogDao(),
             dietDao = database.dietDao(),
@@ -278,7 +280,7 @@ object ServiceLocator {
         ExerciseSessionLiveStore(sessionCheckpointStore)
     }
 
-    val exerciseRepository: ExerciseRepository by lazy {
+    val exerciseRepository: ExerciseRepository by SilverBpDatabase.generationLazy {
         ExerciseRepository(
             dao = database.exerciseDao(),
             healthConnect = healthConnectExerciseBridge,
@@ -297,11 +299,11 @@ object ServiceLocator {
     // Strength training (v13)
     // ============================================================
 
-    val exerciseLibraryRepository: ExerciseLibraryRepository by lazy {
+    val exerciseLibraryRepository: ExerciseLibraryRepository by SilverBpDatabase.generationLazy {
         ExerciseLibraryRepository(database.exerciseLibraryDao())
     }
 
-    val strengthWorkoutRepository: StrengthWorkoutRepository by lazy {
+    val strengthWorkoutRepository: StrengthWorkoutRepository by SilverBpDatabase.generationLazy {
         StrengthWorkoutRepository(database.strengthWorkoutDao(), database.exerciseLibraryDao())
     }
 
@@ -324,7 +326,7 @@ object ServiceLocator {
     val achievementStore: AchievementStore by lazy {
         AchievementStore(
             context = context,
-            achievementDao = database.achievementDao(),
+            daoProvider = { database.achievementDao() },
             bridge = healthConnectExerciseBridge,
             settings = userSettings,
             sensor = stepCounterReader,
@@ -332,7 +334,7 @@ object ServiceLocator {
         )
     }
 
-    val coachRepository: CoachRepository by lazy {
+    val coachRepository: CoachRepository by SilverBpDatabase.generationLazy {
         CoachRepository(
             plans = database.coachPlanDao(),
             sleeps = database.sleepDao(),
@@ -344,23 +346,26 @@ object ServiceLocator {
         )
     }
 
-    val medicationRepository: MedicationRepository by lazy {
+    val medicationRepository: MedicationRepository by SilverBpDatabase.generationLazy {
+        val db = database
+        val members = memberRepository
+        val currentMember = currentMemberStore
         MedicationRepository(
-            medications = database.medicationDao(),
-            schedules = database.medicationScheduleDao(),
-            currentMemberId = { currentMemberStore.current() },
-            ownerMemberId = { memberRepository.ownerId() },
+            medications = db.medicationDao(),
+            schedules = db.medicationScheduleDao(),
+            currentMemberId = { currentMember.current() },
+            ownerMemberId = { members.ownerId() },
             localSync = localSyncWriter,
-            writeTombstone = { database.localSyncMutationDao().upsertTombstone(it) },
-            inTransaction = { block -> database.withTransaction { block() } },
+            writeTombstone = { db.localSyncMutationDao().upsertTombstone(it) },
+            inTransaction = { block -> db.withGatedTransaction { block() } },
         )
     }
 
-    val bpWorkoutAssociationRepository: BpWorkoutAssociationRepository by lazy {
+    val bpWorkoutAssociationRepository: BpWorkoutAssociationRepository by SilverBpDatabase.generationLazy {
         BpWorkoutAssociationRepository(database.bpWorkoutAssociationDao())
     }
 
-    val coachEngine: CoachEngine by lazy {
+    val coachEngine: CoachEngine by SilverBpDatabase.generationLazy {
         CoachEngine(
             bp = bpRepository,
             exercise = exerciseRepository,
@@ -371,7 +376,7 @@ object ServiceLocator {
 
     val coachNarrator: CoachNarrator by lazy { CoachNarrator() }
 
-    val todayExerciseTaskGenerator: TodayExerciseTaskGenerator by lazy {
+    val todayExerciseTaskGenerator: TodayExerciseTaskGenerator by SilverBpDatabase.generationLazy {
         TodayExerciseTaskGenerator(
             summaryProvider = ExerciseRepoSummaryProvider(exerciseRepository),
             chatFactory = { ChatRecognizerFactory.current() },
@@ -380,7 +385,7 @@ object ServiceLocator {
     }
 
     val bpAnomalyWatcher: BpAnomalyWatcher by lazy {
-        BpAnomalyWatcher(context, bpRepository, coachEngine, userSettings)
+        BpAnomalyWatcher(context, { bpRepository }, { coachEngine }, userSettings)
     }
 
     val pairingKeyStore: PairingKeyStore

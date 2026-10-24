@@ -17,7 +17,7 @@
 | AUD-01 | **High** | `app/src/main/java/com/silverbp/android/MainActivity.kt:31` | exported MainActivity 原本信任外部 Intent extras；其他 app 可偽造「已服藥」寫入、停止運動或任意內部導向，且在 App Lock 前執行。 | exported launcher 不處理特權 extras。immutable notification PendingIntent 改送 non-exported NotificationActivity；處理完以不含 extras 的 Intent 回 launcher，避免重複 NavHost。補時間／ID 上限。 | MainActivity.kt、新 NotificationActivity.kt、coach/{CoachNotifier,MedicationActionReceiver}.kt、exercise/ExerciseNotification.kt、AndroidManifest.xml；MedicationMarkTakenTest、PlatformSecurityPolicyTest。 |
 | AUD-02 | **High** | `app/src/main/java/com/silverbp/android/ui/SilverBpApp.kt:35`；`app/src/main/java/com/silverbp/android/security/LockManager.kt:29` | 裝置驗證不可用時自動關閉 App Lock 並解密 DB；初始 locked=false 亦可能短暫露出畫面，opaque overlay 下的 NavHost／dialog／無障礙內容仍存在。 | 驗證失敗保持鎖定，不自動解密；初始 fail closed，設定未載入即 FLAG_SECURE；鎖定時不建立健康資料 NavHost。 | ui/SilverBpApp.kt、security/LockManager.kt；LockManagerTest。 |
 | AUD-03 | **High** | `app/src/main/java/com/silverbp/android/security/DbKeyStore.kt:68`；`app/src/main/java/com/silverbp/android/core/db/SilverBpDatabase.kt:155` | SQLCipher key／encrypted marker 忽略 commit(false)，併發建立不同 key，或對既有密文 DB 補造新 key，可能造成永久健康資料遺失。 | 全域同步建立、檢查 key 長度與提交結果（含提交失敗後記憶體已變動重試）；既有密文只能使用已存在的 key；marker 與檔頭不符即拒絕。恢復碼也同步可靠持久化。 | security/DbKeyStore.kt、core/db/SilverBpDatabase.kt、backup/RecoveryCodeStore.kt；DbKeyStoreTest。 |
-| AUD-04 | **High** | `app/src/main/java/com/silverbp/android/security/DbCipherMigration.kt:36` | 解密 export 在 swap journal 建立前中止會留下明文 .mig；清理／marker 失敗與 swap 時背景重開 DB 可能留存明文或破壞復原狀態。 | 清除 orphan migration-owned staging/sidecar；移轉全程與 Database.get 共用鎖；依 commit 階段復原，檢查清理、保留需要的 journal；保留復原可能用到的 wrapped key。 | security/DbCipherMigration.kt；DbCipherMigrationTest。已持有 DAO／長交易仍需實機壓力驗證。 |
+| AUD-04 | **High** | `app/src/main/java/com/silverbp/android/security/DbCipherMigration.kt:36` | 解密 export 在 swap journal 建立前中止會留下明文 .mig；清理／marker 失敗與 swap 時背景重開 DB 可能留存明文或破壞復原狀態。 | 清除 orphan migration-owned staging/sidecar；移轉全程由世代 gate 拒絕新工作、排空交易／cursor 後關閉 native helper；依 commit 階段復原，檢查清理、保留需要的 journal；保留復原可能用到的 wrapped key。 | security/DbCipherMigration.kt、core/db/DatabaseGate.kt、GuardedOpenHelperFactory.kt；DbCipherMigrationTest、DatabaseGateTest、GuardedOpenHelperFactoryTest。程式缺口已收尾；native／實機壓力驗證仍待完成。 |
 | AUD-05 | **Medium** | `app/src/main/java/com/silverbp/android/security/KeystoreStringCipher.kt:36`；`app/src/main/java/com/silverbp/android/backup/BackupCrypto.kt:230` | 同 alias 首次建立缺少同步，多協程可能覆寫彼此的 Keystore key，導致 settings 或 backup wrap 永久不可解密。 | 序列化 get-or-create；解密時 key 缺失不得生成替代 key。更正未實際請求 StrongBox 的註解。 | security/KeystoreStringCipher.kt、backup/BackupCrypto.kt；硬體／首次啟動競態需實機。 |
 | AUD-06 | **High** | `app/src/main/java/com/silverbp/android/reporting/PdfReportRenderer.kt:67` | 同日期期間的 PDF 使用固定檔名；下一位成員報表覆寫檔案後，持有舊 URI grant 的接收 app 可讀到未曾分享的新 PHI。 | 每次原子建立 UUID 檔名，渲染失敗刪除部分輸出並關閉 PdfDocument；PDF／Care JSON 共用 helper。 | reporting/{PdfReportRenderer,VisitSummaryPdf,ReportFiles}.kt、ui/care/FamilyCareViewModel.kt；ReportFilesTest。 |
 | AUD-07 | **Medium** | `app/src/main/java/com/silverbp/android/reporting/ShareFileProvider.kt:11`；`app/src/main/java/com/silverbp/android/reporting/ReportFiles.kt:8` | 明文 PDF／JSON 暫存與既有 URI 讀取權限無到期限制。原 FileProvider XML 已限 cache/reports，未發現根目錄外洩設定。 | 僅允許 canonical reports 直接子檔案與 r 模式；一小時後拒絕新的 open；產生前、啟動及 app process 持續運作時每十五分鐘清理；統一 ClipData + READ grant，過期分享顯示訊息。 | 新 reporting/{ReportFiles,ShareFileProvider}.kt、reporting/ShareFile.kt、sharing/SharePdf.kt、SilverBpApplication.kt、AndroidManifest.xml、兩語 security_strings.xml；ReportFilesTest、PlatformSecurityPolicyTest。 |
@@ -255,7 +255,7 @@ notes/security-audit-2026-10-24.md
 
 日期：2026-10-24。範圍仍為 `app`、`:sync`、`:cli`。先逐項核對八個 High，再檢查其他項目、修補新增的邊界及回歸測試。未執行 Gradle、未連網下載或查詢、未 commit／push；沒有外觀性修改或新相依版本調整。上方保留第一輪紀錄，以下是第二輪結論。
 
-**判定：11 項完整、7 項不完整（已補修）、1 項有疑慮（AUD-04）。**「完整」表示本輪檢閱的程式入口與離線測試未找到原問題的可行繞過，不代表完整 APK／native／裝置行為已驗證。AUD-04 已補修可重現的檔案復原缺口，但仍有已確認的舊 Room 參照與現行交易競態，不能宣稱移轉已完全安全。
+**判定（含 R2-10 收尾）：12 項完整、7 項不完整（已補修），無剩餘「有疑慮」項目。**「完整」表示檢閱的程式入口與離線測試未找到原問題的可行繞過，不代表完整 APK／native／裝置行為已驗證。AUD-04 的檔案復原與舊 Room 參照／交易競態均已補修；本次設計與驗證界線見文末 R2-10 收尾。
 
 ### 19 項逐項判定
 
@@ -264,7 +264,7 @@ notes/security-audit-2026-10-24.md
 | AUD-01（High） | **完整** | `MainActivity.onCreate/onNewIntent` 只有實際 `NotificationActivity` 才消費特權 extras；exported launcher 無此路徑。通知目標為 non-exported component，PendingIntent immutable；receiver 非 exported，dose ID／時間驗證仍存在。核對 `MedicationMarkTakenTest`、`PlatformSecurityPolicyTest`；跨 app 真實 Intent／recents 重送仍須裝置測試。 |
 | AUD-02（High） | **完整** | `LockManager` 初始 locked=true；設定未載入不建立健康 NavHost 並設 FLAG_SECURE，驗證失敗不關閉鎖也不解密；只有成功 callback 解鎖。未找到 rationale activity 或備份設定可繞 gate。`LockManagerTest` 通過；硬體 lockout／accessibility 仍須實機驗證。 |
 | AUD-03（High） | **不完整（已補修）** | 原有 key 建立同步、長度及 commit(false) 處理正確；但 swap recovery 可在確認密文金鑰存在之前清除唯一可救資料的 staging。現先 `requirePassphrase`，marker 成功後才清 `.mig/.bak`；缺 key 不補造且保留復原檔。補 `DbKeyStoreTest` 缺 key 保留 plaintext export／backup 測試。 |
-| AUD-04（High） | **有疑慮** | 已修 partial rollback 被當成 FINALIZE、清理中斷、sidecar 刪除失敗被忽略、缺 main／key 卻建立空 DB 等缺口；新增 durable SWAP／RESTORE／FINALIZE journal 與檔案 fsync，保留舊 byte=1 journal 相容性。**但舊 Room transaction/raw query 可繞 `Database.get` 鎖，close 不等待所有已取得的 native connection，且 ServiceLocator 快取舊 DB／DAO；此 High 殘留未解，詳見 R2-10。** |
+| AUD-04（High） | **完整（R2-10 已補修）** | 保留 durable SWAP／RESTORE／FINALIZE journal、fsync、舊 journal 相容性及缺 main／key 時拒絕建立空 DB。此次以共用 SQLite helper 世代 gate 封住已快取 DAO、statement、raw cursor 與 transaction；migration 先拒絕新工作，排空後同步 close，再執行 recovery／export／swap。DB 相依 DI 快取於下次取得時重建；舊參照維持失效。JVM 並發與 wrapper 測試通過，native／實機項目仍列於文末。 |
 | AUD-06（High） | **完整** | `PdfReportRenderer`、`VisitSummaryPdf`、Care JSON 均經 `ReportFiles.create` 原子建立 UUID 檔，沒有重用舊 URI 對應檔案；渲染失敗清理仍在。`ReportFilesTest` 通過，未找到舊 grant 讀到下一次匯出的路徑。 |
 | AUD-08（High） | **完整** | Chat mapper 的本機 imagePath 匯出／匯入皆為 null；舊 DB 投影、append、雲端讀圖及刪除都經 `PrivateImageFiles`。照片四個 mapper 驗證相對名稱，實際存取逐層拒絕 symlink／traversal。`PrivateImageFilesTest`、`ChatImageBoundaryTest`、`BpReadingSyncMapperTest` 通過；同 process 任意程式執行不在此路徑防護保證內。 |
 | AUD-13（High） | **不完整（已補修）** | peer namespace、保留 ID、32-byte key 與 private/public 對應驗證完整；但 failed commit 後同程序會再信任未落盤 cached identity，且原鎖只限 instance。新增共用鎖及 failed preferences commit 重試，成功前不提供身分；正常讀不額外寫盤。`EncryptedPairingKeyStoreTest` 覆蓋 static/node/peer/forget、跨 wrapper、cached 與 durable map 分離。此新增缺口評為 Medium，並非 namespace 再次繞過。 |
@@ -296,7 +296,7 @@ notes/security-audit-2026-10-24.md
 | R2-07 | **Medium** | `sync/.../protocol/SyncSession.run` 只依賴 sender 的 care round 大小限制，惡意已認證 peer 不受此約束。 | 首筆寫入前驗整輪 envelope UTF-8 bytes；`SyncSession.kt`、`sync/.../care/CareGrant.kt`、`care/CareGrantRepository.kt` 共用常數；`PeerCareSyncIntegrationTest` 驗整輪拒絕。 |
 | R2-08 | **Medium** | `tools/cli/.../Main.kt` Engine／檔案錯誤未捕捉，可將 PHI 路徑、模型輸出或 cause 印至 stderr。 | 外層固定錯誤輸出，保留退出碼；`Main.kt`、新增 `CliExecution.kt`／`CliExecutionTest.kt`。 |
 | R2-09 | **Low** | OFF barcode scanner 含 CODE_128，rawValue 可帶 path/query；`OpenFoodFactsClient.lookup` 原本直接插入網址。未發現憑證外洩或任意 host SSRF 證據。 | client 邊界限 8–14 位 ASCII 數字，addPathSegment／addQueryParameter 組 URL，無效值不發請求；`OpenFoodFactsClient.kt`、`OpenFoodFactsSecurityTest.kt`。 |
-| R2-10 | **High，未解** | `SilverBpDatabase.resetForMigration` 僅關閉 singleton；`di/ServiceLocator.kt` 的 database/repositories/DAO 持續 lazy 快取舊實例，`care/CareGrantStore.kt` 等可對舊 DB 直接 withTransaction，避開 get 鎖。 | **沒有套用僅封 getter 的不完整修法。** 快取 Room 2.7 bytecode 的 SupportSQLiteConnectionPool.close 僅呼叫 helper.close，transaction/raw query 仍能取舊 helper；SQLCipher pool.close 只關空閒 connection，不等待已取得的 connection。需統一阻止新 DB 工作、等待現行交易／cursor 結束，再移轉並重建依賴或安排受控冷啟動；涉及整個 DB 生命週期，不適合以單一 getter 鎖或未驗證自動重啟冒充修好。本輪修改未解決這個競態。 |
+| R2-10 | **High，已修正** | 原 singleton reset／getter 鎖無法隔離已快取的 Room、DAO、repository、CareGrantStore、worker、同步與備份參照，亦未排空 native 交易／cursor。 | 新增 `DatabaseGate`（世代、入場 lease、排空 barrier）與 `GuardedOpenHelperFactory`，plain／cipher、Room callback、compiled statement 與 cursor 均經 gate。`withGatedTransaction` 將完整 suspend 交易呼叫納入 lease；`resetForMigration(block)` 排空後同步關 helper，涵蓋 recovery／export／swap。`ServiceLocator`／modules 採 `generationLazy`，交易／backup factory 固定同代依賴；舊 handle 拒絕，新 lookup 重建。新增兩組 JVM 測試，詳見文末。 |
 
 ### 本輪驗證與剩餘事項
 
@@ -306,7 +306,7 @@ notes/security-audit-2026-10-24.md
 
 本機佐證：`/tmp/silverbp-security-round2/{sync,app,sync-test,app-test,cli-test,android-test}.log`、`tests-final.log`（`OK (675 tests)`）；CLI：`/tmp/silverbp-cli-security-round2/compile.log`。R2-10 快取 bytecode 檢閱保存在 `/tmp/storage-{RoomDatabase,WithTransaction,SupportSQLiteConnectionPool,SQLCipherPool}.txt`。這些暫存檔未納入 repo，並非裝置實測證明。
 
-- **優先處理 AUD-04/R2-10**：已從程式與快取依賴確認舊 DB 繞鎖／close 不排空的路徑；須先完成 DB 工作生命週期隔離，再以持有舊 DAO、長交易及背景 worker 的 native 測試驗證。檔案 journal 修補不等於解決此競態。
+- **AUD-04/R2-10 程式缺口已收尾**：世代 gate、排空及 DI 重建已接入並通過 JVM 測試；仍須持有舊 DAO、長交易、活躍 Flow／cursor 及背景 worker 的 native 並發壓力驗證（詳見文末）。
 - 仍須在可建置環境完成 APK/AAB、Room KSP、manifest merge、R8、native ABI／SQLCipher 遷移及 Android instrumentation。新增 JVM fake DAO 的 commit/rollback/CASCADE 測試不等於實際 Room 執行。
 - journal 與檔案 fsync 測試涵蓋程序中斷後的檔案狀態；完整斷電、目錄 metadata durability、Keystore 失效與磁碟滿仍須實機。硬體驗證／通知 Intent／分享 grant／NSD 網路切換同第一輪待驗。
 - 128MiB 備份、100k records、care 4MB／10k／256 grants 都是拒絕式上限；尚無分頁或串流重設，合法超大資料與低 RAM 裝置可能需要後續設計。未知 wire record 被 decoder 跳過的水位相容性問題仍保留，未觀察到授權繞過，未在此輪改協定。
@@ -344,4 +344,46 @@ sync/src/test/java/com/silverbp/android/sync/pairing/EncryptedPairingKeyStoreTes
 tools/cli/src/main/kotlin/com/silverbp/cli/CliExecution.kt
 tools/cli/src/main/kotlin/com/silverbp/cli/Main.kt
 tools/cli/src/test/kotlin/com/silverbp/cli/CliExecutionTest.kt
+```
+
+## R2-10／AUD-04 收尾（2026-10-24）
+
+**判定：R2-10 High 已修正，AUD-04 的已確認程式缺口完成收尾。** 保留前輪 journal／rollback 修補；本次不更動 schema、資料格式或加密演算法。
+
+### 連線生命週期設計
+
+- `DatabaseGate` 在 migration 開始即遞增世代並停止新工作入場；舊 DB／DAO／repository 的下一次資料庫操作拋出 `DatabaseUnavailableException`（CancellationException 子類，讓 Room 自有 invalidation coroutine 安全取消，避免未捕獲例外使 app 崩潰）。已入場的同步操作與既有交易可完成其同代巢狀操作；migration 等全部 lease 歸零，才執行 close／檔案操作。
+- plain SQLite 與 SQLCipher 都經 `GuardedOpenHelperFactory`。helper 開啟、Room callback 留存的 DB、所有 database／statement 操作皆受控；cursor 不暴露底層物件，lease 持有至 close。Room Flow 只在每次實際查詢占 lease，不讓永續訂閱阻擋 migration。
+- native begin/end transaction 連續持有 lease；`withGatedTransaction` 另以 coroutine context 傳遞完整呼叫的 lease，涵蓋 dispatcher 切換、Room 收尾及取消 rollback。ServiceLocator 注入交易、RoomCareGrantStore 與 BackupManager 全數接入；raw backup 清表及 care query 亦受 helper 邊界保護。
+- `resetForMigration(block)` 先排空、同步關 native helper、關 Room，才執行 reconcile／snapshot／export／驗證／swap／rollback／cleanup。gate 覆蓋整段，不在 reset 後提前解鎖。helper close 成功後冪等；close 失敗不交換檔案，保留失效 singleton 並拒絕開第二個 pool，須重試 migration 或重新啟動。cursor close／native endTransaction 失敗則標記排空失敗，拒絕新工作及檔案交換直到 process 重啟，不能只減少 lease 就宣稱 native 已排空。
+- ServiceLocator 與 Sync／Care／Backup modules 的 DB 相依 lazy 依世代重建。舊 manager／transaction 閉包固定同代依賴，不能把新 DAO 混入舊交易。KeyStore、同步時鐘、設定及 app scope 保持原生命週期；AchievementStore 每次工作取得當代 DAO，BpAnomalyWatcher 依完成世代重新訂閱，LAN worker 取得 DB 遇 gate 拒絕時要求 retry。
+
+### 本次驗證與仍需實機項目
+
+**本次 90 個相關 JUnit 測試（11 個類別）通過，含新增 19 項生命週期／並發測試。** 前節 675 項為前輪歷史結果，未把本次選測誤列為全套重跑。本機佐證：`/tmp/silverbp-r210/{app,app-test,android-test}.log`、`tests.log`；直接編譯／測試腳本為 `/tmp/silverbp-r210-compile.py`、`/tmp/silverbp-r210-tests.py`（暫存檔未納入 repo）。
+
+- 新增 `DatabaseGateTest` 13 項及 `GuardedOpenHelperFactoryTest` 6 項：持有舊 DAO／repository／helper／statement／callback DB 時拒絕讀寫；長交易與 cursor 阻擋 swap；8 個背景工作並發；同代巢狀交易；migration 後新 handle 正常；suspend 跨 dispatcher、取消／中斷／失敗釋放與快取重建；native 釋放失敗不執行 swap，正常世代失效不觸發未捕獲 coroutine 例外。wrapper 測試直接測 production wrapper，native delegate 為 JVM fake。
+- 已以本機快取 Kotlin 2.2.10、Android36 API 與依賴直接編譯 app 全部 production Kotlin、全部 JVM 測試及 Android instrumentation 測試來源；未使用 Gradle 或網路。此為來源／API 編譯檢查，不替代 Room KSP、resource link、manifest merge、R8 或 APK/AAB 建置。
+- 仍須在真實 Room＋SQLCipher 執行加密／解密往返，讓 CareGrantStore／備份還原長交易、raw cursor、Flow、WorkManager 與同步同時運作；確認 native pool 已排空、舊 handle 拒絕、資料／row count／WAL 保持正確、新 lookup 可用。既有畫面的失效例外與重新取得流程也須裝置驗證。
+- 仍須涵蓋程序 kill、磁碟滿、Keystore／marker／close 失敗，以及 journal／rename 的斷電 durability。gate 為單 process；manifest 目前未配置第二個 DB process，若日後加入需另設跨程序協調。未關閉的 cursor／永不結束的交易會持續阻止 migration，不能以 timeout 強行交換檔案。
+
+### 本次改動檔案
+
+```text
+app/src/main/java/com/silverbp/android/achievements/AchievementStore.kt
+app/src/main/java/com/silverbp/android/backup/BackupManager.kt
+app/src/main/java/com/silverbp/android/care/CareGrantStore.kt
+app/src/main/java/com/silverbp/android/coach/BpAnomalyWatcher.kt
+app/src/main/java/com/silverbp/android/core/db/DatabaseGate.kt
+app/src/main/java/com/silverbp/android/core/db/GuardedOpenHelperFactory.kt
+app/src/main/java/com/silverbp/android/core/db/SilverBpDatabase.kt
+app/src/main/java/com/silverbp/android/di/BackupModule.kt
+app/src/main/java/com/silverbp/android/di/CareModule.kt
+app/src/main/java/com/silverbp/android/di/ServiceLocator.kt
+app/src/main/java/com/silverbp/android/di/SyncModule.kt
+app/src/main/java/com/silverbp/android/security/DbCipherMigration.kt
+app/src/main/java/com/silverbp/android/sync/LanSyncWorker.kt
+app/src/test/java/com/silverbp/android/core/db/DatabaseGateTest.kt
+app/src/test/java/com/silverbp/android/core/db/GuardedOpenHelperFactoryTest.kt
+notes/security-audit-2026-10-24.md
 ```

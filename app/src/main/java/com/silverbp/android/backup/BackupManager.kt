@@ -1,7 +1,6 @@
 package com.silverbp.android.backup
 
 import android.util.Log
-import androidx.room.withTransaction
 import com.silverbp.android.R
 import com.silverbp.android.core.db.SilverBpDatabase
 import com.silverbp.android.di.ServiceLocator
@@ -398,7 +397,7 @@ class BackupManager(
 
     private suspend fun <T> withRestoreTransaction(records: List<SyncRecord>, block: suspend () -> T): T =
         withValidatedRestoreRecords(records, hlcClock) {
-            chatRepository.withBackupImageCleanup { database.withTransaction { block() } }
+            chatRepository.withBackupImageCleanup { database.withGatedTransaction { block() } }
         }
 
     /**

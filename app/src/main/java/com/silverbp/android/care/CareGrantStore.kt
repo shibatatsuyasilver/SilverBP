@@ -1,6 +1,5 @@
 package com.silverbp.android.care
 
-import androidx.room.withTransaction
 import com.silverbp.android.core.db.CareGrantDao
 import com.silverbp.android.core.db.MemberEntity
 import com.silverbp.android.core.db.SilverBpDatabase
@@ -30,5 +29,5 @@ internal class RoomCareGrantStore(private val db: SilverBpDatabase) : CareGrantS
     override suspend fun putPeer(peer: SyncDeviceEntity) = db.syncDao().upsertDevice(peer)
     override suspend fun removePeer(id: String) = db.syncDao().forgetDevice(id)
     override suspend fun collect(grant: CareGrant, now: Long) = data.collect(grant, now)
-    override suspend fun <T> withTransaction(block: suspend () -> T): T = db.withTransaction { block() }
+    override suspend fun <T> withTransaction(block: suspend () -> T): T = db.withGatedTransaction { block() }
 }

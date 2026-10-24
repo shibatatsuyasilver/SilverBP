@@ -4,10 +4,13 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
 import com.silverbp.android.core.BpRepository
-import com.silverbp.android.di.ServiceLocator
+import com.silverbp.android.core.db.DatabaseUnavailableException
+import com.silverbp.android.core.db.SilverBpDatabase
 import com.silverbp.android.settings.UserSettingsRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
@@ -34,8 +37,8 @@ import kotlinx.coroutines.launch
  */
 class BpAnomalyWatcher(
     private val context: Context,
-    private val bp: BpRepository,
-    private val engine: CoachEngine,
+    private val bp: () -> BpRepository,
+    private val engine: () -> CoachEngine,
     private val settings: UserSettingsRepository,
 ) {
     @Volatile private var lastFiredAtMillis: Long = 0L
@@ -45,20 +48,33 @@ class BpAnomalyWatcher(
     @OptIn(FlowPreview::class)
     fun start(scope: CoroutineScope) {
         scope.launch {
-            // Anomaly alerts are owner-only by design (roadmap §3); observe the
-            // owner's BP stream as the trigger. detectAnomaly() also reads the
-            // owner, so the trigger and the scan agree.
-            val ownerId = ServiceLocator.memberRepository.ownerId()
-            // .drop(1) skips the initial cached emission so we don't re-trip on
-            // app cold start. .debounce coalesces bursts when the user types
-            // several historical readings in quick succession (manual entry).
-            bp.observeAll(ownerId)
-                .drop(1)
-                .debounce(500)
-                .collect {
-                    runCatching { detectAndMaybePost() }
-                        .onFailure { Log.w(TAG, "[Anomaly] watcher tick failed") }
+            // Rebind the process-lifetime listener when Room is replaced. An
+            // idle Room Flow can otherwise retain the closed database forever.
+            SilverBpDatabase.generations.collectLatest {
+                try {
+                    val repository = bp()
+                    val ownerId = repository.ownerId()
+                    // Skip the initial snapshot after each subscription; future
+                    // readings trigger the persisted anomaly dedup policy.
+                    repository.observeAll(ownerId)
+                        .drop(1)
+                        .debounce(500)
+                        .collect {
+                            try {
+                                detectAndMaybePost()
+                            } catch (unavailable: DatabaseUnavailableException) {
+                                throw unavailable
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                Log.w(TAG, "[Anomaly] watcher tick failed")
+                            }
+                        }
+                } catch (_: DatabaseUnavailableException) {
+                    // Migration completion emits the next generation and starts
+                    // a fresh subscription without terminating the app scope.
                 }
+            }
         }
     }
 
@@ -67,7 +83,7 @@ class BpAnomalyWatcher(
         if (!s.enableCoach) return
         val now = System.currentTimeMillis()
 
-        val event = engine.detectAnomaly() ?: return
+        val event = engine().detectAnomaly() ?: return
         val lastAlertedAt = prefs.getLong(KEY_LAST_TRIGGERED, 0L)
         if (!shouldAlert(lastAlertedAt, event.triggeredAtMillis, now, lastFiredAtMillis, COOLDOWN_MILLIS)) return
 

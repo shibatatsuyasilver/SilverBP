@@ -5,8 +5,11 @@ import android.util.Log
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.withTransaction as roomTransaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import com.silverbp.android.security.DbCipherMigration
 import com.silverbp.android.security.DbKeyStore
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
@@ -47,6 +50,16 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
     exportSchema = true,
 )
 abstract class SilverBpDatabase : RoomDatabase() {
+    // Assigned by the production builder. Independently built in-memory test DBs
+    // have no cipher file lifecycle and keep ordinary Room transaction semantics.
+    private var connectionGeneration: Long? = null
+
+    internal suspend fun <T> withGatedTransaction(block: suspend () -> T): T {
+        val generation = connectionGeneration
+        return if (generation == null) roomTransaction(block)
+        else gate.suspendAccess(generation) { roomTransaction(block) }
+    }
+
     abstract fun bpDao(): BpDao
     abstract fun userProfileDao(): UserProfileDao
     abstract fun medicationDao(): MedicationDao
@@ -76,22 +89,42 @@ abstract class SilverBpDatabase : RoomDatabase() {
         private const val TAG = "SilverBpDatabase"
 
         @Volatile private var instance: SilverBpDatabase? = null
+        private val gate = DatabaseGate()
+        val generations = gate.generations
 
-        fun get(context: Context): SilverBpDatabase = instance ?: synchronized(this) {
-            instance ?: build(context.applicationContext).also { instance = it }
+        fun get(context: Context): SilverBpDatabase {
+            val generation = gate.generation()
+            return gate.access(generation) {
+                instance ?: synchronized(this) {
+                    instance ?: build(context.applicationContext, generation).also { instance = it }
+                }
+            }.also {
+                // A failed native close retains the old instance for a retry,
+                // but must never permit opening a second pool over its file.
+                if (it.connectionGeneration != generation) throw DatabaseUnavailableException()
+            }
         }
+
+        internal fun <T> generationLazy(initializer: () -> T): Lazy<T> = gate.generationLazy(initializer)
 
         /**
-         * Drop the cached handle so the next [get] reopens the file. Used by
-         * the encrypt/decrypt migration which must close Room, swap the file,
-         * then reopen with (or without) the SQLCipher passphrase.
+         * Invalidate admission, drain transactions/cursors, then close and perform
+         * ALL recovery/export/swap work exclusively. Old helpers cannot reopen;
+         * the next get and DB-dependent DI lookup use the new generation.
          */
-        fun resetForMigration() = synchronized(this) {
-            instance?.close()
+        internal fun <T> resetForMigration(block: () -> T): T = gate.migrate {
+            instance?.let { database ->
+                // Close native pools synchronously before touching any file,
+                // independently of Room's coroutine/CloseBarrier cleanup.
+                database.openHelper.close()
+                database.close()
+            }
             instance = null
+            block()
         }
 
-        private fun build(appContext: Context): SilverBpDatabase {
+        private fun build(appContext: Context, generation: Long): SilverBpDatabase {
+            var helperFactory: SupportSQLiteOpenHelper.Factory = FrameworkSQLiteOpenHelperFactory()
             val builder = Room.databaseBuilder(
                 appContext,
                 SilverBpDatabase::class.java,
@@ -150,11 +183,9 @@ abstract class SilverBpDatabase : RoomDatabase() {
                 }
                 if (keyStore.isDbEncrypted()) {
                     System.loadLibrary("sqlcipher")
-                    builder.openHelperFactory(
-                        SupportOpenHelperFactory(
-                            (if (appContext.getDatabasePath(DB_NAME).exists()) keyStore.requirePassphrase()
-                            else keyStore.getOrCreatePassphrase()).toByteArray(Charsets.US_ASCII),
-                        ),
+                    helperFactory = SupportOpenHelperFactory(
+                        (if (appContext.getDatabasePath(DB_NAME).exists()) keyStore.requirePassphrase()
+                        else keyStore.getOrCreatePassphrase()).toByteArray(Charsets.US_ASCII),
                     )
                 }
             } else if (DbCipherMigration.looksEncrypted(appContext.getDatabasePath(DB_NAME)) ||
@@ -167,7 +198,8 @@ abstract class SilverBpDatabase : RoomDatabase() {
                 Log.w(TAG, "DbKeyStore unavailable — opening plain DB")
             }
 
-            return builder.build()
+            return builder.openHelperFactory(GuardedOpenHelperFactory(helperFactory, gate, generation))
+                .build().also { it.connectionGeneration = generation }
         }
     }
 }
