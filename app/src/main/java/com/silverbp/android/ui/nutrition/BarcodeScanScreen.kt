@@ -13,15 +13,20 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,17 +39,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.viewinterop.AndroidView
-import com.silverbp.android.ui.theme.AppSpacing
-import com.silverbp.android.ui.theme.PillShape
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,6 +57,8 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.silverbp.android.R
+import com.silverbp.android.ui.theme.AppSpacing
+import com.silverbp.android.ui.theme.PillShape
 import java.util.concurrent.Executors
 
 @Composable
@@ -157,26 +161,20 @@ fun BarcodeScanScreen(
             }
         }
 
-        // Hint while scanning
+        // Keep the center of the preview clear, including on a bright background.
         if (phase is BarcodePhase.Scanning && hasPermission) {
             Text(
                 stringResource(R.string.nutrition_barcode_hint),
                 color = Color.White,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.align(Alignment.Center),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(AppSpacing.screenH)
+                    .background(Color.Black.copy(alpha = 0.80f), MaterialTheme.shapes.medium)
+                    .padding(AppSpacing.cardPadding),
             )
-        }
-
-        // Top bar (cancel)
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxSize()
-                .statusBarsPadding()
-                .padding(horizontal = AppSpacing.itemGap, vertical = AppSpacing.tight),
-            verticalAlignment = Alignment.Top,
-        ) {
-            OverlayPillButton(text = stringResource(R.string.cancel), onClick = onClose)
         }
 
         // Lookup / not-found / error overlay
@@ -195,14 +193,22 @@ fun BarcodeScanScreen(
                 modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.7f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    modifier = Modifier
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.buttonHeight)
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Text(
                         stringResource(
                             if (p is BarcodePhase.Error) R.string.nutrition_barcode_network_error
                             else R.string.nutrition_barcode_not_found
                         ),
                         color = Color.White,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyLarge,
+                        textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.size(AppSpacing.sectionGap))
                     OverlayPillButton(
@@ -219,14 +225,19 @@ fun BarcodeScanScreen(
             }
             else -> Unit
         }
+
+        OverlayPillButton(
+            text = stringResource(R.string.cancel),
+            onClick = onClose,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(horizontal = AppSpacing.itemGap, vertical = AppSpacing.tight),
+        )
     }
 }
 
-/**
- * Translucent-white overlay pill for the camera-immersion controls — drawn on the
- * black preview, so it stays white/translucent (no themed surface over the camera).
- * [filled] = subtle white fill (primary actions); else a white hairline outline.
- */
+/** Camera controls use fixed contrast against the live image in both themes. */
 @Composable
 private fun OverlayPillButton(
     text: String,
@@ -235,7 +246,7 @@ private fun OverlayPillButton(
     filled: Boolean = true,
 ) {
     val skin = if (filled) {
-        Modifier.background(Color.White.copy(alpha = 0.18f), PillShape)
+        Modifier.background(Color.Black.copy(alpha = 0.82f), PillShape)
     } else {
         Modifier.border(1.dp, Color.White.copy(alpha = 0.6f), PillShape)
     }
@@ -243,9 +254,9 @@ private fun OverlayPillButton(
         modifier = modifier
             .clip(PillShape)
             .then(skin)
+            .clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = AppSpacing.touchTarget)
-            .clickable(onClick = onClick)
-            .padding(horizontal = AppSpacing.cardPadding),
+            .padding(horizontal = AppSpacing.cardPadding, vertical = AppSpacing.itemGap),
         contentAlignment = Alignment.Center,
     ) {
         Text(

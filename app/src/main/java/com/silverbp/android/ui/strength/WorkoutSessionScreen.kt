@@ -2,28 +2,32 @@ package com.silverbp.android.ui.strength
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -35,11 +39,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -58,6 +65,9 @@ import com.silverbp.android.ui.components.HeroForeground
 import com.silverbp.android.ui.components.HeroLabel
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.theme.AppSpacing
+import com.silverbp.android.ui.theme.HeroNormalContainer
+import com.silverbp.android.ui.theme.LightExtendedColors
+import com.silverbp.android.ui.theme.LocalSilverBpColors
 import com.silverbp.android.ui.theme.PillShape
 import kotlinx.coroutines.delay
 
@@ -97,7 +107,13 @@ fun WorkoutSessionScreen(
         return
     }
 
-    var elapsedMillis by remember { mutableLongStateOf(0L) }
+    // Local presentation only. A completed set starts a count-up, and undoing
+    // that set or adding the next one dismisses it without altering the log.
+    var restSet by rememberSaveable(workout.id, current.exercise.id) { mutableStateOf<Int?>(null) }
+    var restStarted by rememberSaveable(workout.id, current.exercise.id) { mutableLongStateOf(0L) }
+    var elapsedMillis by remember(workout.id) {
+        mutableLongStateOf(System.currentTimeMillis() - workout.startedAtMillis)
+    }
     LaunchedEffect(workout.startedAtMillis) {
         while (true) {
             elapsedMillis = System.currentTimeMillis() - workout.startedAtMillis
@@ -109,6 +125,7 @@ fun WorkoutSessionScreen(
         Modifier
             .fillMaxSize()
             .safeDrawingPadding()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
@@ -117,6 +134,7 @@ fun WorkoutSessionScreen(
             completedSets = workout.completedSets,
             totalSets = workout.totalSets,
             elapsedMillis = elapsedMillis,
+            restMillis = restSet?.let { (elapsedMillis - restStarted).coerceAtLeast(0L) },
         )
 
         Text(
@@ -127,9 +145,18 @@ fun WorkoutSessionScreen(
 
         SetsCard(
             exercise = current,
-            onAddSet = { reps, weight -> vm.addSet(current.exercise.id, reps, weight) },
+            onAddSet = { reps, weight ->
+                vm.addSet(current.exercise.id, reps, weight)
+                restSet = null
+            },
             onToggleComplete = { setNumber, completed ->
                 vm.markSetComplete(current.exercise.id, setNumber, completed)
+                if (completed) {
+                    restSet = setNumber
+                    restStarted = elapsedMillis
+                } else if (restSet == setNumber) {
+                    restSet = null
+                }
             },
         )
 
@@ -137,8 +164,8 @@ fun WorkoutSessionScreen(
             value = workout.note,
             onValueChange = vm::addNote,
             label = { Text(stringResource(R.string.strength_session_notes_hint)) },
-            shape = RoundedCornerShape(AppSpacing.cardCorner),
-            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.fillMaxWidth().heightIn(min = AppSpacing.buttonHeight),
         )
 
         if (current.skipped) {
@@ -150,7 +177,10 @@ fun WorkoutSessionScreen(
         } else {
             ExpressiveSecondaryButton(
                 text = stringResource(R.string.strength_session_skip),
-                onClick = { vm.skipExercise(current.exercise.id) },
+                onClick = {
+                    restSet = null
+                    vm.skipExercise(current.exercise.id)
+                },
                 fillWidth = true,
             )
         }
@@ -180,6 +210,7 @@ private fun ProgressHeader(
     completedSets: Int,
     totalSets: Int,
     elapsedMillis: Long,
+    restMillis: Long?,
 ) {
     HeroCard {
         HeroLabel(
@@ -208,6 +239,22 @@ private fun ProgressHeader(
                 }
             },
         )
+        if (restMillis != null) {
+            Row(
+                modifier = Modifier
+                    .background(HeroNormalContainer, MaterialTheme.shapes.small)
+                    .padding(horizontal = AppSpacing.sectionGap, vertical = AppSpacing.itemGap),
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.Timer, contentDescription = null, tint = LightExtendedColors.normal)
+                Text(
+                    stringResource(R.string.strength_session_rest_timer, ExerciseMath.formatDuration(restMillis)),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = LightExtendedColors.normal,
+                )
+            }
+        }
         LinearProgressIndicator(
             progress = { if (totalSets == 0) 0f else completedSets.toFloat() / totalSets },
             color = HeroForeground,
@@ -233,6 +280,7 @@ private fun SetsCard(
         exercise.sets.forEach { set ->
             SetRow(set = set, onToggleComplete = onToggleComplete)
         }
+        if (exercise.sets.isNotEmpty()) HorizontalDivider()
         SetInput(onAddSet = onAddSet)
     }
 }
@@ -242,69 +290,57 @@ private fun SetRow(
     set: SetLog,
     onToggleComplete: (setNumber: Int, completed: Boolean) -> Unit,
 ) {
-    val rowModifier = if (set.isCompleted) {
-        Modifier
+    val palette = LocalSilverBpColors.current
+    val colors = MaterialTheme.colorScheme
+    val complete = set.isCompleted
+    val foreground = if (complete) palette.normal else colors.primary
+    FlowRow(
+        modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(AppSpacing.cardCorner))
-            .background(MaterialTheme.colorScheme.secondaryContainer)
-            .padding(horizontal = AppSpacing.cardPadding, vertical = AppSpacing.itemGap + AppSpacing.tight)
-    } else {
-        Modifier.fillMaxWidth()
-    }
-    Row(
-        rowModifier,
+            .background(if (complete) palette.normalContainer else colors.surfaceVariant, MaterialTheme.shapes.small)
+            .padding(horizontal = AppSpacing.itemGap, vertical = AppSpacing.tight),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
     ) {
-        Column {
+        Column(Modifier.align(Alignment.CenterVertically).padding(end = AppSpacing.itemGap)) {
             Text(
                 stringResource(R.string.strength_session_set_number, set.setNumber),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (set.isCompleted) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (set.isCompleted) {
-                    MaterialTheme.colorScheme.onSecondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
+                style = MaterialTheme.typography.labelMedium,
+                color = if (complete) foreground else colors.onSurfaceVariant,
             )
             Text(
                 setSummary(set),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (set.isCompleted) {
-                    MaterialTheme.colorScheme.onSecondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
+                style = MaterialTheme.typography.titleMedium,
+                color = if (complete) foreground else colors.onSurface,
             )
         }
-        if (set.isCompleted) {
-            // Completed status chip; tap to undo (keeps the toggle callback).
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.12f))
-                    .clickable { onToggleComplete(set.setNumber, false) }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            ) {
-                Icon(
-                    Icons.Filled.Check,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+        Row(
+            modifier = Modifier
+                .align(Alignment.CenterVertically)
+                .clip(PillShape)
+                .background(if (complete) palette.normal.copy(alpha = 0.12f) else colors.primaryContainer)
+                .toggleable(
+                    value = complete,
+                    role = Role.Checkbox,
+                    onValueChange = { onToggleComplete(set.setNumber, it) },
                 )
-                Spacer(Modifier.size(AppSpacing.tight + AppSpacing.tight))
-                Text(
-                    stringResource(R.string.strength_session_completed_set),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-            }
-        } else {
-            ExpressiveSecondaryButton(
-                text = stringResource(R.string.strength_session_complete_set),
-                onClick = { onToggleComplete(set.setNumber, true) },
+                .sizeIn(minWidth = AppSpacing.touchTarget, minHeight = AppSpacing.touchTarget)
+                .padding(horizontal = AppSpacing.sectionGap, vertical = AppSpacing.itemGap),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight),
+        ) {
+            Icon(
+                if (complete) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = foreground,
+            )
+            Text(
+                stringResource(
+                    if (complete) R.string.strength_session_completed_set else R.string.strength_session_complete_set,
+                ),
+                style = MaterialTheme.typography.labelLarge,
+                color = foreground,
             )
         }
     }
@@ -318,10 +354,11 @@ private fun SetInput(onAddSet: (reps: Int, weightKg: Double?) -> Unit) {
         Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.3f) 1 else 2,
             horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
         ) {
             OutlinedTextField(
                 value = reps,
@@ -329,8 +366,9 @@ private fun SetInput(onAddSet: (reps: Int, weightKg: Double?) -> Unit) {
                 label = { Text(stringResource(R.string.strength_session_reps)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
-                shape = RoundedCornerShape(AppSpacing.cardCorner),
-                modifier = Modifier.weight(1f),
+                shape = MaterialTheme.shapes.small,
+                textStyle = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f).heightIn(min = AppSpacing.buttonHeight),
             )
             OutlinedTextField(
                 value = weight,
@@ -338,15 +376,16 @@ private fun SetInput(onAddSet: (reps: Int, weightKg: Double?) -> Unit) {
                 label = { Text(stringResource(R.string.strength_session_weight)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
-                shape = RoundedCornerShape(AppSpacing.cardCorner),
-                modifier = Modifier.weight(1f),
+                shape = MaterialTheme.shapes.small,
+                textStyle = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f).heightIn(min = AppSpacing.buttonHeight),
             )
         }
-        ExpressivePrimaryButton(
+        ExpressiveSecondaryButton(
             text = stringResource(R.string.strength_session_add_set),
             onClick = {
-                val r = reps.toIntOrNull() ?: return@ExpressivePrimaryButton
-                if (r <= 0) return@ExpressivePrimaryButton
+                val r = reps.toIntOrNull() ?: return@ExpressiveSecondaryButton
+                if (r <= 0) return@ExpressiveSecondaryButton
                 onAddSet(r, weight.toDoubleOrNull())
                 reps = ""
                 weight = ""

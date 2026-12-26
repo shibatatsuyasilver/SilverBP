@@ -9,17 +9,15 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,6 +41,8 @@ import com.silverbp.android.achievements.MedalKind
 import com.silverbp.android.achievements.MedalNotifier
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.settings.UserSettings
+import com.silverbp.android.ui.components.StandardCard
+import com.silverbp.android.ui.theme.AppSpacing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -107,69 +107,63 @@ fun MedalUnlockBannerHost(
                 .padding(12.dp),
             contentAlignment = Alignment.TopCenter,
         ) {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        visibleMedals = emptyList()
-                        offerPrompt = false
-                        onTap()
-                    },
+            StandardCard(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentPadding = AppSpacing.compactCardPadding,
+                onClick = {
+                    visibleMedals = emptyList()
+                    offerPrompt = false
+                    onTap()
+                },
             ) {
-                Column(Modifier.padding(12.dp)) {
-                    val title = if (visibleMedals.size == 1) {
-                        stringResource(R.string.medal_banner_one)
-                    } else {
-                        stringResource(R.string.medal_banner_many, visibleMedals.size)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        visibleMedals.take(3).forEach { m ->
-                            MedalBadge(medal = m, unlocked = true, sizeDp = 36)
-                            Spacer(Modifier.size(6.dp))
-                        }
-                        Column(Modifier.padding(start = 4.dp)) {
-                            Text(
-                                title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            if (visibleMedals.size == 1) {
-                                Text(
-                                    stringResource(visibleMedals.first().displayNameRes),
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            } else {
-                                Text(
-                                    stringResource(R.string.medal_banner_tap_view),
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                        }
-                    }
-                    if (offerPrompt && permLauncher != null) {
+                val title = if (visibleMedals.size == 1) {
+                    stringResource(R.string.medal_banner_one)
+                } else {
+                    stringResource(R.string.medal_banner_many, visibleMedals.size)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    visibleMedals.take(3).forEach { m ->
+                        MedalBadge(medal = m, unlocked = true, sizeDp = 36)
                         Spacer(Modifier.size(6.dp))
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                        ) {
-                            TextButton(onClick = {
-                                coroutineScope.launch {
-                                    settingsRepo.setDidOfferNotificationPrompt(true)
-                                }
-                                offerPrompt = false
-                            }) {
-                                Text(stringResource(R.string.medal_banner_notif_decline))
+                    }
+                    Column(Modifier.padding(start = 4.dp)) {
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (visibleMedals.size == 1) {
+                            Text(
+                                stringResource(visibleMedals.first().displayNameRes),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        } else {
+                            Text(
+                                stringResource(R.string.medal_banner_tap_view),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+                if (offerPrompt && permLauncher != null) {
+                    Spacer(Modifier.size(6.dp))
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(onClick = {
+                            coroutineScope.launch {
+                                settingsRepo.setDidOfferNotificationPrompt(true)
                             }
-                            TextButton(onClick = {
-                                permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                offerPrompt = false
-                            }) {
-                                Text(stringResource(R.string.medal_banner_notif_accept))
-                            }
+                            offerPrompt = false
+                        }) {
+                            Text(stringResource(R.string.medal_banner_notif_decline))
+                        }
+                        TextButton(onClick = {
+                            permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            offerPrompt = false
+                        }) {
+                            Text(stringResource(R.string.medal_banner_notif_accept))
                         }
                     }
                 }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -44,6 +43,7 @@ import com.silverbp.android.core.search.ReadingSearchValidator
 import com.silverbp.android.core.search.ReadingType
 import com.silverbp.android.core.search.ValueRange
 import com.silverbp.android.ui.components.ExpressiveFilterChip
+import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.components.glucoseUnitLabel
 import com.silverbp.android.ui.components.measureContextLabel
 import com.silverbp.android.ui.theme.AppSpacing
@@ -81,6 +81,8 @@ internal fun AdvancedFilterSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.background,
+        shape = MaterialTheme.shapes.extraLarge,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = AppSpacing.screenH)) {
@@ -103,39 +105,42 @@ internal fun AdvancedFilterSheet(
                     )
                 }
                 if (showBp) {
-                    HorizontalDivider()
-                    Text(ReadingType.Bp.label(), style = MaterialTheme.typography.titleLarge)
-                    Choices(
-                        stringResource(R.string.confirm_reading_tag_arm), Arm.entries,
-                        draft.arms, { it.label() },
-                    ) { draft = draft.copy(arms = draft.arms.toggled(it)) }
-                    Choices(
-                        stringResource(R.string.confirm_reading_tag_posture), Posture.entries,
-                        draft.postures, { it.label() },
-                    ) { draft = draft.copy(postures = draft.postures.toggled(it)) }
-                    Choices(
-                        stringResource(R.string.history_search_medication_timing), listOf(null, true, false),
-                        setOf(draft.beforeMedication), { medicationLabel(it) },
-                    ) { draft = draft.copy(beforeMedication = it) }
-                    Choices(
-                        stringResource(R.string.irregular_heartbeat), listOf(null, true, false),
-                        setOf(draft.irregularHeartbeat), { heartbeatLabel(it) },
-                    ) { draft = draft.copy(irregularHeartbeat = it) }
-                    RangeFields(systolic, stringResource(R.string.systolic_full), stringResource(R.string.mmhg))
-                    RangeFields(diastolic, stringResource(R.string.diastolic_full), stringResource(R.string.mmhg))
-                    RangeFields(pulse, stringResource(R.string.pulse), stringResource(R.string.bpm))
+                    StandardCard(verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap)) {
+                        Text(ReadingType.Bp.label(), style = MaterialTheme.typography.titleLarge)
+                        Choices(
+                            stringResource(R.string.confirm_reading_tag_arm), Arm.entries,
+                            draft.arms, { it.label() },
+                        ) { draft = draft.copy(arms = draft.arms.toggled(it)) }
+                        Choices(
+                            stringResource(R.string.confirm_reading_tag_posture), Posture.entries,
+                            draft.postures, { it.label() },
+                        ) { draft = draft.copy(postures = draft.postures.toggled(it)) }
+                        Choices(
+                            stringResource(R.string.history_search_medication_timing), listOf(null, true, false),
+                            setOf(draft.beforeMedication), { medicationLabel(it) },
+                        ) { draft = draft.copy(beforeMedication = it) }
+                        Choices(
+                            stringResource(R.string.irregular_heartbeat), listOf(null, true, false),
+                            setOf(draft.irregularHeartbeat), { heartbeatLabel(it) },
+                        ) { draft = draft.copy(irregularHeartbeat = it) }
+                        RangeFields(systolic, stringResource(R.string.systolic_full), stringResource(R.string.mmhg))
+                        RangeFields(diastolic, stringResource(R.string.diastolic_full), stringResource(R.string.mmhg))
+                        RangeFields(pulse, stringResource(R.string.pulse), stringResource(R.string.bpm))
+                    }
                 }
                 if (showGlucose) {
-                    HorizontalDivider()
-                    Choices(
-                        "${ReadingType.Glucose.label()} · ${stringResource(R.string.context_label)}",
-                        MeasureContext.entries, draft.glucoseContexts, { measureContextLabel(it) },
-                    ) { draft = draft.copy(glucoseContexts = draft.glucoseContexts.toggled(it)) }
-                    RangeFields(glucose, ReadingType.Glucose.label(), glucoseUnitLabel(glucoseUnit))
+                    StandardCard(verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap)) {
+                        Choices(
+                            "${ReadingType.Glucose.label()} · ${stringResource(R.string.context_label)}",
+                            MeasureContext.entries, draft.glucoseContexts, { measureContextLabel(it) },
+                        ) { draft = draft.copy(glucoseContexts = draft.glucoseContexts.toggled(it)) }
+                        RangeFields(glucose, ReadingType.Glucose.label(), glucoseUnitLabel(glucoseUnit))
+                    }
                 }
                 if (showWeight) {
-                    HorizontalDivider()
-                    RangeFields(weight, ReadingType.Weight.label(), weightUnit.label())
+                    StandardCard(verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap)) {
+                        RangeFields(weight, ReadingType.Weight.label(), weightUnit.label())
+                    }
                 }
             }
             Row(
@@ -159,7 +164,7 @@ internal fun AdvancedFilterSheet(
                         )
                     },
                     enabled = valid,
-                    modifier = Modifier.weight(1f).heightIn(min = AppSpacing.touchTarget),
+                    modifier = Modifier.weight(1f).heightIn(min = AppSpacing.buttonHeight),
                 ) { Text(stringResource(R.string.history_search_apply)) }
             }
         }
@@ -179,7 +184,10 @@ private fun <T> Choices(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.tight)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+        ) {
             for (option in options) {
                 ExpressiveFilterChip(
                     label = label(option),
@@ -226,6 +234,8 @@ private fun RangeFields(input: RangeInput, name: String, unit: String) {
                     value = if (minimum) input.min else input.max,
                     onValueChange = { if (minimum) input.min = it else input.max = it },
                     label = { Text(label) },
+                    shape = MaterialTheme.shapes.small,
+                    textStyle = MaterialTheme.typography.bodyLarge,
                     singleLine = true,
                     isError = invalid,
                     keyboardOptions = KeyboardOptions(keyboardType = keyboard),

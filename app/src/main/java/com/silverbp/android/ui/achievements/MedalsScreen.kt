@@ -4,19 +4,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -31,10 +34,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -46,6 +49,7 @@ import com.silverbp.android.achievements.MedalKind
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.theme.AppSpacing
+import com.silverbp.android.ui.theme.LocalSilverBpColors
 import com.silverbp.android.ui.theme.PillShape
 import java.text.NumberFormat
 import java.time.Instant
@@ -67,7 +71,7 @@ fun MedalsScreen(
                 title = stringResource(R.string.medal_screen_title),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.a11y_back))
                     }
                 },
             )
@@ -114,7 +118,7 @@ fun MedalsScreen(
 }
 
 /**
- * One titled section card holding a category's medals as a clean two-column grid
+ * One titled section card holding a category's medals as an adaptive grid
  * of badge tiles. The section header carries a "N / total" earned count chip so
  * progress reads at a glance. Mirrors the Today/UnifiedHistory card idiom
  * (StandardCard surface, rounded tiles, tinted fills, generous spacing).
@@ -136,12 +140,10 @@ private fun CategorySection(
         },
         verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
     ) {
-        // Fixed two-column grid built from Rows so it nests safely inside the
-        // outer verticalScroll (a LazyVerticalGrid would conflict). Each row's
-        // two cells share width evenly; a trailing odd cell gets a Spacer twin.
-        medals.chunked(2).forEach { rowMedals ->
+        val columns = if (LocalDensity.current.fontScale > 1.25f) 1 else 2
+        medals.chunked(columns).forEach { rowMedals ->
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
             ) {
                 rowMedals.forEach { medal ->
@@ -150,10 +152,10 @@ private fun CategorySection(
                         stats = stats,
                         unlockedAtMillis = unlocked[medal],
                         numberFormat = numberFormat,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
-                if (rowMedals.size == 1) {
+                if (rowMedals.size < columns) {
                     Spacer(Modifier.weight(1f))
                 }
             }
@@ -169,15 +171,19 @@ private fun EarnedCountChip(
     numberFormat: NumberFormat,
 ) {
     val complete = total > 0 && earned >= total
-    Box(
+    val palette = LocalSilverBpColors.current
+    val colors = MaterialTheme.colorScheme
+    val tint = if (complete) palette.normal else colors.onPrimaryContainer
+    Row(
         modifier = Modifier
-            .clip(PillShape)
-            .background(
-                if (complete) MaterialTheme.colorScheme.tertiaryContainer
-                else MaterialTheme.colorScheme.surfaceContainerHighest,
-            )
-            .padding(horizontal = AppSpacing.itemGap + AppSpacing.tight, vertical = AppSpacing.tight + 1.dp),
+            .background(if (complete) palette.normalContainer else colors.primaryContainer, PillShape)
+            .padding(horizontal = AppSpacing.sectionGap, vertical = AppSpacing.tight),
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (complete) {
+            Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp), tint = tint)
+        }
         Text(
             stringResource(
                 R.string.medal_progress_label,
@@ -185,9 +191,7 @@ private fun EarnedCountChip(
                 numberFormat.format(total),
             ),
             style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = if (complete) MaterialTheme.colorScheme.onTertiaryContainer
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = tint,
         )
     }
 }
@@ -197,9 +201,7 @@ private fun EarnedCountChip(
  * circular [MedalBadge] centred at top, the medal name below, then either the
  * unlock date (unlocked) or a progress bar + "current / target" label (locked).
  *
- * Locked vs unlocked is distinguished by opacity (the badge itself desaturates)
- * AND a lock glyph overlaid on the badge — never colour alone — so it reads for
- * colour-blind / low-vision users.
+ * Locked badges keep full-contrast labels and a separate lock glyph.
  */
 @Composable
 private fun MedalGridTile(
@@ -210,6 +212,7 @@ private fun MedalGridTile(
     modifier: Modifier = Modifier,
 ) {
     val isUnlocked = unlockedAtMillis != null
+    val palette = LocalSilverBpColors.current
     val dateFormat = remember {
         DateTimeFormatter.ofPattern("yyyy/MM/dd", Locale.getDefault())
             .withZone(ZoneId.systemDefault())
@@ -219,12 +222,12 @@ private fun MedalGridTile(
     Column(
         modifier = modifier
             .heightIn(min = 188.dp)
-            .clip(RoundedCornerShape(AppSpacing.cardCorner))
+            .clip(MaterialTheme.shapes.small)
             .background(
-                if (isUnlocked) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
+                if (isUnlocked) palette.normalContainer
                 else MaterialTheme.colorScheme.surfaceContainerHighest,
             )
-            .padding(AppSpacing.itemGap + AppSpacing.tight),
+            .padding(AppSpacing.itemGap),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
     ) {
@@ -234,7 +237,8 @@ private fun MedalGridTile(
             if (!isUnlocked) {
                 Box(
                     modifier = Modifier
-                        .size(AppSpacing.sectionGap + AppSpacing.itemGap + AppSpacing.tight)
+                        .align(Alignment.BottomEnd)
+                        .size(24.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surface),
                     contentAlignment = Alignment.Center,
@@ -242,7 +246,7 @@ private fun MedalGridTile(
                     Icon(
                         Icons.Filled.Lock,
                         contentDescription = null,
-                        modifier = Modifier.size(AppSpacing.sectionGap),
+                        modifier = Modifier.size(16.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -254,8 +258,6 @@ private fun MedalGridTile(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onSurface,
         )
 
@@ -267,10 +269,10 @@ private fun MedalGridTile(
                     R.string.medal_unlocked_on,
                     dateFormat.format(Instant.ofEpochMilli(unlockedAtMillis!!)),
                 ),
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.tertiary,
+                color = palette.normal,
             )
         } else {
             val (cur, target) = currentAndTarget(medal, stats)
@@ -280,16 +282,18 @@ private fun MedalGridTile(
                     numberFormat.format(cur),
                     numberFormat.format(target),
                 ),
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelSmall,
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.size(AppSpacing.tight))
             LinearProgressIndicator(
                 progress = { progress },
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.outlineVariant,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(CircleShape),
+                    .height(8.dp)
+                    .clip(PillShape),
             )
         }
     }

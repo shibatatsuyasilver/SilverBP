@@ -4,17 +4,19 @@ import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Pause
@@ -39,11 +41,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -54,8 +55,8 @@ import com.silverbp.android.exercise.RunState
 import com.silverbp.android.exercise.SessionLive
 import com.silverbp.android.ui.components.ExpressiveSecondaryButton
 import com.silverbp.android.ui.components.StandardCard
+import com.silverbp.android.ui.exercise.components.StatsCard
 import com.silverbp.android.ui.theme.AppSpacing
-import com.silverbp.android.ui.theme.PillShape
 
 @Composable
 fun ExerciseSessionScreen(
@@ -93,42 +94,50 @@ fun ExerciseSessionScreen(
     }
 
     val current = live!!
-    Box(modifier = Modifier.fillMaxSize()) {
-        SessionMap(
-            live = current,
-            useCanvas = useCanvas,
-            onToggleCanvas = vm::setLiveMapUseCanvas,
-            modifier = Modifier.fillMaxSize(),
-        )
+    val background = if (useCanvas) Modifier.routeGrid() else Modifier.background(MaterialTheme.colorScheme.background)
+    BoxWithConstraints(Modifier.fillMaxSize().then(background).safeDrawingPadding()) {
+        val statsLimit = maxHeight * 0.45f
+        Column(Modifier.fillMaxSize()) {
+            // Bound the stats panel in landscape and at large font scales. The route,
+            // map switch and pause/stop controls remain reachable as text grows.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = statsLimit)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.itemGap),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+            ) {
+                GpsSignalBanner(live = current)
+                StatsCard(
+                    distance = ExerciseMath.formatDistance(current.accumulatedDistanceMeters),
+                    distanceLabel = stringResource(R.string.exercise_distance),
+                    duration = ExerciseMath.formatDuration(current.activeDurationMillis),
+                    durationLabel = stringResource(R.string.exercise_duration),
+                    pace = ExerciseMath.formatPace(current.paceSecPerKm),
+                    paceLabel = stringResource(R.string.exercise_pace),
+                    steps = (current.stepCount ?: 0).toString(),
+                    stepsLabel = stringResource(R.string.exercise_steps),
+                    showSteps = current.kind != ActivityKind.Cycling,
+                    live = true,
+                )
+            }
 
-        SessionStats(
-            live = current,
-            accent = colorForKind(current.kind),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        )
-
-        GpsSignalBanner(
-            live = current,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(top = 92.dp),
-        )
-        SessionControls(
-            isPaused = current.runState != RunState.Running,
-            onPause = vm::pause,
-            onResume = vm::resume,
-            onStop = {
-                if (vm.stop()) onFinished()
-            },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
-        )
+            SessionMap(
+                live = current,
+                useCanvas = useCanvas,
+                onToggleCanvas = vm::setLiveMapUseCanvas,
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            )
+            SessionControls(
+                isPaused = current.runState != RunState.Running,
+                onPause = vm::pause,
+                onResume = vm::resume,
+                onStop = { if (vm.stop()) onFinished() },
+                modifier = Modifier.padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
+            )
+        }
     }
 }
 
@@ -215,8 +224,11 @@ private fun SessionMap(
             onClick = { onToggleCanvas(!useCanvas) },
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .navigationBarsPadding()
-                .padding(start = 16.dp, bottom = 104.dp),
+                .padding(start = AppSpacing.screenH, bottom = AppSpacing.itemGap)
+                .size(54.dp),
+            shape = MaterialTheme.shapes.small,
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         ) {
             Icon(
                 imageVector = if (useCanvas) Icons.Filled.Map else Icons.Filled.Timeline,
@@ -228,7 +240,7 @@ private fun SessionMap(
         if (!useCanvas && live.routePoints.isEmpty()) {
             Surface(
                 modifier = Modifier.align(Alignment.Center),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                color = MaterialTheme.colorScheme.surface,
                 shape = MaterialTheme.shapes.small,
                 tonalElevation = 4.dp,
             ) {
@@ -255,78 +267,6 @@ private fun SessionLoading() {
 }
 
 @Composable
-private fun SessionStats(live: SessionLive, accent: Color, modifier: Modifier = Modifier) {
-    // One floating overlay over the full-screen map. This replaces the old lower
-    // card section so the session reads as a single live map, not stacked screens.
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
-        shape = MaterialTheme.shapes.medium,
-        tonalElevation = 6.dp,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(42.dp)
-                    .background(accent, PillShape),
-            )
-            StatCell(
-                value = ExerciseMath.formatDistance(live.accumulatedDistanceMeters),
-                label = stringResource(R.string.exercise_distance),
-                modifier = Modifier.weight(1f),
-            )
-            StatCell(
-                value = ExerciseMath.formatDuration(live.activeDurationMillis),
-                label = stringResource(R.string.exercise_duration),
-                modifier = Modifier.weight(1f),
-            )
-            StatCell(
-                value = ExerciseMath.formatPace(live.paceSecPerKm),
-                label = stringResource(R.string.exercise_pace),
-                modifier = Modifier.weight(1f),
-            )
-            // Cycling has no step sensor; omit the steps cell so it doesn't show 0.
-            if (live.kind != ActivityKind.Cycling) {
-                StatCell(
-                    value = (live.stepCount ?: 0).toString(),
-                    label = stringResource(R.string.exercise_steps),
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun StatCell(value: String, label: String, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Text(
-            value,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-        )
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
 private fun SessionControls(
     isPaused: Boolean,
     onPause: () -> Unit,
@@ -336,24 +276,29 @@ private fun SessionControls(
 ) {
     Row(
         modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
     ) {
-        // Pause/resume — Expressive lime CTA with the signature press shape-morph.
-        ExpressiveSecondaryButton(
-            text = stringResource(if (isPaused) R.string.exercise_resume else R.string.exercise_pause),
+        val action = Modifier.weight(1f).heightIn(min = 66.dp)
+        val padding = PaddingValues(horizontal = AppSpacing.itemGap, vertical = AppSpacing.sectionGap)
+        Button(
             onClick = if (isPaused) onResume else onPause,
-            icon = if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-            modifier = Modifier.weight(1f),
-            fillWidth = true,
-        )
-        // Stop — destructive, so it keeps the error role (not an Expressive CTA
-        // colour). Restyled to the same 56dp Expressive pill shape + tokens.
+            modifier = action,
+            shape = MaterialTheme.shapes.medium,
+            contentPadding = padding,
+        ) {
+            Icon(if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause, null)
+            Spacer(Modifier.size(AppSpacing.itemGap))
+            Text(
+                stringResource(if (isPaused) R.string.exercise_resume else R.string.exercise_pause),
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center,
+            )
+        }
         Button(
             onClick = onStop,
-            shape = PillShape,
-            modifier = Modifier
-                .weight(1f)
-                .height(56.dp),
+            modifier = action,
+            shape = MaterialTheme.shapes.medium,
+            contentPadding = padding,
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.error,
                 contentColor = MaterialTheme.colorScheme.onError,
@@ -363,7 +308,8 @@ private fun SessionControls(
             Spacer(Modifier.size(AppSpacing.itemGap))
             Text(
                 stringResource(R.string.exercise_stop),
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center,
             )
         }
     }

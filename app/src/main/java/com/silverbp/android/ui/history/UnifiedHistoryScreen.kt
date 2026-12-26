@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,22 +21,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,16 +45,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
@@ -69,6 +68,7 @@ import com.silverbp.android.core.WeightUnit
 import com.silverbp.android.core.search.ReadingType
 import com.silverbp.android.ui.components.ReadingStatus
 import com.silverbp.android.ui.components.ReadingStatusLabel
+import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.components.categoryLabel
 import com.silverbp.android.ui.components.classify
 import com.silverbp.android.ui.components.formatGlucoseValue
@@ -79,10 +79,10 @@ import com.silverbp.android.ui.components.statusFor
 import com.silverbp.android.ui.theme.AppSpacing
 import com.silverbp.android.ui.theme.LocalSilverBpColors
 import com.silverbp.android.ui.theme.MetricAccent
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 /** Shared search header and daily timeline. Keep the input mounted during reloads and empty results. */
 @Composable
@@ -312,12 +312,7 @@ fun UnifiedHistoryFilterAction(vm: UnifiedHistoryViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     var showFilterMenu by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { showFilterMenu = true }) {
-            Icon(
-                Icons.Filled.FilterList,
-                contentDescription = stringResource(R.string.a11y_filter_readings),
-            )
-        }
+        RangeFilterButton(state.range, state.sort) { showFilterMenu = true }
         HistoryFilterMenu(
             expanded = showFilterMenu,
             onDismiss = { showFilterMenu = false },
@@ -361,39 +356,42 @@ private fun CombinedDaySectionCard(
     Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
         DaySectionHeader(title = dateLabel, count = totalCount, onOpenDay = onOpenDay)
 
-        // Blood-pressure rows (each its own surface card, matching iOS).
-        group.bpReadings.forEach { reading ->
-            BpReadingRow(
-                reading = reading,
-                showNote = showNotes,
-                guideline = guideline,
-                showDetails = showDetails,
-                onClick = { onEditBp(reading) },
-                onLongClick = { onLongPressBp(reading) },
-            )
-        }
+        ReadingGroup {
+            group.bpReadings.forEachIndexed { index, reading ->
+                if (index > 0) ReadingDivider()
+                BpReadingRow(
+                    reading = reading,
+                    showNote = showNotes,
+                    guideline = guideline,
+                    showDetails = showDetails,
+                    onClick = { onEditBp(reading) },
+                    onLongClick = { onLongPressBp(reading) },
+                )
+            }
 
-        // Blood-glucose rows.
-        group.glucoseReadings.forEach { reading ->
-            GlucoseReadingRow(
-                reading = reading,
-                showNote = showNotes,
-                unit = glucoseUnit,
-                unitLabel = unitLabel,
-                onClick = { onEditGlucose(reading) },
-                onLongClick = { onLongPressGlucose(reading) },
-            )
-        }
+            group.glucoseReadings.forEachIndexed { index, reading ->
+                if (index > 0 || group.bpReadings.isNotEmpty()) ReadingDivider()
+                GlucoseReadingRow(
+                    reading = reading,
+                    showNote = showNotes,
+                    unit = glucoseUnit,
+                    unitLabel = unitLabel,
+                    onClick = { onEditGlucose(reading) },
+                    onLongClick = { onLongPressGlucose(reading) },
+                )
+            }
 
-        // Body-weight rows (no BMI band — owner decision).
-        group.weightReadings.forEach { reading ->
-            WeightReadingRow(
-                reading = reading,
-                unit = weightFilterUnit ?: reading.displayUnit,
-                showNote = showNotes,
-                onClick = { onEditWeight(reading) },
-                onLongClick = { onLongPressWeight(reading) },
-            )
+            // Body-weight rows (no BMI band — owner decision).
+            group.weightReadings.forEachIndexed { index, reading ->
+                if (index > 0 || group.bpReadings.isNotEmpty() || group.glucoseReadings.isNotEmpty()) ReadingDivider()
+                WeightReadingRow(
+                    reading = reading,
+                    unit = weightFilterUnit ?: reading.displayUnit,
+                    showNote = showNotes,
+                    onClick = { onEditWeight(reading) },
+                    onLongClick = { onLongPressWeight(reading) },
+                )
+            }
         }
     }
 }
@@ -426,32 +424,17 @@ private fun DaySectionHeader(title: String, count: Int, onOpenDay: () -> Unit) {
     }
 }
 
-/** Wrap the pulse or measurement context below long status labels when space is tight. */
-@OptIn(ExperimentalLayoutApi::class)
+/** One bordered surface per date. Each measurement retains its own edit and delete actions. */
 @Composable
-internal fun HistoryStatusRow(categoryText: String, status: ReadingStatus, contextText: String?) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-        verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
-        itemVerticalAlignment = Alignment.CenterVertically,
-    ) {
-        ReadingStatusLabel(text = categoryText, status = status, pill = true)
-        if (contextText != null) {
-            Text(
-                text = contextText,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+internal fun ReadingGroup(content: @Composable () -> Unit) {
+    StandardCard(contentPadding = 0.dp, verticalArrangement = Arrangement.Top) { content() }
 }
 
-/**
- * The shared visual chrome for one timeline record, styled as a surface card to
- * match the iOS MergedTimelineRow: a leading tinted type-icon tile, a small type
- * label, time, value, unit, status badge and chevron. Callers supply the classification, label and formatted text;
- * this composable owns no data or behaviour beyond the click wiring it is handed.
- */
+@Composable
+internal fun ReadingDivider() {
+    HorizontalDivider(modifier = Modifier.padding(horizontal = AppSpacing.compactCardPadding))
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun TimelineRecordRow(
@@ -469,90 +452,89 @@ private fun TimelineRecordRow(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+    val colors = MaterialTheme.colorScheme
+    val editLabel = stringResource(R.string.a11y_view_reading_details)
+    val deleteLabel = if (onLongClick != null) stringResource(R.string.action_delete) else null
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .combinedClickable(
+                role = Role.Button,
+                onClickLabel = editLabel,
+                onClick = onClick,
+                onLongClickLabel = deleteLabel,
+                onLongClick = onLongClick,
+            )
+            .heightIn(min = 84.dp)
+            .padding(horizontal = AppSpacing.compactCardPadding, vertical = AppSpacing.sectionGap),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = AppSpacing.touchTarget + 26.dp)
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-                .semantics(mergeDescendants = true) { role = Role.Button }
-                .padding(horizontal = 14.dp, vertical = 13.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            modifier = Modifier.size(42.dp)
+                .background(LocalSilverBpColors.current.metricContainer(tint), MaterialTheme.shapes.small),
+            contentAlignment = Alignment.Center,
         ) {
-            // The tile identifies the metric independently of the reading status.
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(LocalSilverBpColors.current.metricContainer(tint)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(26.dp),
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+        }
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val scale = LocalDensity.current.fontScale
+            val stack = maxWidth < 210.dp * scale || (categoryText?.length ?: 0) > 12
+            val value: @Composable () -> Unit = {
+                Text(
+                    listOfNotNull(typeLabel, contextText).joinToString(" · "),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
                 )
-            }
-
-            Spacer(Modifier.size(AppSpacing.itemGap + AppSpacing.tight))
-
-            // MIDDLE: type label, value + unit, status badge.
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(typeLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(timeText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                FlowRow(
-                    itemVerticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight),
-                ) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight)) {
                     Text(
                         valueText,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.headlineLarge,
+                        modifier = Modifier.alignByBaseline(),
+                        maxLines = 1,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = 27.sp),
                     )
                     if (unitText.isNotEmpty()) {
                         Text(
                             unitText,
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 2.dp),
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.alignByBaseline(),
                         )
                     }
                 }
+            }
+            val metadata: @Composable () -> Unit = {
+                Text(timeText, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                 if (categoryText != null && status != null) {
-                    HistoryStatusRow(categoryText, status, contextText)
-                }
-                if (details != null) {
-                    Text(details, style = MaterialTheme.typography.bodyMedium)
-                }
-                if (!note.isNullOrBlank()) {
-                    Text(
-                        note,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    ReadingStatusLabel(categoryText, status, pill = true)
                 }
             }
-
-            Spacer(Modifier.size(AppSpacing.itemGap))
-
-            Icon(
-                Icons.AutoMirrored.Filled.NavigateNext,
-                contentDescription = stringResource(R.string.a11y_view_reading_details),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.tight)) {
+                if (stack) {
+                    value()
+                    FlowRow(
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                    ) { metadata() }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight),
+                    ) {
+                        Column(Modifier.weight(1f)) { value() }
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
+                        ) { metadata() }
+                    }
+                }
+                if (details != null) Text(details, style = MaterialTheme.typography.bodyMedium)
+                if (!note.isNullOrBlank()) {
+                    Text(note, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
+        Icon(Icons.AutoMirrored.Filled.NavigateNext, contentDescription = null, tint = colors.onSurfaceVariant)
     }
 }
 

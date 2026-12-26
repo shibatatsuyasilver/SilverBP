@@ -1,9 +1,6 @@
 package com.silverbp.android.ui.confirm
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +12,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -24,19 +20,15 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,38 +48,33 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.silverbp.android.R
 import com.silverbp.android.capture.WeightCaptureSessionHolder
-import com.silverbp.android.core.Member
+import com.silverbp.android.core.WeightCategory
+import com.silverbp.android.core.WeightGuideline
 import com.silverbp.android.core.WeightReading
 import com.silverbp.android.core.WeightSource
 import com.silverbp.android.core.WeightUnit
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.ui.components.AppTopBar
-import com.silverbp.android.ui.components.CalendarDatePicker
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.MetricValue
-import com.silverbp.android.ui.components.SegmentedControl
+import com.silverbp.android.ui.components.ReadingStatusLabel
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.components.WeightPickerField
-import com.silverbp.android.ui.member.MemberPalette
+import com.silverbp.android.ui.components.statusFor
+import com.silverbp.android.ui.components.weightCategoryLabel
 import com.silverbp.android.ui.theme.AppSpacing
 import com.silverbp.android.ui.theme.LocalSilverBpColors
-import com.silverbp.android.ui.theme.PillShape
 import com.silverbp.android.ui.theme.MetricAccent
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
+import com.silverbp.android.ui.theme.PillShape
 import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
- * Editable confirm form for a body-weight reading — the weight analogue of
- * [ConfirmGlucoseScreen] (manual entry only this phase; no camera/photo). Numeric
- * value with a kg ↔ lb toggle that honours the unit the value was entered in,
+ * Confirm or edit a captured or manually entered weight. The form includes a
+ * kg ↔ lb toggle that honours the unit the value was entered in,
  * date/time, per-reading member attribution, and a note. Canonical storage is
  * always kilograms ([WeightReading.kgFrom] / [WeightReading.valueIn]); the initial
  * display unit comes from [com.silverbp.android.settings.UserSettings.weightUnit].
@@ -295,16 +282,19 @@ fun ConfirmWeightScreen(
                 )
             }
 
-            // HERO — the captured weight value + unit, surfaced as a tinted-tile
-            // StandardCard mirroring the Today screen's weight mini card.
+            val owner = activeMembers.readingOwner(draft.memberId)
+            val bmi = draft.parsedValue?.takeIf { draft.isValid }?.let {
+                WeightGuideline.bmi(WeightReading.kgFrom(it, draft.displayUnit), owner?.heightCm)
+            }
             WeightValueHero(
+                category = bmi?.let { WeightGuideline.classify(it) },
                 valueText = draft.valueText,
                 unit = draft.displayUnit,
                 showLowConfidence = draft.showLowConfidence,
                 confidencePercent = (draft.confidence * 100).toInt(),
             )
 
-            StandardCard(title = stringResource(R.string.weight_value_label)) {
+            StandardCard(verticalArrangement = Arrangement.Top) {
                 // Weight wheel (required — no Clear). Stores canonical kg; the
                 // draft holds the value as display-unit text, so we convert on
                 // each side. The unit comes from the toggle below.
@@ -327,11 +317,17 @@ fun ConfirmWeightScreen(
                 )
                 HorizontalDivider()
                 UnitToggleRow(
+                    label = stringResource(R.string.weight_unit_label),
+                    options = listOf(
+                        WeightUnit.Kg to stringResource(R.string.weight_unit_kg),
+                        WeightUnit.Lb to stringResource(R.string.weight_unit_lb),
+                    ),
                     unit = draft.displayUnit,
                     onSelect = { draft = draft.convertedTo(it) },
                 )
                 HorizontalDivider()
                 TimestampRow(
+                    saveLabel = stringResource(R.string.weight_save),
                     timestamp = draft.timestamp,
                     onSetTimestamp = { newTs -> draft = draft.copy(timestamp = newTs) },
                 )
@@ -351,6 +347,7 @@ fun ConfirmWeightScreen(
 
             StandardCard(title = stringResource(R.string.weight_note_label)) {
                 OutlinedTextField(
+                    shape = MaterialTheme.shapes.small,
                     value = draft.note,
                     onValueChange = { v -> draft = draft.copy(note = v) },
                     modifier = Modifier.fillMaxWidth(),
@@ -406,6 +403,7 @@ fun ConfirmWeightScreen(
  */
 @Composable
 private fun WeightValueHero(
+    category: WeightCategory?,
     valueText: String,
     unit: WeightUnit,
     showLowConfidence: Boolean = false,
@@ -437,6 +435,9 @@ private fun WeightValueHero(
             }
             Spacer(Modifier.size(AppSpacing.sectionGap))
             MetricValue(valueText.ifBlank { "—" }, unitLabel, modifier = Modifier.weight(1f))
+        }
+        if (category != null) {
+            ReadingStatusLabel(weightCategoryLabel(category), statusFor(category), pill = true)
         }
         if (showLowConfidence) {
             LowConfidenceBadge(confidencePercent)
@@ -581,155 +582,3 @@ private val NullableUuidSaver: Saver<UUID?, String> = Saver(
     save = { it?.toString() },
     restore = { runCatching { UUID.fromString(it) }.getOrNull() },
 )
-
-@Composable
-private fun UnitToggleRow(unit: WeightUnit, onSelect: (WeightUnit) -> Unit) {
-    val options = listOf(
-        WeightUnit.Kg to stringResource(R.string.weight_unit_kg),
-        WeightUnit.Lb to stringResource(R.string.weight_unit_lb),
-    )
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            stringResource(R.string.weight_unit_label),
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        SegmentedControl(
-            options = options.map { it.second },
-            selectedIndex = options.indexOfFirst { it.first == unit }.coerceAtLeast(0),
-            onSelect = { idx -> onSelect(options[idx].first) },
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TimestampRow(
-    timestamp: Instant,
-    onSetTimestamp: (Instant) -> Unit,
-) {
-    val zone = remember { ZoneId.systemDefault() }
-    val fmt = remember {
-        DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm", Locale.TAIWAN).withZone(zone)
-    }
-    var showDate by remember { mutableStateOf(false) }
-    var showTime by remember { mutableStateOf(false) }
-    var pendingDate by remember { mutableStateOf<LocalDate?>(null) }
-
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            stringResource(R.string.confirm_reading_timestamp_label),
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        OutlinedButton(onClick = { showDate = true }) {
-            Text(fmt.format(timestamp))
-        }
-    }
-
-    if (showDate) {
-        CalendarDatePicker(timestamp.atZone(zone).toLocalDate(), onDismiss = { showDate = false }) {
-            pendingDate = it
-            showDate = false
-            showTime = true
-        }
-    }
-
-    if (showTime) {
-        val current = remember { timestamp.atZone(zone).toLocalTime() }
-        val state = rememberTimePickerState(
-            initialHour = current.hour,
-            initialMinute = current.minute,
-            is24Hour = true,
-        )
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showTime = false }) {
-            Card(modifier = Modifier.padding(16.dp)) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    TimePicker(state = state)
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        TextButton(onClick = { showTime = false }) {
-                            Text(stringResource(R.string.cancel))
-                        }
-                        TextButton(onClick = {
-                            val date = pendingDate ?: timestamp.atZone(zone).toLocalDate()
-                            val newTs = LocalDateTime.of(date, LocalTime.of(state.hour, state.minute))
-                                .atZone(zone)
-                                .toInstant()
-                            onSetTimestamp(newTs)
-                            showTime = false
-                            pendingDate = null
-                        }) { Text(stringResource(R.string.weight_save)) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Horizontal row of selectable member avatars to attribute THIS reading. */
-@Composable
-private fun MemberAttributionRow(
-    members: List<Member>,
-    selectedId: String,
-    onSelect: (String) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        members.forEach { member ->
-            val id = member.id.toString()
-            val selected = id == selectedId
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { onSelect(id) }
-                    .padding(4.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(MemberPalette.colorFor(member.colorIndex))
-                        .then(
-                            if (selected) {
-                                Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                            } else Modifier,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        member.displayName.ifBlank { stringResource(R.string.member_me) }.take(1).uppercase(),
-                        color = MemberPalette.onColor,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                Spacer(Modifier.size(4.dp))
-                Text(
-                    member.displayName.ifBlank { stringResource(R.string.member_me) },
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
-        }
-    }
-}

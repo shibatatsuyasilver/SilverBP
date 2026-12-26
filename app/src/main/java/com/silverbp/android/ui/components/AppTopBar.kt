@@ -1,6 +1,7 @@
 package com.silverbp.android.ui.components
 
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -9,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.silverbp.android.ui.theme.SilverBpTheme
@@ -22,16 +24,23 @@ fun AppTopBar(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
+    val titleStyle = if (navigationIcon == null) {
+        MaterialTheme.typography.headlineLarge
+    } else {
+        MaterialTheme.typography.headlineMedium
+    }
     TopAppBar(
         title = {
             Text(
                 text = title,
                 modifier = Modifier.semantics { heading() },
-                style = if (navigationIcon == null) {
-                    MaterialTheme.typography.headlineLarge
-                } else {
-                    MaterialTheme.typography.headlineMedium
-                },
+                style = titleStyle,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = MaterialTheme.typography.titleSmall.fontSize,
+                    maxFontSize = titleStyle.fontSize,
+                ),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         },
         modifier = modifier,

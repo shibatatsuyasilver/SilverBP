@@ -3,6 +3,7 @@ package com.silverbp.android.ui.strength
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,9 +11,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -25,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -34,6 +36,8 @@ import com.silverbp.android.exercise.ExerciseMath
 import com.silverbp.android.strength.DifficultyFeedback
 import com.silverbp.android.ui.components.ExpressiveFilterChip
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
+import com.silverbp.android.ui.components.HeroCard
+import com.silverbp.android.ui.components.HeroPulsePill
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.exercise.PostWorkoutBpCard
 import com.silverbp.android.ui.theme.AppSpacing
@@ -84,50 +88,39 @@ fun WorkoutSummaryScreen(
             fontWeight = FontWeight.Bold,
         )
 
-        StandardCard {
+        HeroCard {
             Text(
                 stringResource(R.string.strength_summary_total_sets, live.completedSets),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.headlineLarge,
             )
-            Text(
-                stringResource(
+            HeroPulsePill(
+                text = stringResource(
                     R.string.strength_summary_duration,
                     ExerciseMath.formatDuration(System.currentTimeMillis() - live.startedAtMillis),
                 ),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                icon = Icons.Filled.Timer,
             )
         }
 
-        Text(
-            stringResource(R.string.strength_summary_feeling),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
-
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-        ) {
-            ExpressiveFilterChip(
-                label = stringResource(R.string.strength_summary_too_easy),
-                selected = selected == DifficultyFeedback.TooEasy,
-                onClick = { selected = DifficultyFeedback.TooEasy },
-                modifier = Modifier.weight(1f),
+        StandardCard(title = stringResource(R.string.strength_summary_feeling)) {
+            val options = listOf(
+                DifficultyFeedback.TooEasy to stringResource(R.string.strength_summary_too_easy),
+                DifficultyFeedback.JustRight to stringResource(R.string.strength_summary_just_right),
+                DifficultyFeedback.TooHard to stringResource(R.string.strength_summary_too_hard),
             )
-            ExpressiveFilterChip(
-                label = stringResource(R.string.strength_summary_just_right),
-                selected = selected == DifficultyFeedback.JustRight,
-                onClick = { selected = DifficultyFeedback.JustRight },
-                modifier = Modifier.weight(1f),
-            )
-            ExpressiveFilterChip(
-                label = stringResource(R.string.strength_summary_too_hard),
-                selected = selected == DifficultyFeedback.TooHard,
-                onClick = { selected = DifficultyFeedback.TooHard },
-                modifier = Modifier.weight(1f),
-            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+            ) {
+                options.forEach { (difficulty, label) ->
+                    ExpressiveFilterChip(
+                        label = label,
+                        selected = selected == difficulty,
+                        onClick = { selected = difficulty },
+                    )
+                }
+            }
         }
 
         PostWorkoutBpCard(
@@ -143,7 +136,7 @@ fun WorkoutSummaryScreen(
                 onClick = { vm.discard(onDiscard) },
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 56.dp),
+                    .heightIn(min = AppSpacing.buttonHeight),
                 shape = PillShape,
                 enabled = !saving,
             ) { Text(stringResource(R.string.strength_summary_discard)) }

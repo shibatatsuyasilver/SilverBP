@@ -1,10 +1,7 @@
 package com.silverbp.android.ui.settings
 
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -13,33 +10,35 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Card
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -49,7 +48,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,11 +59,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -82,15 +80,20 @@ import com.silverbp.android.settings.AppLanguage
 import com.silverbp.android.settings.AppThemeMode
 import com.silverbp.android.settings.LocaleHelper
 import com.silverbp.android.ui.coach.formatTime
+import com.silverbp.android.ui.components.AppTopBar
+import com.silverbp.android.ui.components.ExpressiveFilterChip
 import com.silverbp.android.ui.components.GuidelineStandard
 import com.silverbp.android.ui.components.NavListRow
 import com.silverbp.android.ui.components.RadioListRow
+import com.silverbp.android.ui.components.ReadingStatus
+import com.silverbp.android.ui.components.ReadingStatusLabel
+import com.silverbp.android.ui.components.SegmentedControl
 import com.silverbp.android.ui.components.SettingsDivider
 import com.silverbp.android.ui.components.SettingsGroup
 import com.silverbp.android.ui.components.StandardCard
+import com.silverbp.android.ui.components.SwitchListRow
 import com.silverbp.android.ui.member.MemberEditorSheet
 import com.silverbp.android.ui.theme.AppSpacing
-import com.silverbp.android.ui.theme.ForgePrimary
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import kotlinx.coroutines.launch
@@ -162,8 +165,8 @@ fun SettingsScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.tab_settings)) },
+            AppTopBar(
+                title = stringResource(R.string.tab_settings),
                 navigationIcon = {
                     IconButton(onClick = onClose) {
                         Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cancel))
@@ -177,46 +180,42 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
-            // Appearance — app color theme (System / Light / Dark)
-            SettingsGroup(title = stringResource(R.string.settings_appearance_title)) {
-                AppThemeMode.entries.forEachIndexed { index, mode ->
-                    val labelRes = when (mode) {
-                        AppThemeMode.System -> R.string.settings_theme_system
-                        AppThemeMode.Light -> R.string.settings_theme_light
-                        AppThemeMode.Dark -> R.string.settings_theme_dark
-                    }
-                    if (index > 0) SettingsDivider()
-                    RadioListRow(
-                        title = stringResource(labelRes),
-                        selected = state.appThemeMode == mode,
-                        onClick = { vm.setAppThemeMode(mode) },
-                    )
-                }
+            StandardCard(contentPadding = AppSpacing.compactCardPadding) {
+                SettingsHeading(Icons.Filled.LightMode, stringResource(R.string.settings_appearance_title))
+                val modes = AppThemeMode.entries
+                SegmentedControl(
+                    options = modes.map { mode ->
+                        stringResource(when (mode) {
+                            AppThemeMode.System -> R.string.settings_theme_system
+                            AppThemeMode.Light -> R.string.settings_theme_light
+                            AppThemeMode.Dark -> R.string.settings_theme_dark
+                        })
+                    },
+                    selectedIndex = modes.indexOf(state.appThemeMode),
+                    onSelect = { vm.setAppThemeMode(modes[it]) },
+                )
             }
 
-            // App language — framework per-app locale (System / English / 繁體中文).
-            // The value is read from LocaleManager, not `state` (it isn't persisted
-            // in DataStore); selecting one recreates the Activity so this recomposes
-            // with the new current language.
-            SettingsGroup(title = stringResource(R.string.settings_language_section)) {
-                val currentLang = LocaleHelper.current(context)
-                AppLanguage.entries.forEachIndexed { index, lang ->
-                    val labelRes = when (lang) {
-                        AppLanguage.System -> R.string.settings_language_system
-                        AppLanguage.English -> R.string.settings_language_english
-                        AppLanguage.TraditionalChinese -> R.string.settings_language_zh_tw
-                    }
-                    if (index > 0) SettingsDivider()
-                    RadioListRow(
-                        title = stringResource(labelRes),
-                        selected = currentLang == lang,
-                        onClick = { vm.setAppLanguage(context, lang) },
-                    )
-                }
+            // LocaleManager owns the current language and recreates the activity on change.
+            StandardCard(contentPadding = AppSpacing.compactCardPadding) {
+                SettingsHeading(Icons.Filled.Language, stringResource(R.string.settings_language_section))
+                val languages = AppLanguage.entries
+                SegmentedControl(
+                    options = languages.map { lang ->
+                        stringResource(when (lang) {
+                            AppLanguage.System -> R.string.settings_language_system
+                            AppLanguage.English -> R.string.settings_language_english
+                            AppLanguage.TraditionalChinese -> R.string.settings_language_zh_tw
+                        })
+                    },
+                    selectedIndex = languages.indexOf(LocaleHelper.current(context)),
+                    onSelect = { vm.setAppLanguage(context, languages[it]) },
+                )
             }
 
             // Profile (個人檔案) — per-member age/height/sex/target weight. Lives on
@@ -247,12 +246,11 @@ fun SettingsScreen(
                 // Coach nickname — how the coach addresses the user (mirrors
                 // onboarding capture). Stored in UserSettings (DataStore), so it
                 // stays an inline field rather than the member-editor sheet.
-                Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                Column(Modifier.padding(AppSpacing.itemGap), verticalArrangement = Arrangement.spacedBy(AppSpacing.tight)) {
                     Text(
                         stringResource(R.string.settings_user_nickname_label),
-                        fontWeight = FontWeight.Medium,
+                        style = MaterialTheme.typography.titleSmall,
                     )
-                    Spacer(Modifier.size(4.dp))
                     OutlinedTextField(
                         value = state.userNickname,
                         onValueChange = { vm.setUserNickname(it) },
@@ -264,29 +262,30 @@ fun SettingsScreen(
                     )
                     Text(
                         stringResource(R.string.settings_user_nickname_help),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
 
                 SettingsDivider()
 
-                // App-wide weight display unit (kg/lb). Canonical storage is kg;
-                // this only changes rendering. Mirrors the App-language radio idiom.
-                Text(
-                    stringResource(R.string.weight_unit_setting),
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                )
-                RadioListRow(
-                    title = stringResource(R.string.weight_unit_kg),
-                    selected = state.weightUnit == "kg",
-                    onClick = { vm.setWeightUnit("kg") },
-                )
-                RadioListRow(
-                    title = stringResource(R.string.weight_unit_lb),
-                    selected = state.weightUnit == "lb",
-                    onClick = { vm.setWeightUnit("lb") },
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(AppSpacing.itemGap),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                ) {
+                    Text(
+                        stringResource(R.string.weight_unit_setting),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    SegmentedControl(
+                        options = listOf(stringResource(R.string.weight_unit_kg), stringResource(R.string.weight_unit_lb)),
+                        selectedIndex = if (state.weightUnit == "lb") 1 else 0,
+                        onSelect = { vm.setWeightUnit(if (it == 1) "lb" else "kg") },
+                        modifier = Modifier.weight(1.2f),
+                    )
+                }
             }
 
             // Hypertension guideline. The four guidelines collapse into two
@@ -295,50 +294,37 @@ fun SettingsScreen(
             // (pendingStandard) that spells out the differing threshold and that
             // every reading is re-graded — switching silently would change every
             // reading's category/color with no explanation.
-            SettingsGroup(title = stringResource(R.string.guideline_section)) {
-                val currentStandard = GuidelineStandard.of(state.guideline)
-                GuidelineStandard.entries.forEachIndexed { index, std ->
-                    if (index > 0) SettingsDivider()
-                    RadioListRow(
-                        title = stringResource(std.labelRes),
-                        selected = std == currentStandard,
-                        onClick = { if (std != currentStandard) pendingStandard = std },
-                    )
-                }
+            StandardCard(contentPadding = AppSpacing.compactCardPadding) {
+                SettingsHeading(Icons.Filled.Favorite, stringResource(R.string.guideline_section))
+                GuidelineOptions(GuidelineStandard.of(state.guideline)) { pendingStandard = it }
             }
 
             // ===== Chat settings (applies to all backends) =====
-            StandardCard(title = stringResource(R.string.settings_chat_section)) {
-                ToggleRow(
-                    label = stringResource(R.string.settings_chat_include_records),
+            SettingsGroup(title = stringResource(R.string.settings_chat_section)) {
+                SwitchListRow(
+                    title = stringResource(R.string.settings_chat_include_records),
+                    subtitle = stringResource(R.string.settings_chat_include_records_help),
                     checked = state.chatIncludeRecordsContext,
-                    onChange = vm::setChatIncludeRecordsContext,
-                )
-                Text(
-                    stringResource(R.string.settings_chat_include_records_help),
-                    style = MaterialTheme.typography.bodySmall,
+                    onCheckedChange = vm::setChatIncludeRecordsContext,
                 )
             }
 
             // Coach
-            StandardCard(title = stringResource(R.string.coach_settings_section)) {
-                ToggleRow(
-                    label = stringResource(R.string.coach_settings_enable),
+            SettingsGroup(title = stringResource(R.string.coach_settings_section)) {
+                SwitchListRow(
+                    title = stringResource(R.string.coach_settings_enable),
+                    subtitle = stringResource(R.string.coach_settings_enable_hint),
                     checked = state.enableCoach,
-                    onChange = vm::setEnableCoach,
-                )
-                Text(
-                    stringResource(R.string.coach_settings_enable_hint),
-                    style = MaterialTheme.typography.bodySmall,
+                    onCheckedChange = vm::setEnableCoach,
                 )
                 if (state.enableCoach) {
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    SettingsDivider()
                     SleepTrackingRow(
                         enabled = state.sleepTrackingEnabled,
                         onEnable = { vm.onSleepGrantResult(it) },
                         onDisable = vm::disableSleepTracking,
                     )
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    SettingsDivider()
                     DietTrackingRow(
                         enabled = state.dietTrackingEnabled,
                         onEnable = { vm.onDietGrantResult(it) },
@@ -350,24 +336,21 @@ fun SettingsScreen(
             // Coach daily reminder — time + weekday selection. Defaults reproduce
             // the legacy daily-07:00 behaviour. Only meaningful while Coach is on.
             if (state.enableCoach) {
-                StandardCard(title = stringResource(R.string.coach_reminder_section)) {
-                    ToggleRow(
-                        label = stringResource(R.string.coach_reminder_enable),
+                SettingsGroup(title = stringResource(R.string.coach_reminder_section)) {
+                    SwitchListRow(
+                        title = stringResource(R.string.coach_reminder_enable),
+                        subtitle = stringResource(R.string.coach_reminder_enable_hint),
                         checked = state.reminderEnabled,
-                        onChange = vm::setReminderEnabled,
-                    )
-                    Text(
-                        stringResource(R.string.coach_reminder_enable_hint),
-                        style = MaterialTheme.typography.bodySmall,
+                        onCheckedChange = vm::setReminderEnabled,
                     )
                     if (state.reminderEnabled) {
-                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        SettingsDivider()
                         ReminderTimeRow(
                             hour = state.reminderHour,
                             minute = state.reminderMinute,
                             onChange = { h, m -> vm.setReminderTime(h, m) },
                         )
-                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        SettingsDivider()
                         ReminderDaysRow(
                             mask = state.reminderDaysMask,
                             onChange = vm::setReminderDaysMask,
@@ -377,11 +360,11 @@ fun SettingsScreen(
             }
 
             // Integrations
-            StandardCard(title = stringResource(R.string.integration_section)) {
-                ToggleRow(
-                    label = stringResource(R.string.health_connect),
+            SettingsGroup(title = stringResource(R.string.integration_section)) {
+                SwitchListRow(
+                    title = stringResource(R.string.health_connect),
                     checked = state.enableHealthConnect,
-                    onChange = { newValue ->
+                    onCheckedChange = { newValue ->
                         if (newValue) hcLauncher.launch(hcCorePerms)
                         else vm.disableHealthConnect()
                     },
@@ -395,10 +378,10 @@ fun SettingsScreen(
                     onChange = vm::setDailyStepGoal,
                 )
                 HorizontalDivider()
-                ToggleRow(
-                    label = stringResource(R.string.medal_settings_notify),
+                SwitchListRow(
+                    title = stringResource(R.string.medal_settings_notify),
                     checked = state.notifyOnMedalUnlock,
-                    onChange = vm::setNotifyOnMedalUnlock,
+                    onCheckedChange = vm::setNotifyOnMedalUnlock,
                 )
                 NotificationPermissionHint()
             }
@@ -416,8 +399,8 @@ fun SettingsScreen(
             // validation and the iOS peer parity isn't shipped — so it stays out of
             // release. Sideload a debug build on both devices to test.
             if (BuildConfig.DEBUG) {
-                StandardCard(title = stringResource(R.string.settings_sync_section)) {
-                    SettingsNavRow(
+                SettingsGroup(title = stringResource(R.string.settings_sync_section)) {
+                    NavListRow(
                         icon = Icons.Filled.Sync,
                         title = stringResource(R.string.settings_sync_pair_button),
                         subtitle = stringResource(R.string.settings_sync_pair_help),
@@ -429,13 +412,14 @@ fun SettingsScreen(
             // Family members (v18) — manage care-recipient profiles. Each member
             // keeps their own BP history / charts / reports; the switcher chip on
             // Today/Data appears only once a second member exists.
-            StandardCard(title = stringResource(R.string.member_manage_title)) {
-                SettingsNavRow(
+            SettingsGroup(title = stringResource(R.string.member_manage_title)) {
+                NavListRow(
                     icon = Icons.Filled.Group,
                     title = stringResource(R.string.member_manage_entry),
                     onClick = onOpenManageMembers,
                 )
-                SettingsNavRow(
+                SettingsDivider()
+                NavListRow(
                     icon = Icons.Filled.Group,
                     title = stringResource(R.string.care_title),
                     onClick = onOpenFamilyCare,
@@ -459,8 +443,8 @@ fun SettingsScreen(
             // Backup / Restore — encrypted .sbpbk snapshot export/import to
             // user's chosen storage (Google Drive, iCloud, local file).
             // Survives uninstall; cross-device + cross-platform with iOS BPCoach.
-            StandardCard(title = stringResource(R.string.backup_screen_title)) {
-                SettingsNavRow(
+            SettingsGroup(title = stringResource(R.string.backup_screen_title)) {
+                NavListRow(
                     icon = Icons.Filled.Backup,
                     title = stringResource(R.string.settings_backup_button_label),
                     subtitle = stringResource(R.string.settings_backup_description),
@@ -471,12 +455,22 @@ fun SettingsScreen(
             // Security — opt-in biometric/device-credential lock + at-rest
             // encryption. Default off; enabling runs the DB migration.
             StandardCard(title = stringResource(R.string.settings_security_section)) {
-                ToggleRow(
-                    label = stringResource(R.string.settings_app_lock_label),
-                    checked = state.appLockEnabled,
-                    onChange = { vm.setAppLock(it) },
-                    enabled = appLockStatus != SettingsViewModel.AppLockStatus.Working,
-                )
+                val lockEnabled = appLockStatus != SettingsViewModel.AppLockStatus.Working
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = state.appLockEnabled,
+                            enabled = lockEnabled,
+                            role = Role.Switch,
+                            onValueChange = { vm.setAppLock(it) },
+                        )
+                        .heightIn(min = AppSpacing.touchTarget),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.settings_app_lock_label), modifier = Modifier.weight(1f))
+                    Switch(checked = state.appLockEnabled, onCheckedChange = null, enabled = lockEnabled)
+                }
                 Text(
                     stringResource(R.string.settings_app_lock_help),
                     style = MaterialTheme.typography.bodySmall,
@@ -525,8 +519,8 @@ fun SettingsScreen(
 
             // Advanced — recognition engine / AI models / prompts live in a
             // sub-screen to keep this everyday screen uncluttered.
-            StandardCard(title = stringResource(R.string.settings_advanced_screen_title)) {
-                SettingsNavRow(
+            SettingsGroup(title = stringResource(R.string.settings_advanced_screen_title)) {
+                NavListRow(
                     icon = Icons.Filled.Tune,
                     title = stringResource(R.string.settings_advanced_entry_button),
                     onClick = onOpenAdvanced,
@@ -534,12 +528,17 @@ fun SettingsScreen(
             }
 
             // About
-            StandardCard(title = stringResource(R.string.about_section)) {
-                Text(stringResource(R.string.about_model), style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.size(6.dp))
-                Text(stringResource(R.string.not_medical_device), style = MaterialTheme.typography.bodySmall)
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                TextButton(
+            SettingsGroup(title = stringResource(R.string.about_section)) {
+                Column(
+                    modifier = Modifier.padding(AppSpacing.itemGap),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                ) {
+                    Text(stringResource(R.string.about_model), style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.not_medical_device), style = MaterialTheme.typography.bodySmall)
+                }
+                SettingsDivider()
+                NavListRow(
+                    title = stringResource(R.string.settings_privacy_policy),
                     onClick = {
                         runCatching {
                             val intent = android.content.Intent(
@@ -549,11 +548,9 @@ fun SettingsScreen(
                             context.startActivity(intent)
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.settings_privacy_policy))
-                }
-                TextButton(
+                )
+                NavListRow(
+                    title = stringResource(R.string.settings_terms_of_service),
                     onClick = {
                         runCatching {
                             val intent = android.content.Intent(
@@ -563,22 +560,15 @@ fun SettingsScreen(
                             context.startActivity(intent)
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.settings_terms_of_service))
-                }
-                TextButton(
+                )
+                NavListRow(
+                    title = stringResource(R.string.settings_review_consent),
                     onClick = { vm.reviewConsent() },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.settings_review_consent))
-                }
-                TextButton(
+                )
+                NavListRow(
+                    title = stringResource(R.string.settings_open_data_licenses),
                     onClick = { showLicenses = true },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.settings_open_data_licenses))
-                }
+                )
             }
         }
     }
@@ -615,7 +605,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showLicenses = false },
             title = { Text(stringResource(R.string.licenses_title)) },
-            text = { Text(stringResource(R.string.licenses_body), style = MaterialTheme.typography.bodySmall) },
+            text = { Text(stringResource(R.string.licenses_body), style = MaterialTheme.typography.bodySmall, modifier = Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
                 TextButton(onClick = { showLicenses = false }) {
                     Text(stringResource(R.string.action_close))
@@ -637,79 +627,50 @@ fun SettingsScreen(
     }
 }
 
-/**
- * A tappable navigation row used to group preference entries inside a
- * [StandardCard]: a leading tinted type-icon tile (mirroring the Today/History
- * card idiom), a semibold title with an optional muted subtitle, and a trailing
- * chevron. Senior-friendly — a generous 56.dp min height keeps the whole row a
- * comfortable touch target. Pure UI: the row owns no state and simply forwards
- * [onClick]. The tile tint defaults to the brand purple so every entry reads as
- * the same family unless a caller overrides it.
- */
 @Composable
-private fun SettingsNavRow(
-    icon: ImageVector,
-    title: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    tint: Color = ForgePrimary,
-) {
+private fun SettingsHeading(icon: ImageVector, title: String) {
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(AppSpacing.cardCorner))
-            .clickable(onClick = onClick)
-            .heightIn(min = 56.dp)
-            .padding(vertical = AppSpacing.itemGap),
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SettingsIconTile(icon = icon, tint = tint)
-        Spacer(Modifier.size(AppSpacing.itemGap))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            if (subtitle != null) {
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Spacer(Modifier.size(AppSpacing.tight))
-        Icon(
-            Icons.AutoMirrored.Filled.NavigateNext,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge)
     }
 }
 
-/**
- * The small tinted, rounded icon tile shared by [SettingsNavRow] and the Premium
- * status row — a 46.dp rounded square filled with [tint] at low alpha holding a
- * [tint]-coloured icon. Matches the Today/History tinted type-icon tiles so the
- * whole app's card chrome stays one visual family. Pure UI.
- */
+/** The caller decides whether a different standard needs a confirmation first. */
 @Composable
-private fun SettingsIconTile(icon: ImageVector, tint: Color) {
-    Box(
-        modifier = Modifier
-            .size(46.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(tint.copy(alpha = 0.14f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            modifier = Modifier.size(24.dp),
-            tint = tint,
-        )
+internal fun GuidelineOptions(current: GuidelineStandard, onChange: (GuidelineStandard) -> Unit) {
+    Column(Modifier.selectableGroup()) {
+        GuidelineStandard.entries.forEachIndexed { index, standard ->
+            if (index > 0) HorizontalDivider()
+            val selected = standard == current
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectable(selected = selected, role = Role.RadioButton) {
+                        if (!selected) onChange(standard)
+                    }
+                    .heightIn(min = AppSpacing.touchTarget)
+                    .padding(vertical = AppSpacing.itemGap),
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = selected, onClick = null)
+                Column {
+                    Text(
+                        standard.threshold,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        stringResource(standard.labelRes).removePrefix(standard.threshold).trim(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -730,14 +691,11 @@ private fun SleepTrackingRow(
         contract = PermissionController.createRequestPermissionResultContract(),
     ) { granted -> onEnable(granted) }
 
-    ToggleRow(
-        label = stringResource(R.string.coach_settings_sleep_tracking),
+    SwitchListRow(
+        title = stringResource(R.string.coach_settings_sleep_tracking),
+        subtitle = stringResource(R.string.coach_settings_sleep_tracking_hint),
         checked = enabled,
-        onChange = { newValue -> if (newValue) launcher.launch(perms) else onDisable() },
-    )
-    Text(
-        stringResource(R.string.coach_settings_sleep_tracking_hint),
-        style = MaterialTheme.typography.bodySmall,
+        onCheckedChange = { newValue -> if (newValue) launcher.launch(perms) else onDisable() },
     )
 }
 
@@ -756,31 +714,28 @@ private fun DietTrackingRow(
         contract = PermissionController.createRequestPermissionResultContract(),
     ) { granted -> onEnable(granted) }
 
-    ToggleRow(
-        label = stringResource(R.string.coach_settings_diet_tracking),
+    SwitchListRow(
+        title = stringResource(R.string.coach_settings_diet_tracking),
+        subtitle = stringResource(R.string.coach_settings_diet_tracking_hint),
         checked = enabled,
-        onChange = { newValue -> if (newValue) launcher.launch(perms) else onDisable() },
-    )
-    Text(
-        stringResource(R.string.coach_settings_diet_tracking_hint),
-        style = MaterialTheme.typography.bodySmall,
+        onCheckedChange = { newValue -> if (newValue) launcher.launch(perms) else onDisable() },
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StepGoalRow(goal: Int, onChange: (Int) -> Unit) {
     val numberFormat = remember { java.text.NumberFormat.getIntegerInstance(java.util.Locale.getDefault()) }
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Text(stringResource(R.string.medal_settings_goal), style = MaterialTheme.typography.titleSmall)
+    Text(
+        stringResource(R.string.medal_settings_goal_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.medal_settings_goal), fontWeight = FontWeight.Medium)
-            Text(
-                stringResource(R.string.medal_settings_goal_hint),
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
         TextButton(
             onClick = { onChange((goal - 1000).coerceAtLeast(2_000)) },
             enabled = goal > 2_000,
@@ -788,7 +743,7 @@ private fun StepGoalRow(goal: Int, onChange: (Int) -> Unit) {
         Text(
             numberFormat.format(goal),
             style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(horizontal = 4.dp),
+            modifier = Modifier.padding(vertical = 10.dp),
         )
         TextButton(
             onClick = { onChange((goal + 1000).coerceAtMost(30_000)) },
@@ -802,26 +757,12 @@ private fun NotificationPermissionHint() {
     val context = LocalContext.current
     val granted = com.silverbp.android.achievements.MedalNotifier.hasPostPermission(context)
     if (granted) return
-    Spacer(Modifier.size(4.dp))
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            stringResource(R.string.medal_settings_notify_denied),
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.weight(1f),
-        )
-        TextButton(onClick = {
-            val intent = android.content.Intent(
-                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                android.net.Uri.fromParts("package", context.packageName, null),
-            ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
-            context.startActivity(intent)
-        }) {
-            Text(stringResource(R.string.exercise_settings_open_app_settings))
-        }
-    }
+    ReadingStatusLabel(
+        text = stringResource(R.string.medal_settings_notify_denied),
+        status = ReadingStatus.Caution,
+        icon = Icons.Filled.Warning,
+    )
+    OpenPermissionSettingsRow()
 }
 
 @Composable
@@ -831,43 +772,31 @@ private fun LocationPermissionRow() {
         context,
         android.Manifest.permission.ACCESS_FINE_LOCATION,
     ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.exercise_settings_gps_label), fontWeight = FontWeight.Medium)
-            Text(
-                stringResource(
-                    if (granted) R.string.exercise_settings_gps_granted
-                    else R.string.exercise_settings_gps_denied
-                ),
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        if (!granted) {
-            TextButton(onClick = {
-                val intent = android.content.Intent(
-                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    android.net.Uri.fromParts("package", context.packageName, null),
-                ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
-                context.startActivity(intent)
-            }) {
-                Text(stringResource(R.string.exercise_settings_open_app_settings))
-            }
-        }
-    }
+    Text(stringResource(R.string.exercise_settings_gps_label), style = MaterialTheme.typography.titleSmall)
+    ReadingStatusLabel(
+        text = stringResource(
+            if (granted) R.string.exercise_settings_gps_granted else R.string.exercise_settings_gps_denied,
+        ),
+        status = if (granted) ReadingStatus.Normal else ReadingStatus.Caution,
+        icon = if (granted) null else Icons.Filled.Warning,
+        pill = true,
+    )
+    if (!granted) OpenPermissionSettingsRow()
 }
 
 @Composable
-private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
-    }
+private fun OpenPermissionSettingsRow() {
+    val context = LocalContext.current
+    NavListRow(
+        title = stringResource(R.string.exercise_settings_open_app_settings),
+        onClick = {
+            val intent = android.content.Intent(
+                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.fromParts("package", context.packageName, null),
+            ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
+            context.startActivity(intent)
+        },
+    )
 }
 
 /**
@@ -882,37 +811,22 @@ private fun DebugEntitlementCard(override: String?, onSelect: (String?) -> Unit)
     val groupCd = stringResource(R.string.debug_entitlement_cd)
     StandardCard(title = stringResource(R.string.debug_entitlement_title)) {
         Column(modifier = Modifier.semantics { contentDescription = groupCd }) {
-            DebugEntitlementOption(
-                label = stringResource(R.string.debug_entitlement_follow_real),
+            RadioListRow(
+                title = stringResource(R.string.debug_entitlement_follow_real),
                 selected = override == null,
                 onClick = { onSelect(null) },
             )
-            DebugEntitlementOption(
-                label = stringResource(R.string.debug_entitlement_premium),
+            RadioListRow(
+                title = stringResource(R.string.debug_entitlement_premium),
                 selected = override == "premium",
                 onClick = { onSelect("premium") },
             )
-            DebugEntitlementOption(
-                label = stringResource(R.string.debug_entitlement_free),
+            RadioListRow(
+                title = stringResource(R.string.debug_entitlement_free),
                 selected = override == "free",
                 onClick = { onSelect("free") },
             )
         }
-    }
-}
-
-@Composable
-private fun DebugEntitlementOption(label: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .selectable(selected = selected, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick)
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = onClick)
-        Spacer(Modifier.size(8.dp))
-        Text(label)
     }
 }
 
@@ -921,7 +835,7 @@ private fun DebugEntitlementOption(label: String, selected: Boolean, onClick: ()
 private fun ReminderTimeRow(hour: Int, minute: Int, onChange: (Int, Int) -> Unit) {
     var showPicker by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(AppSpacing.itemGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -939,9 +853,9 @@ private fun ReminderTimeRow(hour: Int, minute: Int, onChange: (Int, Int) -> Unit
             is24Hour = true,
         )
         Dialog(onDismissRequest = { showPicker = false }) {
-            Card(modifier = Modifier.padding(16.dp)) {
+            StandardCard(contentPadding = AppSpacing.itemGap) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(AppSpacing.itemGap),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     TimePicker(state = pickerState)
@@ -966,16 +880,14 @@ private fun ReminderTimeRow(hour: Int, minute: Int, onChange: (Int, Int) -> Unit
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun ReminderDaysRow(mask: Int, onChange: (Int) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.padding(AppSpacing.itemGap), verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
         Text(stringResource(R.string.coach_reminder_days_label), fontWeight = FontWeight.Medium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight), verticalArrangement = Arrangement.spacedBy(AppSpacing.tight)) {
             DayOfWeek.values().forEach { dow ->
-                FilterChip(
+                ExpressiveFilterChip(
                     selected = DayOfWeekMask.contains(mask, dow),
                     onClick = { onChange(DayOfWeekMask.toggle(mask, dow)) },
-                    label = {
-                        Text(dow.getDisplayName(TextStyle.SHORT, java.util.Locale.getDefault()))
-                    },
+                    label = dow.getDisplayName(TextStyle.SHORT, java.util.Locale.getDefault()),
                 )
             }
         }

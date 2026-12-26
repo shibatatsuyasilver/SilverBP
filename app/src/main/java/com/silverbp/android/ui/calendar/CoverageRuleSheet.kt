@@ -16,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +44,7 @@ import com.silverbp.android.core.MeasureContext
 import com.silverbp.android.core.search.ReadingType
 import com.silverbp.android.ui.components.CalendarDatePicker
 import com.silverbp.android.ui.components.ExpressiveFilterChip
+import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.components.measureContextLabel
 import com.silverbp.android.ui.history.label
 import com.silverbp.android.ui.theme.AppSpacing
@@ -88,6 +88,8 @@ internal fun CoverageRuleSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.background,
+        shape = MaterialTheme.shapes.extraLarge,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screenH)) {
@@ -99,70 +101,76 @@ internal fun CoverageRuleSheet(
                     stringResource(R.string.coverage_rule_title, type.label()),
                     style = MaterialTheme.typography.titleLarge,
                 )
-                Text(stringResource(R.string.coverage_rule_scope), style = MaterialTheme.typography.bodyLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
-                    ExpressiveFilterChip(
-                        label = stringResource(R.string.coverage_rule_daily),
-                        selected = slots == daily && !customBp && weekdays == everyDay,
-                        onClick = {
-                            slots = daily
-                            customBp = false
-                            weekdays = everyDay
-                        },
-                    )
-                    when (type) {
-                        ReadingType.Bp -> {
-                            ExpressiveFilterChip(
-                                label = stringResource(R.string.coverage_rule_morning_evening),
-                                selected = !customBp && slots == CoverageSlot.MorningEvening,
-                                onClick = {
-                                    slots = CoverageSlot.MorningEvening
-                                    customBp = false
-                                },
-                            )
-                            ExpressiveFilterChip(
-                                label = stringResource(R.string.coverage_rule_custom),
-                                selected = customBp,
-                                onClick = {
-                                    if (!customBp && slots == daily) slots = emptyList()
-                                    customBp = true
-                                },
-                            )
-                        }
-                        ReadingType.Glucose -> MeasureContext.entries.forEach { context ->
-                            val slot = CoverageSlot(context = context)
-                            ExpressiveFilterChip(
-                                label = measureContextLabel(context),
-                                selected = slot in slots,
-                                onClick = {
-                                    val chosen = if (slot in slots) slots - slot else slots - daily + slot
-                                    slots = chosen.ifEmpty { daily }
-                                },
-                            )
-                        }
-                        ReadingType.Weight -> everyDay.forEach { day ->
-                            ExpressiveFilterChip(
-                                label = day.getDisplayName(TextStyle.SHORT, locale),
-                                selected = weekdays != everyDay && day in weekdays,
-                                onClick = {
-                                    weekdays = when {
-                                        weekdays == everyDay -> setOf(day)
-                                        day in weekdays -> (weekdays - day).ifEmpty { everyDay }
-                                        else -> weekdays + day
-                                    }
-                                },
-                            )
+                StandardCard {
+                    Text(stringResource(R.string.coverage_rule_scope), style = MaterialTheme.typography.bodyLarge)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                        verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                    ) {
+                        ExpressiveFilterChip(
+                            label = stringResource(R.string.coverage_rule_daily),
+                            selected = slots == daily && !customBp && weekdays == everyDay,
+                            onClick = {
+                                slots = daily
+                                customBp = false
+                                weekdays = everyDay
+                            },
+                        )
+                        when (type) {
+                            ReadingType.Bp -> {
+                                ExpressiveFilterChip(
+                                    label = stringResource(R.string.coverage_rule_morning_evening),
+                                    selected = !customBp && slots == CoverageSlot.MorningEvening,
+                                    onClick = {
+                                        slots = CoverageSlot.MorningEvening
+                                        customBp = false
+                                    },
+                                )
+                                ExpressiveFilterChip(
+                                    label = stringResource(R.string.coverage_rule_custom),
+                                    selected = customBp,
+                                    onClick = {
+                                        if (!customBp && slots == daily) slots = emptyList()
+                                        customBp = true
+                                    },
+                                )
+                            }
+                            ReadingType.Glucose -> MeasureContext.entries.forEach { context ->
+                                val slot = CoverageSlot(context = context)
+                                ExpressiveFilterChip(
+                                    label = measureContextLabel(context),
+                                    selected = slot in slots,
+                                    onClick = {
+                                        val chosen = if (slot in slots) slots - slot else slots - daily + slot
+                                        slots = chosen.ifEmpty { daily }
+                                    },
+                                )
+                            }
+                            ReadingType.Weight -> everyDay.forEach { day ->
+                                ExpressiveFilterChip(
+                                    label = day.getDisplayName(TextStyle.SHORT, locale),
+                                    selected = weekdays != everyDay && day in weekdays,
+                                    onClick = {
+                                        weekdays = when {
+                                            weekdays == everyDay -> setOf(day)
+                                            day in weekdays -> (weekdays - day).ifEmpty { everyDay }
+                                            else -> weekdays + day
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
+                    when {
+                        type == ReadingType.Bp && customBp -> BpSlots(slots) { slots = it }
+                        type == ReadingType.Bp && slots != daily -> Text(slots.map { slotLabel(it) }.joinToString(" • "))
+                        type == ReadingType.Glucose -> Text(stringResource(R.string.coverage_rule_context_help))
+                        type == ReadingType.Weight -> Text(stringResource(R.string.coverage_rule_weekday_help))
+                    }
                 }
-                when {
-                    type == ReadingType.Bp && customBp -> BpSlots(slots) { slots = it }
-                    type == ReadingType.Bp && slots != daily -> Text(slots.map { slotLabel(it) }.joinToString(" • "))
-                    type == ReadingType.Glucose -> Text(stringResource(R.string.coverage_rule_context_help))
-                    type == ReadingType.Weight -> Text(stringResource(R.string.coverage_rule_weekday_help))
+                StandardCard {
+                    Exclusions(excluded, today) { excluded = it }
                 }
-                HorizontalDivider()
-                Exclusions(excluded, today) { excluded = it }
             }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = AppSpacing.itemGap),
@@ -175,7 +183,7 @@ internal fun CoverageRuleSheet(
                 Button(
                     onClick = { onApply(CoveragePlan(slots, weekdays, excluded)) },
                     enabled = slots.isNotEmpty(),
-                    modifier = Modifier.weight(1f).heightIn(min = AppSpacing.touchTarget),
+                    modifier = Modifier.weight(1f).heightIn(min = AppSpacing.buttonHeight),
                 ) { Text(stringResource(R.string.history_search_apply)) }
             }
         }
@@ -283,6 +291,8 @@ private fun SlotDialog(
                 TimeInput(state = end)
                 Text(stringResource(R.string.coverage_rule_midnight))
                 OutlinedTextField(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
                     value = count,
                     onValueChange = { count = it },
                     label = { Text(stringResource(R.string.coverage_rule_count)) },

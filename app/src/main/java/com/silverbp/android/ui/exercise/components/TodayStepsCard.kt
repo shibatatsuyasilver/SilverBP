@@ -1,24 +1,23 @@
 package com.silverbp.android.ui.exercise.components
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Card
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.silverbp.android.R
+import com.silverbp.android.ui.components.StandardCard
+import com.silverbp.android.ui.theme.AppSpacing
+import com.silverbp.android.ui.theme.LocalSilverBpColors
+import com.silverbp.android.ui.theme.PillShape
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -38,37 +37,31 @@ fun TodayStepsCard(
     val progress = if (dailyGoal <= 0) 0f
         else (todaySteps.toFloat() / dailyGoal.toFloat()).coerceIn(0f, 1f)
 
-    Card(modifier = modifier.fillMaxWidth()) {
-        Column(
-            Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+    StandardCard(
+        title = stringResource(R.string.exercise_today_steps),
+        modifier = modifier,
+    ) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
         ) {
             Text(
-                stringResource(R.string.exercise_today_steps),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
+                numberFormat.format(todaySteps),
+                style = MaterialTheme.typography.displaySmall,
+                modifier = Modifier.alignByBaseline(),
             )
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    numberFormat.format(todaySteps),
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                    ),
-                )
-                Spacer(Modifier.size(8.dp))
-                Text(
-                    stringResource(
-                        R.string.medal_today_target,
-                        numberFormat.format(dailyGoal),
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(bottom = 6.dp),
-                )
-            }
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier.fillMaxWidth(),
+            Text(
+                stringResource(R.string.medal_today_target, numberFormat.format(dailyGoal)),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.alignByBaseline(),
             )
         }
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier.fillMaxWidth().height(8.dp).clip(PillShape),
+            color = if (progress >= 1f) LocalSilverBpColors.current.normal else MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+        )
     }
 }

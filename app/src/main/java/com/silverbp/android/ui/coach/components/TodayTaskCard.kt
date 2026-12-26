@@ -8,12 +8,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.AssignmentTurnedIn
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -22,7 +23,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -32,7 +32,9 @@ import com.silverbp.android.ui.components.ExpressiveSecondaryButton
 import com.silverbp.android.ui.components.HeroCard
 import com.silverbp.android.ui.components.HeroForeground
 import com.silverbp.android.ui.components.HeroForegroundDim
-import com.silverbp.android.ui.components.HeroLabel
+import com.silverbp.android.ui.components.HeroPulsePill
+import com.silverbp.android.ui.components.HeroStatusPill
+import com.silverbp.android.ui.components.ReadingStatus
 import com.silverbp.android.ui.theme.AppSpacing
 
 @Composable
@@ -50,11 +52,14 @@ fun TodayTaskCard(
     }
 
     HeroCard(modifier = modifier) {
-        HeroLabel(text = stringResource(R.string.coach_today_task_title))
+        HeroPulsePill(
+            text = stringResource(R.string.coach_today_task_title),
+            icon = Icons.Filled.AssignmentTurnedIn,
+        )
 
         if (task.isRestDay) {
-            HeroBanner(
-                icon = Icons.Filled.CheckCircle,
+            HeroStatusPill(
+                status = ReadingStatus.Normal,
                 text = stringResource(R.string.coach_today_task_rest_day),
             )
             if (task.achievedMinutes > 0) {
@@ -72,11 +77,16 @@ fun TodayTaskCard(
 
         Text(
             task.title,
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.Bold,
             color = HeroForeground,
         )
-        task.subtitle?.let { sub ->
+        // The fallback goal is already in the localized walk title and progress.
+        // Keep all other subtitles, including personalized coaching.
+        val repeatsGoal = task.targetMinutes > 0 &&
+            task.title == stringResource(R.string.coach_task_walk_minutes, task.targetMinutes) &&
+            task.subtitle == "${task.targetMinutes} min"
+        task.subtitle?.takeUnless { repeatsGoal }?.let { sub ->
             Text(
                 sub,
                 style = MaterialTheme.typography.bodyLarge,
@@ -89,16 +99,17 @@ fun TodayTaskCard(
             LinearProgressIndicator(
                 progress = { progress },
                 color = HeroForeground,
-                trackColor = Color.White.copy(alpha = 0.25f),
+                trackColor = HeroForeground.copy(alpha = 0.30f),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = AppSpacing.itemGap),
+                    .padding(top = AppSpacing.itemGap)
+                    .height(AppSpacing.itemGap),
             )
         }
 
         if (task.completed) {
-            HeroBanner(
-                icon = Icons.Filled.CheckCircle,
+            HeroStatusPill(
+                status = ReadingStatus.Normal,
                 text = stringResource(R.string.coach_today_task_done_today, task.achievedMinutes),
             )
         } else {
@@ -128,36 +139,6 @@ fun TodayTaskCard(
                 )
             }
         }
-    }
-}
-
-/**
- * A translucent white pill-banner inside the hero (e.g. rest-day / completed),
- * keeping the white-on-gradient hero tone instead of an opaque tertiaryContainer.
- */
-@Composable
-private fun HeroBanner(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    text: String,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                color = Color.Black.copy(alpha = 0.10f),
-                shape = RoundedCornerShape(AppSpacing.cardCorner),
-            )
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-    ) {
-        Icon(icon, contentDescription = null, tint = HeroForeground)
-        Text(
-            text,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = HeroForeground,
-        )
     }
 }
 

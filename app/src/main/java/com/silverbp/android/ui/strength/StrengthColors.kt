@@ -1,9 +1,9 @@
 package com.silverbp.android.ui.strength
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
+import com.silverbp.android.ui.theme.LocalSilverBpColors
 
-/**
- * Yellow accent for the 已儲存 (favorite) tag/star — deliberately distinct from
- * the theme primary so a saved move reads as "bookmarked" rather than "active".
- */
-val FavoriteTagColor = Color(0xFFFFC107)
+val FavoriteTagColor: Color
+    @Composable @ReadOnlyComposable get() = LocalSilverBpColors.current.caution

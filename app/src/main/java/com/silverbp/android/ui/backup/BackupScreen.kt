@@ -8,14 +8,21 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -26,6 +33,8 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -36,7 +45,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -52,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -65,11 +74,13 @@ import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.ExpressiveSecondaryButton
 import com.silverbp.android.ui.components.NavListRow
+import com.silverbp.android.ui.components.ReadingStatus
+import com.silverbp.android.ui.components.ReadingStatusLabel
 import com.silverbp.android.ui.components.SegmentedControl
+import com.silverbp.android.ui.components.SettingsDivider
 import com.silverbp.android.ui.components.SettingsGroup
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.theme.AppSpacing
-import com.silverbp.android.ui.theme.MetricAccent
 
 /**
  * 單一進入點 — 匯出、匯入、檢視恢復碼、自動備份四個流程都在這頁,以子對話框/區塊切換.
@@ -181,23 +192,39 @@ fun BackupScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.backup_auto_account_label), style = MaterialTheme.typography.labelMedium)
-                        Text(
-                            if (hasAccount) accountEmail
-                            else stringResource(R.string.backup_auto_account_unlinked),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                    if (hasAccount) {
+                HorizontalDivider()
+                Text(stringResource(R.string.backup_auto_account_label), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    if (hasAccount) accountEmail else stringResource(R.string.backup_auto_account_unlinked),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                // Status row
+                val statusText = when {
+                    autoBackupRunning -> stringResource(R.string.backup_auto_running)
+                    lastError.isNotBlank() ->
+                        stringResource(R.string.backup_auto_status_failure, lastError)
+                    lastBackupAt > 0L ->
+                        stringResource(R.string.backup_auto_status_success, formatTimestamp(lastBackupAt))
+                    else -> stringResource(R.string.backup_auto_status_never)
+                }
+                ReadingStatusLabel(
+                    text = statusText,
+                    status = when {
+                        autoBackupRunning -> null
+                        lastError.isNotBlank() && lastErrorAt >= lastBackupAt -> ReadingStatus.High
+                        lastError.isNotBlank() -> null
+                        lastBackupAt > 0L -> ReadingStatus.Normal
+                        else -> null
+                    },
+                    icon = if (autoBackupRunning) Icons.Filled.Schedule else null,
+                    pill = true,
+                )
+                if (hasAccount) {
+                    Box {
                         ExpressiveSecondaryButton(
                             text = stringResource(R.string.backup_auto_switch_account),
                             onClick = { accountMenuOpen = true },
+                            fillWidth = true,
                         )
                         DropdownMenu(
                             expanded = accountMenuOpen,
@@ -218,18 +245,19 @@ fun BackupScreen(
                                 },
                             )
                         }
-                    } else {
-                        ExpressiveSecondaryButton(
-                            text = stringResource(R.string.backup_auto_connect_button),
-                            onClick = {
-                                runWithRecoveryGate(GateTarget.ConnectGoogle) { vm.startGoogleConnect() }
-                            },
-                        )
                     }
+                } else {
+                    ExpressivePrimaryButton(
+                        text = stringResource(R.string.backup_auto_connect_button),
+                        onClick = {
+                            runWithRecoveryGate(GateTarget.ConnectGoogle) { vm.startGoogleConnect() }
+                        },
+                        fillWidth = true,
+                    )
                 }
 
-                // Frequency selector
-                Text(stringResource(R.string.backup_auto_frequency_label), style = MaterialTheme.typography.labelMedium)
+                HorizontalDivider()
+                Text(stringResource(R.string.backup_auto_frequency_label), style = MaterialTheme.typography.titleSmall)
                 val freqOptions = listOf(
                     AutoBackupFrequency.Off,
                     AutoBackupFrequency.Daily,
@@ -270,22 +298,6 @@ fun BackupScreen(
                     fillWidth = true,
                 )
 
-                // Status row
-                val statusText = when {
-                    autoBackupRunning -> stringResource(R.string.backup_auto_running)
-                    lastError.isNotBlank() ->
-                        stringResource(R.string.backup_auto_status_failure, lastError)
-                    lastBackupAt > 0L ->
-                        stringResource(R.string.backup_auto_status_success, formatTimestamp(lastBackupAt))
-                    else -> stringResource(R.string.backup_auto_status_never)
-                }
-                val statusColor = when {
-                    lastError.isNotBlank() && lastErrorAt >= lastBackupAt ->
-                        MaterialTheme.colorScheme.error
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                }
-                Text(statusText, style = MaterialTheme.typography.bodySmall, color = statusColor)
-
                 if (!hasAccount || !hasRecoveryCode) {
                     val disabledHint = if (!hasAccount) {
                         R.string.backup_auto_disabled_no_account
@@ -310,7 +322,7 @@ fun BackupScreen(
             // ============================================================
 
             StandardCard(title = stringResource(R.string.backup_export_encrypted_title)) {
-                ExpressivePrimaryButton(
+                ExpressiveSecondaryButton(
                     text = stringResource(R.string.backup_export_button),
                     onClick = { dialog = Dialog.Export },
                     icon = Icons.Filled.FileUpload,
@@ -328,7 +340,7 @@ fun BackupScreen(
             // ============================================================
 
             StandardCard(title = stringResource(R.string.backup_restore_title)) {
-                ExpressivePrimaryButton(
+                ExpressiveSecondaryButton(
                     text = stringResource(R.string.backup_import_button),
                     onClick = { dialog = Dialog.Import },
                     icon = Icons.Filled.FileDownload,
@@ -362,14 +374,14 @@ fun BackupScreen(
                 if (hasRecoveryCode) {
                     NavListRow(
                         icon = Icons.Filled.Key,
-                        iconTint = MetricAccent.Glucose,
                         title = stringResource(R.string.backup_recovery_view_again),
                         onClick = { dialog = Dialog.ViewRecovery },
                     )
+                    SettingsDivider()
                 }
                 NavListRow(
                     icon = Icons.Filled.Refresh,
-                    iconTint = MetricAccent.Weight,
+                    iconTint = MaterialTheme.colorScheme.error,
                     title = stringResource(R.string.backup_recovery_regenerate),
                     subtitle = stringResource(R.string.backup_recovery_regenerate_warning),
                     onClick = { dialog = Dialog.RotateRecovery },
@@ -453,15 +465,13 @@ fun BackupScreen(
                     onDismissRequest = { dialog = Dialog.None },
                     title = { Text(stringResource(R.string.backup_auto_disconnect_title)) },
                     text = {
-                        Column {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
                             Text(stringResource(R.string.backup_auto_disconnect_msg))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(
-                                    checked = deleteCloud,
-                                    onCheckedChange = { deleteCloud = it },
-                                )
-                                Text(stringResource(R.string.backup_auto_disconnect_delete_cloud))
-                            }
+                            ToggleLine(
+                                label = stringResource(R.string.backup_auto_disconnect_delete_cloud),
+                                checked = deleteCloud,
+                                onChange = { deleteCloud = it },
+                            )
                         }
                     },
                     confirmButton = {
@@ -554,7 +564,11 @@ private fun PhaseRow(phase: BackupManager.Phase) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
             is BackupManager.Phase.Success -> {
-                Text(stringResource(R.string.backup_phase_success, phase.recordCount, formatSize(phase.byteCount)))
+                ReadingStatusLabel(
+                    text = stringResource(R.string.backup_phase_success, phase.recordCount, formatSize(phase.byteCount)),
+                    status = ReadingStatus.Normal,
+                    pill = true,
+                )
                 if (phase.skippedCount > 0) {
                     Text(
                         stringResource(R.string.backup_phase_skipped, phase.skippedCount),
@@ -564,9 +578,9 @@ private fun PhaseRow(phase: BackupManager.Phase) {
                 }
             }
             is BackupManager.Phase.Failure -> {
-                Text(
-                    stringResource(R.string.backup_phase_failure, phase.error.localizedMessage ?: (phase.error::class.simpleName ?: "")),
-                    color = MaterialTheme.colorScheme.error,
+                ReadingStatusLabel(
+                    text = stringResource(R.string.backup_phase_failure, phase.error.localizedMessage ?: (phase.error::class.simpleName ?: "")),
+                    status = ReadingStatus.High,
                 )
             }
             BackupManager.Phase.Idle -> Unit
@@ -634,7 +648,7 @@ private fun ExportDialog(
                 onDismissRequest = onDismiss,
                 title = { Text(stringResource(R.string.backup_recovery_code_title)) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
                         Text(stringResource(R.string.backup_code_write_down))
                         RecoveryCodeBlock(
                             grouped = pendingCode?.let(vm::grouped) ?: "…",
@@ -672,10 +686,11 @@ private fun ExportDialog(
                 onDismissRequest = onDismiss,
                 title = { Text(stringResource(R.string.backup_verify_title)) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
                         Text(stringResource(R.string.backup_verify_group_prompt, verifyGroupIndex + 1))
                         OutlinedTextField(
                             value = input,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
                             onValueChange = { input = it.uppercase(); error = false },
                             singleLine = true,
                             isError = error,
@@ -706,7 +721,7 @@ private fun ExportDialog(
                 onDismissRequest = onDismiss,
                 title = { Text(stringResource(R.string.backup_export_options_title)) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
                         Text(stringResource(R.string.backup_export_options_instruction))
                         ToggleLine(
                             label = stringResource(R.string.backup_export_include_chat),
@@ -754,7 +769,7 @@ private fun RecoveryGateDialog(
                 onDismissRequest = onDismiss,
                 title = { Text(stringResource(R.string.backup_auto_recovery_required_title)) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
                         Text(stringResource(R.string.backup_auto_recovery_required_msg))
                         RecoveryCodeBlock(
                             grouped = pendingCode?.let(vm::grouped) ?: "…",
@@ -782,10 +797,11 @@ private fun RecoveryGateDialog(
                 onDismissRequest = onDismiss,
                 title = { Text(stringResource(R.string.backup_verify_title)) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
                         Text(stringResource(R.string.backup_verify_group_prompt, verifyGroupIndex + 1))
                         OutlinedTextField(
                             value = input,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
                             onValueChange = { input = it.uppercase(); error = false },
                             singleLine = true,
                             isError = error,
@@ -815,39 +831,52 @@ private fun RecoveryGateDialog(
 
 private enum class GateStep { ShowCode, VerifyCode }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RecoveryCodeBlock(
     grouped: String,
     enabled: Boolean,
     onCopy: () -> Unit,
 ) {
-    Row(
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier.fillMaxWidth(),
+    // Wrap only between complete groups so the verification step is easy to follow.
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small)
+            .padding(AppSpacing.sectionGap),
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
     ) {
-        Text(
-            grouped,
-            style = MaterialTheme.typography.titleMedium,
-            fontFamily = FontFamily.Monospace,
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = onCopy, enabled = enabled) {
-            Icon(
-                Icons.Filled.ContentCopy,
-                contentDescription = stringResource(R.string.backup_recovery_copy),
+        grouped.split('-').forEach { group ->
+            Text(
+                group,
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurface,
             )
         }
+    }
+    TextButton(
+        onClick = onCopy,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Icon(Icons.Filled.ContentCopy, contentDescription = null)
+        Text(stringResource(R.string.backup_recovery_copy), modifier = Modifier.padding(start = AppSpacing.itemGap))
     }
 }
 
 @Composable
 private fun ToggleLine(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange)
+            .heightIn(min = AppSpacing.touchTarget),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
     ) {
-        Checkbox(checked = checked, onCheckedChange = onChange)
+        Checkbox(checked = checked, onCheckedChange = null)
         Text(label)
     }
 }
@@ -902,30 +931,13 @@ private fun ImportDialog(
             onDismissRequest = onDismiss,
             title = { Text(stringResource(R.string.backup_import_dialog_title)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.backup_recovery_instruction))
-                    OutlinedTextField(
-                        value = passphrase,
-                        onValueChange = { passphrase = it.uppercase() },
-                        singleLine = true,
-                        label = { Text(stringResource(R.string.backup_recovery_placeholder)) },
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+                    ImportOptions(
+                        passphrase = passphrase,
+                        onPassphraseChange = { passphrase = it.uppercase() },
+                        mode = mode,
+                        onModeChange = { mode = it },
                     )
-                    HorizontalDivider()
-                    Text(stringResource(R.string.backup_import_mode_title))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(
-                            selected = mode == BackupManager.ImportMode.Merge,
-                            onClick = { mode = BackupManager.ImportMode.Merge },
-                        )
-                        Text(stringResource(R.string.backup_import_mode_merge))
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(
-                            selected = mode == BackupManager.ImportMode.Replace,
-                            onClick = { mode = BackupManager.ImportMode.Replace },
-                        )
-                        Text(stringResource(R.string.backup_import_mode_replace))
-                    }
                 }
             },
             confirmButton = {
@@ -947,6 +959,52 @@ private fun ImportDialog(
 }
 
 private enum class ImportStep { PickFile, Confirm }
+
+@Composable
+private fun ImportOptions(
+    passphrase: String,
+    onPassphraseChange: (String) -> Unit,
+    mode: BackupManager.ImportMode,
+    onModeChange: (BackupManager.ImportMode) -> Unit,
+) {
+    Text(stringResource(R.string.backup_recovery_instruction))
+    OutlinedTextField(
+        value = passphrase,
+        onValueChange = onPassphraseChange,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
+        singleLine = true,
+        label = { Text(stringResource(R.string.backup_recovery_placeholder)) },
+    )
+    HorizontalDivider()
+    Text(stringResource(R.string.backup_import_mode_title), style = MaterialTheme.typography.titleSmall)
+    Column(Modifier.selectableGroup()) {
+        listOf(BackupManager.ImportMode.Merge, BackupManager.ImportMode.Replace).forEach { option ->
+            val destructive = option == BackupManager.ImportMode.Replace
+            val selected = mode == option
+            val colors = MaterialTheme.colorScheme
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (destructive) colors.errorContainer else colors.surface, MaterialTheme.shapes.small)
+                    .selectable(selected = selected, role = Role.RadioButton) { onModeChange(option) }
+                    .heightIn(min = AppSpacing.touchTarget)
+                    .padding(AppSpacing.itemGap),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+            ) {
+                RadioButton(selected = selected, onClick = null)
+                if (destructive) {
+                    Icon(Icons.Filled.Warning, contentDescription = null, tint = colors.onErrorContainer)
+                }
+                Text(
+                    stringResource(if (destructive) R.string.backup_import_mode_replace else R.string.backup_import_mode_merge),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (destructive) colors.onErrorContainer else colors.onSurface,
+                )
+            }
+        }
+    }
+}
 
 // ============================================================
 // Drive restore dialog (new)
@@ -984,21 +1042,20 @@ private fun DriveRestoreDialog(
                             } else {
                                 Text(stringResource(R.string.backup_drive_restore_select))
                                 s.files.forEach { f ->
-                                    OutlinedButton(
+                                    StandardCard(
                                         onClick = { selected = f },
-                                        modifier = Modifier.fillMaxWidth(),
+                                        contentPadding = AppSpacing.compactCardPadding,
                                     ) {
-                                        Column(modifier = Modifier.fillMaxWidth()) {
-                                            Text(f.name, style = MaterialTheme.typography.bodyMedium)
-                                            Text(
-                                                stringResource(
-                                                    R.string.backup_drive_restore_size,
-                                                    formatRfc3339(f.createdTime),
-                                                    formatSize(f.sizeBytes),
-                                                ),
-                                                style = MaterialTheme.typography.bodySmall,
-                                            )
-                                        }
+                                        Text(f.name, style = MaterialTheme.typography.titleSmall)
+                                        Text(
+                                            stringResource(
+                                                R.string.backup_drive_restore_size,
+                                                formatRfc3339(f.createdTime),
+                                                formatSize(f.sizeBytes),
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
                                     }
                                 }
                             }
@@ -1015,30 +1072,17 @@ private fun DriveRestoreDialog(
             onDismissRequest = onDismiss,
             title = { Text(stringResource(R.string.backup_drive_restore_file_title, sel.name)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.backup_recovery_instruction))
-                    OutlinedTextField(
-                        value = passphrase,
-                        onValueChange = { passphrase = it.uppercase() },
-                        singleLine = true,
-                        label = { Text(stringResource(R.string.backup_recovery_placeholder)) },
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+                    Text(
+                        stringResource(R.string.backup_drive_restore_size, formatRfc3339(sel.createdTime), formatSize(sel.sizeBytes)),
+                        style = MaterialTheme.typography.titleSmall,
                     )
-                    HorizontalDivider()
-                    Text(stringResource(R.string.backup_import_mode_title))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(
-                            selected = mode == BackupManager.ImportMode.Merge,
-                            onClick = { mode = BackupManager.ImportMode.Merge },
-                        )
-                        Text(stringResource(R.string.backup_import_mode_merge))
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(
-                            selected = mode == BackupManager.ImportMode.Replace,
-                            onClick = { mode = BackupManager.ImportMode.Replace },
-                        )
-                        Text(stringResource(R.string.backup_import_mode_replace))
-                    }
+                    ImportOptions(
+                        passphrase = passphrase,
+                        onPassphraseChange = { passphrase = it.uppercase() },
+                        mode = mode,
+                        onModeChange = { mode = it },
+                    )
                 }
             },
             confirmButton = {
@@ -1085,7 +1129,7 @@ private fun ViewRecoveryDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.backup_recovery_code_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
                 if (code.isBlank()) {
                     Text(stringResource(R.string.backup_recovery_none_yet))
                 } else {

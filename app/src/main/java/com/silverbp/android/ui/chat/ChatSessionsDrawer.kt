@@ -1,13 +1,11 @@
 package com.silverbp.android.ui.chat
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -15,7 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Add
@@ -45,7 +43,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.silverbp.android.R
 import com.silverbp.android.chat.ChatRepository
 import com.silverbp.android.chat.ChatSessionSummary
+import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.theme.AppSpacing
 import java.time.Instant
 import java.time.ZoneId
@@ -83,7 +81,10 @@ fun ChatSessionsDrawer(
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
-            ModalDrawerSheet(modifier = Modifier.fillMaxHeight()) {
+            ModalDrawerSheet(
+                modifier = Modifier.fillMaxHeight(),
+                drawerContainerColor = MaterialTheme.colorScheme.background,
+            ) {
                 DrawerHeader(onNewSession = onNewSession)
                 HorizontalDivider()
                 if (sessions.isEmpty()) {
@@ -145,37 +146,12 @@ private fun DrawerHeader(onNewSession: () -> Unit) {
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
         )
-        // Clear primary "new chat" action — a filled primary-tinted row mirroring
-        // the refined card family's leading-icon-tile idiom.
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(AppSpacing.cardCorner))
-                .clickable(onClick = onNewSession),
-            shape = RoundedCornerShape(AppSpacing.cardCorner),
-            color = MaterialTheme.colorScheme.primary,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .padding(horizontal = AppSpacing.cardPadding, vertical = AppSpacing.itemGap),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    Icons.Filled.Add,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                )
-                Spacer(Modifier.size(AppSpacing.itemGap))
-                Text(
-                    stringResource(R.string.chat_new_session),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                )
-            }
-        }
+        ExpressivePrimaryButton(
+            text = stringResource(R.string.chat_new_session),
+            icon = Icons.Filled.Add,
+            fillWidth = true,
+            onClick = onNewSession,
+        )
     }
 }
 
@@ -215,80 +191,51 @@ private fun SessionRow(
             append(snippet)
         }
     }
-    // Clean surface list-row card matching the refined card family
-    // (Today / UnifiedHistory TimelineRecordRow): a leading tinted chat-icon tile,
-    // the title + subtitle, and a trailing options menu. The active session is
-    // lifted onto a primary-tinted container so it reads as selected.
-    val tileTint = MaterialTheme.colorScheme.primary
-    val containerColor =
-        if (isActive) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surface
-    val onContainer =
-        if (isActive) MaterialTheme.colorScheme.onPrimaryContainer
-        else MaterialTheme.colorScheme.onSurface
+    val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(AppSpacing.cardCorner),
-        color = containerColor,
-        tonalElevation = 1.dp,
-        shadowElevation = 1.dp,
+        shape = MaterialTheme.shapes.medium,
+        color = if (isActive) colors.primaryContainer else colors.surface,
+        border = BorderStroke(1.dp, if (isActive) colors.primary else colors.outlineVariant),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 74.dp)
-                .clickable(onClick = onSelect)
-                .padding(
-                    start = AppSpacing.cardPadding,
-                    end = AppSpacing.itemGap,
-                    top = AppSpacing.itemGap,
-                    bottom = AppSpacing.itemGap,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // LEADING: tinted chat-icon tile.
-            Box(
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
                 modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(tileTint.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
+                    .weight(1f)
+                    .selectable(selected = isActive, onClick = onSelect)
+                    .heightIn(min = 72.dp)
+                    .padding(start = AppSpacing.sectionGap, end = AppSpacing.tight, top = AppSpacing.itemGap, bottom = AppSpacing.itemGap),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
             ) {
                 Icon(
                     Icons.AutoMirrored.Filled.Chat,
                     contentDescription = null,
-                    tint = tileTint,
-                    modifier = Modifier.size(26.dp),
+                    tint = colors.primary,
+                    modifier = Modifier.size(24.dp),
                 )
-            }
-
-            Spacer(Modifier.size(AppSpacing.screenH))
-
-            // MIDDLE: title over the relative-time + snippet subtitle.
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(AppSpacing.tight / 2),
-            ) {
-                Text(
-                    displayTitle,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = onContainer,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.tight)) {
+                    Text(
+                        displayTitle,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isActive) colors.onPrimaryContainer else colors.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
             // TRAILING: options menu (rename / delete).
             Box {
-                IconButton(onClick = { menuOpen = true }) {
+                IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(AppSpacing.touchTarget)) {
                     Icon(
                         Icons.Filled.MoreVert,
                         contentDescription = stringResource(R.string.chat_options_a11y),

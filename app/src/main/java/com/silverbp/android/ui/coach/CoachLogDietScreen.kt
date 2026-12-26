@@ -1,17 +1,12 @@
 package com.silverbp.android.ui.coach
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -36,16 +31,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.silverbp.android.R
 import com.silverbp.android.core.db.DietCheckEntity
 import com.silverbp.android.di.ServiceLocator
+import com.silverbp.android.ui.coach.components.CoachSectionHeader
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.ExpressiveSecondaryButton
@@ -53,9 +45,9 @@ import com.silverbp.android.ui.components.SegmentedControl
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.exercise.colorForModule
 import com.silverbp.android.ui.theme.AppSpacing
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,8 +57,6 @@ fun CoachLogDietScreen(onClose: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     val dayStart = remember { todayDayStartMillis() }
 
-    // 飲食 module identity tint (NOT a MetricAccent) — drives the section icon
-    // tiles and the card accent stripe so the screen reads as the Diet module.
     val dietColor = colorForModule(ModuleKey.Diet)
 
     val savedMessage = stringResource(R.string.coach_log_saved)
@@ -112,8 +102,8 @@ fun CoachLogDietScreen(onClose: () -> Unit) {
                 .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
-            StandardCard(accent = dietColor) {
-                SectionHeader(
+            StandardCard {
+                CoachSectionHeader(
                     icon = Icons.Filled.Restaurant,
                     title = stringResource(R.string.coach_log_diet_sodium),
                     tint = dietColor,
@@ -125,8 +115,8 @@ fun CoachLogDietScreen(onClose: () -> Unit) {
                 )
             }
 
-            StandardCard(accent = dietColor) {
-                SectionHeader(
+            StandardCard {
+                CoachSectionHeader(
                     icon = Icons.Filled.Spa,
                     title = stringResource(R.string.coach_log_diet_veg),
                     tint = dietColor,
@@ -150,6 +140,7 @@ fun CoachLogDietScreen(onClose: () -> Unit) {
                     ExpressiveSecondaryButton(
                         text = "+",
                         onClick = { if (veg < 12) veg += 1 },
+                        enabled = veg < 12,
                     )
                 }
             }
@@ -175,37 +166,6 @@ fun CoachLogDietScreen(onClose: () -> Unit) {
                 fillWidth = true,
             )
         }
-    }
-}
-
-/**
- * Section heading shared by the diet cards: a small tinted icon tile next to a
- * semibold title, mirroring the Today/UnifiedHistory card idiom. The [tint] is
- * the 飲食 module identity colour (not a MetricAccent). UI-only.
- */
-@Composable
-private fun SectionHeader(icon: ImageVector, title: String, tint: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(tint.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = tint,
-            )
-        }
-        Spacer(Modifier.size(AppSpacing.itemGap))
-        Text(
-            title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
     }
 }
 

@@ -1,17 +1,12 @@
 package com.silverbp.android.ui.coach
 
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -34,24 +29,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.PermissionController
 import com.silverbp.android.R
 import com.silverbp.android.core.db.SleepLogEntity
 import com.silverbp.android.di.ServiceLocator
+import com.silverbp.android.ui.coach.components.CoachSectionHeader
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.ExpressiveSecondaryButton
+import com.silverbp.android.ui.components.ReadingStatus
+import com.silverbp.android.ui.components.ReadingStatusLabel
 import com.silverbp.android.ui.components.StandardCard
+import com.silverbp.android.ui.exercise.colorForModule
 import com.silverbp.android.ui.theme.AppSpacing
-import com.silverbp.android.ui.theme.ForgePrimary
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -142,13 +137,14 @@ fun CoachLogSleepScreen(onClose: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
             StandardCard {
-                SectionHeader(
+                CoachSectionHeader(
                     icon = Icons.Filled.Bedtime,
+                    tint = colorForModule(ModuleKey.Sleep),
                     title = stringResource(R.string.coach_log_sleep_duration),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "%.1f h".format(hours),
+                        "${"%.1f".format(hours)} ${stringResource(R.string.coach_unit_hours)}",
                         style = MaterialTheme.typography.displaySmall,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
@@ -163,18 +159,17 @@ fun CoachLogSleepScreen(onClose: () -> Unit) {
             }
 
             StandardCard {
-                SectionHeader(
+                CoachSectionHeader(
                     icon = Icons.Filled.Sync,
                     title = stringResource(R.string.coach_sleep_sync_section),
                 )
                 when (val status = syncStatus) {
                     SleepSyncResult.NeedsPermission -> {
-                        Text(
-                            stringResource(R.string.coach_sleep_sync_needs_permission),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error,
+                        ReadingStatusLabel(
+                            text = stringResource(R.string.coach_sleep_sync_needs_permission),
+                            status = ReadingStatus.High,
                         )
-                        ExpressivePrimaryButton(
+                        ExpressiveSecondaryButton(
                             text = stringResource(R.string.coach_sleep_sync_grant),
                             onClick = {
                                 val bridge = ServiceLocator.healthConnectBridge
@@ -185,18 +180,18 @@ fun CoachLogSleepScreen(onClose: () -> Unit) {
                             fillWidth = true,
                         )
                     }
-                    is SleepSyncResult.Synced -> Text(
-                        stringResource(R.string.coach_sleep_sync_synced, status.nights),
-                        style = MaterialTheme.typography.bodyMedium,
+                    is SleepSyncResult.Synced -> ReadingStatusLabel(
+                        text = stringResource(R.string.coach_sleep_sync_synced, status.nights),
+                        status = ReadingStatus.Normal,
+                        pill = true,
                     )
                     SleepSyncResult.NoData -> Text(
                         stringResource(R.string.coach_sleep_sync_nodata),
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    SleepSyncResult.Failed -> Text(
-                        stringResource(R.string.coach_sleep_sync_failed),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
+                    SleepSyncResult.Failed -> ReadingStatusLabel(
+                        text = stringResource(R.string.coach_sleep_sync_failed),
+                        status = ReadingStatus.High,
                     )
                     null -> Unit
                 }
@@ -230,36 +225,6 @@ fun CoachLogSleepScreen(onClose: () -> Unit) {
                 fillWidth = true,
             )
         }
-    }
-}
-
-/**
- * Section heading shared by the sleep cards: a small tinted icon tile next to a
- * semibold title, mirroring the Today/UnifiedHistory card idiom. UI-only.
- */
-@Composable
-private fun SectionHeader(icon: ImageVector, title: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(ForgePrimary.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = ForgePrimary,
-            )
-        }
-        Spacer(Modifier.size(AppSpacing.itemGap))
-        Text(
-            title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
     }
 }
 

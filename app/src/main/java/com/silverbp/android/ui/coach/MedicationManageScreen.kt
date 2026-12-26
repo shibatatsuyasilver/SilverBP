@@ -7,13 +7,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -36,8 +34,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.silverbp.android.R
@@ -50,7 +48,6 @@ import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.SettingsDivider
 import com.silverbp.android.ui.components.SettingsGroup
 import com.silverbp.android.ui.theme.AppSpacing
-import com.silverbp.android.ui.theme.ForgePrimary
 import kotlinx.coroutines.launch
 
 /**
@@ -103,8 +100,8 @@ fun MedicationManageScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
+                .padding(padding),
+            contentPadding = PaddingValues(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
             // Add CTA — Expressive primary button mirroring the restyled flagship's
@@ -181,7 +178,7 @@ fun MedicationManageScreen(
                 TextButton(onClick = {
                     pendingDelete = null
                     scope.launch { medicationRepo.delete(target.id) }
-                }) { Text(stringResource(R.string.medication_remove)) }
+                }) { Text(stringResource(R.string.medication_remove), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }) {
@@ -224,69 +221,56 @@ private fun MedicationRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = AppSpacing.touchTarget)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    val summary = formatScheduleSummary(schedules, LocalConfiguration.current.locales[0])
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(AppSpacing.itemGap),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
     ) {
-        // Leading tinted module-identity tile (服藥 = ForgePrimary), mirroring the
-        // Coach medication log rows so the medication family stays one colour.
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .background(ForgePrimary.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
-            contentAlignment = Alignment.Center,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
         ) {
-            Icon(
-                Icons.Filled.Medication,
-                contentDescription = null,
-                tint = ForgePrimary,
-                modifier = Modifier.size(22.dp),
-            )
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                med.name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            if (med.dose.isNotBlank()) {
-                Text(
-                    med.dose,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Box(
+                modifier = Modifier.size(40.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.small),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.Medication,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
             }
-            val summary = formatScheduleSummary(schedules)
-            if (summary.isNotEmpty()) {
-                Text(
-                    summary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Column(modifier = Modifier.weight(1f)) {
+                Text(med.name, style = MaterialTheme.typography.titleMedium)
+                if (med.dose.isNotBlank()) {
+                    Text(
+                        med.dose,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            IconButton(onClick = onEdit, modifier = Modifier.size(AppSpacing.touchTarget)) {
+                Icon(
+                    Icons.Filled.Edit,
+                    contentDescription = "${stringResource(R.string.medication_edit_title)} · ${med.name}",
+                    tint = MaterialTheme.colorScheme.primary,
                 )
-            } else {
-                Text(
-                    stringResource(R.string.medication_no_schedules),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.size(AppSpacing.touchTarget)) {
+                Icon(
+                    Icons.Filled.Delete,
+                    contentDescription = "${stringResource(R.string.medication_remove)} · ${med.name}",
+                    tint = MaterialTheme.colorScheme.error,
                 )
             }
         }
-        IconButton(onClick = onEdit) {
-            Icon(
-                Icons.Filled.Edit,
-                contentDescription = stringResource(R.string.medication_edit_title),
-            )
-        }
-        IconButton(onClick = onDelete) {
-            Icon(
-                Icons.Filled.Delete,
-                contentDescription = stringResource(R.string.medication_remove),
-            )
-        }
+        Text(
+            summary.ifBlank { stringResource(R.string.medication_no_schedules) },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

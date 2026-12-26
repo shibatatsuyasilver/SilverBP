@@ -11,9 +11,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.outlined.LockOpen
@@ -39,6 +43,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.silverbp.android.R
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
+import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.theme.AppSpacing
 
 private const val AUTHENTICATORS = BIOMETRIC_STRONG or DEVICE_CREDENTIAL
@@ -50,9 +55,7 @@ private const val AUTHENTICATORS = BIOMETRIC_STRONG or DEVICE_CREDENTIAL
  * co-equal, since worn fingerprints fail often for the elderly target) and
  * surfaces a manual "Unlock" button for retry after a cancel/lockout.
  *
- * Drawn above all nav content, so even though the NavHost composes underneath
- * its pixels never reach the screen (and FLAG_SECURE blocks the recents
- * thumbnail regardless).
+ * The gate displays no member or health details.
  */
 @Composable
 fun LockScreen(onUnlocked: () -> Unit) {
@@ -94,50 +97,58 @@ fun LockScreen(onUnlocked: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .systemBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // M3 Expressive icon tile — a circular primaryContainer disc framing the
-            // lock glyph, the same identity-neutral treatment used on other gates.
-            Box(
-                modifier = Modifier
-                    .size(96.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Filled.Lock,
-                    contentDescription = null,
-                    modifier = Modifier.size(48.dp),
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
+            StandardCard {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.size(48.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.app_lock_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = AppSpacing.sectionGap),
+                    )
+                    Text(
+                        stringResource(if (error) R.string.app_lock_error else R.string.app_lock_subtitle),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (error) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = AppSpacing.itemGap),
+                    )
+                    ExpressivePrimaryButton(
+                        text = stringResource(R.string.app_lock_unlock),
+                        onClick = { authenticate() },
+                        icon = Icons.Outlined.LockOpen,
+                        modifier = Modifier.padding(top = AppSpacing.sectionGap),
+                        fillWidth = true,
+                    )
+                }
             }
-            Text(
-                stringResource(R.string.app_lock_title),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = AppSpacing.sectionGap),
-            )
-            Text(
-                stringResource(if (error) R.string.app_lock_error else R.string.app_lock_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (error) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = AppSpacing.itemGap),
-            )
-            ExpressivePrimaryButton(
-                text = stringResource(R.string.app_lock_unlock),
-                onClick = { authenticate() },
-                icon = Icons.Outlined.LockOpen,
-                modifier = Modifier.padding(top = AppSpacing.sectionGap),
-            )
         }
     }
 }

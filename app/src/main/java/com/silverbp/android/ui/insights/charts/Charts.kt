@@ -3,7 +3,6 @@ package com.silverbp.android.ui.insights.charts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,8 +27,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -40,20 +42,21 @@ import com.silverbp.android.core.BpCategory
 import com.silverbp.android.core.BpReading
 import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.core.PartOfDay
-import com.silverbp.android.ui.insights.MemberSeries
-import com.silverbp.android.ui.insights.TrendMetric
+import com.silverbp.android.ui.components.ReadingStatusLabel
 import com.silverbp.android.ui.components.categoryLabel
 import com.silverbp.android.ui.components.categoryShortLabel
 import com.silverbp.android.ui.components.classify
 import com.silverbp.android.ui.components.colorFor
-import com.silverbp.android.ui.components.ReadingStatusLabel
 import com.silverbp.android.ui.components.drawChartLine
 import com.silverbp.android.ui.components.statusFor
+import com.silverbp.android.ui.insights.MemberSeries
+import com.silverbp.android.ui.insights.TrendMetric
 import com.silverbp.android.ui.theme.AppSpacing
 import com.silverbp.android.ui.theme.LocalSilverBpColors
 import java.time.DayOfWeek
 import java.time.ZoneId
-import java.util.Locale
+import kotlin.math.ceil
+import kotlin.math.floor
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -78,9 +81,6 @@ fun TimeSeriesChart(readings: List<BpReading>, modifier: Modifier = Modifier) {
     val present = (0..6).filter { counts[it] > 0 }
     val sysAvg = present.map { sysSum[it] / counts[it] }
     val diaAvg = present.map { diaSum[it] / counts[it] }
-    val yMin = (diaAvg.min() - 10).coerceAtLeast(40.0).toInt()
-    val yMax = (sysAvg.max() + 10).coerceAtMost(220.0).toInt()
-
     val colors = LocalSilverBpColors.current
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
         FlowRow(
@@ -92,11 +92,9 @@ fun TimeSeriesChart(readings: List<BpReading>, modifier: Modifier = Modifier) {
         }
         WeekdayPlot(
             listOf(
-                WeekdayLine(present, sysAvg, colors.systolic),
-                WeekdayLine(present, diaAvg, colors.diastolic, dashed = true),
+                WeekdayLine(present, sysAvg, colors.systolic, stringResource(R.string.chart_legend_systolic)),
+                WeekdayLine(present, diaAvg, colors.diastolic, stringResource(R.string.chart_legend_diastolic), dashed = true),
             ),
-            yMin,
-            yMax,
         )
     }
 }
@@ -117,40 +115,59 @@ private data class WeekdayLine(
     val days: List<Int>,
     val averages: List<Double>,
     val color: Color,
+    val label: String,
     val dashed: Boolean = false,
 )
 
 /** Reserve one full weekday label per column, even at large font scales. */
 @Composable
-private fun WeekdayPlot(lines: List<WeekdayLine>, yMin: Int, yMax: Int) {
+private fun WeekdayPlot(lines: List<WeekdayLine>) {
     val colors = MaterialTheme.colorScheme
+    val locale = LocalConfiguration.current.locales[0]
     val measurer = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelSmall.copy(color = colors.onSurfaceVariant)
-    val labels = DayOfWeek.values().map {
-        measurer.measure(it.getDisplayName(java.time.format.TextStyle.SHORT, Locale.getDefault()), style)
-    }
+    val days = DayOfWeek.values().map { it.getDisplayName(java.time.format.TextStyle.SHORT, locale) }
+    val labels = days.map { measurer.measure(it, style) }
+    // Start and end at readable multiples while keeping every series in view.
+    val values = lines.flatMap { it.averages }
+    val yMin = floor((values.min() - 10) / 10).toInt() * 10
+    val step = ceil((values.max() + 10 - yMin) / 20).toInt() * 5
+    val yMax = yMin + step * 4
+    val ticks = (0..4).map { measurer.measure((yMax - it * step).toString(), style) }
+    val gutter = ticks.maxOf { it.size.width }
     val minWidth = with(LocalDensity.current) {
-        (labels.maxOf { it.size.width }.toDp() + AppSpacing.tight) * labels.size
+        gutter.toDp() + AppSpacing.itemGap + (labels.maxOf { it.size.width }.toDp() + AppSpacing.tight) * labels.size
+    }
+    val unit = stringResource(R.string.mmhg)
+    val description = lines.joinToString(" · ") { line ->
+        line.label + " ($unit) " + line.days.mapIndexed { index, day ->
+            "${days[day]} ${"%.1f".format(locale, line.averages[index])}"
+        }.joinToString(", ")
     }
     Canvas(
         Modifier.fillMaxWidth()
             .horizontalScroll(rememberScrollState())
             .widthIn(min = minWidth)
             .height(220.dp)
-            .padding(vertical = AppSpacing.itemGap),
+            .semantics { contentDescription = description },
     ) {
-        val plotH = (size.height - labels.maxOf { it.size.height } - AppSpacing.itemGap.toPx()).coerceAtLeast(1f)
-        fun xOf(day: Int) = (day + 0.5f) * size.width / labels.size
-        for (g in 0..3) {
-            val y = plotH * g / 3f
-            drawLine(colors.outlineVariant, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
+        val gap = AppSpacing.itemGap.toPx()
+        val left = gutter + gap
+        val top = ticks.maxOf { it.size.height } / 2f
+        val plotH = (size.height - top * 2 - labels.maxOf { it.size.height } - gap).coerceAtLeast(1f)
+        fun xOf(day: Int) = left + (day + 0.5f) * (size.width - left) / labels.size
+        val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
+        ticks.forEachIndexed { index, tick ->
+            val y = top + plotH * index / 4f
+            drawLine(colors.outlineVariant, Offset(left, y), Offset(size.width, y), strokeWidth = 1.dp.toPx(), pathEffect = dash)
+            drawText(tick, topLeft = Offset(gutter.toFloat() - tick.size.width, y - tick.size.height / 2f))
         }
         labels.forEachIndexed { day, layout ->
-            drawText(layout, topLeft = Offset(xOf(day) - layout.size.width / 2f, plotH + AppSpacing.itemGap.toPx()))
+            drawText(layout, topLeft = Offset(xOf(day) - layout.size.width / 2f, 2 * top + plotH + gap))
         }
         lines.forEach { line ->
             val points = line.days.mapIndexed { index, day ->
-                Offset(xOf(day), mapY(line.averages[index], yMin, yMax, plotH))
+                Offset(xOf(day), top + mapY(line.averages[index], yMin, yMax, plotH))
             }
             drawChartLine(points, line.color, colors.surface, line.dashed)
         }
@@ -205,7 +222,9 @@ private fun ScatterPlot(readings: List<BpReading>, pointColors: List<Color>) {
     val tick = measurer.measure("100", tickStyle).size
     val plotHeight = 180.dp + with(LocalDensity.current) { tick.height.toDp() * 2 }
     Text(sysTitle, style = tickStyle, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
-    Canvas(modifier = Modifier.fillMaxWidth().height(plotHeight)) {
+    val count = stringResource(R.string.report_range_count, readings.size)
+    val description = "$count · $sysTitle ${ys.min()}–${ys.max()} · $diaTitle ${xs.min()}–${xs.max()}"
+    Canvas(modifier = Modifier.fillMaxWidth().height(plotHeight).semantics { contentDescription = description }) {
         val gap = AppSpacing.tight.toPx()
         val plotL = tick.width / 2f
         val plotR = (size.width - tick.width - gap).coerceAtLeast(plotL + 1f)
@@ -252,8 +271,13 @@ fun DistributionDonut(distribution: Map<BpCategory, Int>, modifier: Modifier = M
         return
     }
     val order = BpCategory.entries.map { it to colorFor(it) }
-    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Canvas(modifier = Modifier.size(120.dp).padding(8.dp)) {
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        itemVerticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
+    ) {
+        Canvas(modifier = Modifier.size(120.dp).padding(AppSpacing.sectionGap)) {
             var startAngle = -90f
             order.forEach { (cat, color) ->
                 val n = distribution[cat] ?: 0
@@ -271,8 +295,7 @@ fun DistributionDonut(distribution: Map<BpCategory, Int>, modifier: Modifier = M
                 startAngle += sweep
             }
         }
-        Spacer(Modifier.size(20.dp))
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.tight)) {
             BpCategory.entries.forEach { cat ->
                 val n = distribution[cat] ?: 0
                 if (n == 0) return@forEach
@@ -303,7 +326,9 @@ fun DaypartCategoryHeatmap(
     val density = LocalDensity.current
     val rowLabelWidth = with(density) { dayparts.maxOf { measurer.measure(it, labelStyle).size.width }.toDp() }
     val cellWidth = with(density) {
-        categories.maxOf { measurer.measure(categoryShortLabel(it), labelStyle).size.width }.toDp() + gap
+        val labelWidth = categories.maxOf { measurer.measure(categoryShortLabel(it), labelStyle).size.width }
+        val countWidth = measurer.measure(maxCount.toString(), MaterialTheme.typography.titleMedium).size.width
+        maxOf(labelWidth, countWidth).toDp() + gap
     }
     val minimumWidth = rowLabelWidth + (cellWidth + gap) * categories.size
     Column(
@@ -339,12 +364,14 @@ fun DaypartCategoryHeatmap(
                 )
                 categories.forEach { cat ->
                     val n = counts[part to cat] ?: 0
+                    val description = "${dayparts[index]} · ${categoryLabel(cat)} · $n"
                     val alpha = if (n == 0) 0.04f else 0.12f + 0.20f * (n.toFloat() / maxCount)
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .height(56.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .semantics { contentDescription = description }
+                            .clip(MaterialTheme.shapes.extraSmall)
                             .background(colorFor(cat).copy(alpha = alpha)),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -405,9 +432,6 @@ fun MultiMemberTimeSeriesChart(
         EmptyChart(stringResource(R.string.chart_no_data_short), modifier.height(220.dp))
         return
     }
-    val allAvg = perMember.flatMap { it.avg }
-    val yMin = (allAvg.min() - 10).coerceAtLeast(40.0).toInt()
-    val yMax = (allAvg.max() + 10).coerceAtMost(220.0).toInt()
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
         FlowRow(
@@ -417,7 +441,7 @@ fun MultiMemberTimeSeriesChart(
         ) {
             series.forEach { ms -> LegendDot(ms.color, memberLabel(ms)) }
         }
-        WeekdayPlot(perMember.map { WeekdayLine(it.present, it.avg, it.series.color) }, yMin, yMax)
+        WeekdayPlot(perMember.map { WeekdayLine(it.present, it.avg, it.series.color, memberLabel(it.series)) })
     }
 }
 

@@ -1,5 +1,7 @@
 package com.silverbp.android.ui.calendar
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,8 +13,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -23,16 +27,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.RemoveCircleOutline
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Timelapse
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,13 +71,19 @@ import com.silverbp.android.analytics.MeasurementDayCoverage
 import com.silverbp.android.core.GlucoseUnit
 import com.silverbp.android.core.search.ReadingType
 import com.silverbp.android.di.ServiceLocator
+import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressiveFilterChip
+import com.silverbp.android.ui.components.ExpressivePrimaryButton
+import com.silverbp.android.ui.components.ReadingStatus
+import com.silverbp.android.ui.components.ReadingStatusLabel
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.history.CustomDateRangeDialog
 import com.silverbp.android.ui.history.label
 import com.silverbp.android.ui.member.MemberSwitcherChip
 import com.silverbp.android.ui.member.displayNameOrFallback
 import com.silverbp.android.ui.theme.AppSpacing
+import com.silverbp.android.ui.theme.LocalSilverBpColors
+import com.silverbp.android.ui.theme.PillShape
 import java.text.NumberFormat
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -100,8 +116,8 @@ internal fun MeasurementCalendarScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.calendar_title)) },
+            AppTopBar(
+                title = stringResource(R.string.calendar_title),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.a11y_back))
@@ -130,9 +146,12 @@ internal fun MeasurementCalendarScreen(
             verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
         ) {
             CalendarControls(type, vm::selectType) { showRules = true }
-            MonthHeader(result.month, vm::showMonth)
-            MonthGrid(result.monthDays, result.today) { selectedDay = it }
-            StatusLegend()
+            // Keep seven 48dp columns visible at 360dp before resorting to horizontal scrolling.
+            StandardCard(modifier = Modifier.padding(horizontal = AppSpacing.itemGap), contentPadding = 4.dp) {
+                MonthHeader(result.month, vm::showMonth)
+                MonthGrid(result.monthDays, result.today) { selectedDay = it }
+                StatusLegend()
+            }
             StandardCard(
                 modifier = Modifier.padding(horizontal = AppSpacing.screenH),
                 title = stringResource(R.string.calendar_summary, type.label()),
@@ -205,7 +224,8 @@ private fun CalendarControls(type: ReadingType, onType: (ReadingType) -> Unit, o
             ExpressiveFilterChip(it.label(), type == it, onClick = { onType(it) })
         }
         TextButton(modifier = Modifier.heightIn(min = AppSpacing.touchTarget), onClick = onRules) {
-            Text(stringResource(R.string.calendar_rules))
+            Icon(Icons.Filled.Tune, contentDescription = null)
+            Text(stringResource(R.string.calendar_rules), modifier = Modifier.padding(start = AppSpacing.tight))
         }
     }
 }
@@ -270,9 +290,13 @@ private fun DayCell(day: MeasurementDayCoverage, today: Boolean, onClick: () -> 
     val date = dateLabel(day.date)
     val label = stringResource(R.string.calendar_day_status, date, day.status.label())
     val description = if (today) stringResource(R.string.calendar_today, label) else label
+    val colors = MaterialTheme.colorScheme
+    val palette = LocalSilverBpColors.current
+    val tone = day.status.tone
     Surface(
-        color = if (today) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-        shape = MaterialTheme.shapes.medium,
+        color = if (today) colors.primaryContainer else colors.surface,
+        shape = MaterialTheme.shapes.small,
+        border = if (today) BorderStroke(2.dp, colors.primary) else null,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().heightIn(min = AppSpacing.touchTarget)
@@ -287,7 +311,13 @@ private fun DayCell(day: MeasurementDayCoverage, today: Boolean, onClick: () -> 
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = if (today) FontWeight.Bold else FontWeight.Medium,
             )
-            Text(day.status.symbol, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+            Icon(
+                day.status.icon,
+                contentDescription = null,
+                tint = tone?.foreground(palette) ?: colors.onSurfaceVariant,
+                modifier = Modifier.background(tone?.container(palette) ?: colors.surfaceVariant, PillShape)
+                    .padding(horizontal = 7.dp, vertical = 2.dp).size(18.dp),
+            )
         }
     }
 }
@@ -296,14 +326,27 @@ private fun DayCell(day: MeasurementDayCoverage, today: Boolean, onClick: () -> 
 internal fun dateLabel(date: LocalDate): String =
     date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(LocalConfiguration.current.locales[0]))
 
-internal val CoverageStatus.symbol: String
+private val CoverageStatus.tone: ReadingStatus?
     get() = when (this) {
-        CoverageStatus.Complete -> "●"
-        CoverageStatus.Partial -> "◐"
-        CoverageStatus.NoRecord -> "○"
-        CoverageStatus.NotDue -> "–"
-        CoverageStatus.Excluded -> "×"
+        CoverageStatus.Complete -> ReadingStatus.Normal
+        CoverageStatus.Partial -> ReadingStatus.Caution
+        CoverageStatus.NoRecord -> ReadingStatus.High
+        CoverageStatus.NotDue, CoverageStatus.Excluded -> null
     }
+
+private val CoverageStatus.icon
+    get() = when (this) {
+        CoverageStatus.Complete -> Icons.Filled.CheckCircle
+        CoverageStatus.Partial -> Icons.Filled.Timelapse
+        CoverageStatus.NoRecord -> Icons.Filled.ErrorOutline
+        CoverageStatus.NotDue -> Icons.Filled.Schedule
+        CoverageStatus.Excluded -> Icons.Filled.RemoveCircleOutline
+    }
+
+@Composable
+internal fun CoverageBadge(status: CoverageStatus, text: String = status.label()) {
+    ReadingStatusLabel(text = text, status = status.tone, pill = true, icon = status.icon)
+}
 
 @Composable
 internal fun CoverageStatus.label(): String = stringResource(
@@ -325,7 +368,7 @@ private fun StatusLegend() {
         verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
     ) {
         CoverageStatus.entries.forEach {
-            Text("${it.symbol} ${it.label()}", style = MaterialTheme.typography.bodyMedium)
+            CoverageBadge(it)
         }
     }
 }
@@ -333,7 +376,10 @@ private fun StatusLegend() {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PeriodSelector(period: CalendarPeriod, onSelect: (CalendarPeriod) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+    ) {
         CalendarPeriod.entries.forEach { option ->
             val text = when (option) {
                 CalendarPeriod.Last7 -> stringResource(R.string.calendar_recent, 7)
@@ -388,10 +434,26 @@ internal fun CoverageTotals(summary: CoverageSummary, onGaps: () -> Unit) {
         else stringResource(R.string.calendar_due_slots, summary.completedSlots, summary.dueSlots, format.format(slotRate)),
         style = MaterialTheme.typography.bodyLarge,
     )
-    Text(stringResource(R.string.calendar_missing_count, summary.missingSlots), style = MaterialTheme.typography.bodyLarge)
-    Button(
+    if (slotRate != null) {
+        LinearProgressIndicator(
+            progress = { slotRate.toFloat() },
+            modifier = Modifier.fillMaxWidth().height(8.dp),
+            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+        )
+    }
+    ReadingStatusLabel(
+        text = stringResource(R.string.calendar_missing_count, summary.missingSlots),
+        status = when {
+            slotRate == null -> null
+            summary.missingSlots > 0 -> ReadingStatus.High
+            else -> ReadingStatus.Normal
+        },
+        pill = true,
+    )
+    ExpressivePrimaryButton(
+        text = stringResource(R.string.calendar_view_gaps),
         onClick = onGaps,
-        modifier = Modifier.fillMaxWidth().heightIn(min = AppSpacing.touchTarget),
+        fillWidth = true,
         enabled = summary.missingSlots > 0,
-    ) { Text(stringResource(R.string.calendar_view_gaps)) }
+    )
 }

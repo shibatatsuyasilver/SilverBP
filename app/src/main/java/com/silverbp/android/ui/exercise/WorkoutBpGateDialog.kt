@@ -2,12 +2,11 @@ package com.silverbp.android.ui.exercise
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -19,9 +18,13 @@ import com.silverbp.android.R
 import com.silverbp.android.coach.CoachEngine
 import com.silverbp.android.coach.WorkoutBpGate
 import com.silverbp.android.di.ServiceLocator
-import kotlinx.coroutines.flow.first
+import com.silverbp.android.ui.components.ExpressiveSecondaryButton
+import com.silverbp.android.ui.components.ReadingStatus
+import com.silverbp.android.ui.components.ReadingStatusLabel
+import com.silverbp.android.ui.theme.AppSpacing
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.flow.first
 
 /**
  * Reads the last 24 h of BP and asks the engine whether a workout may start.
@@ -66,7 +69,7 @@ fun WorkoutBpGateDialog(
         text = { gate.reasonRes?.let { Text(stringResource(it)) } },
         confirmButton = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onMeasure) {
+                Button(onClick = onMeasure, modifier = Modifier.heightIn(min = AppSpacing.buttonHeight)) {
                     Text(stringResource(R.string.bpworkout_gate_measure))
                 }
                 if (isBlock) {
@@ -99,21 +102,18 @@ fun PostWorkoutBpCard(
     hasRecentPostBp: Boolean,
     onMeasureBp: () -> Unit,
 ) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(
-            Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (hasRecentPostBp) {
-                Text(
-                    stringResource(R.string.bpworkout_post_linked),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            } else {
-                OutlinedButton(onClick = onMeasureBp, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.bpworkout_post_measure))
-                }
-            }
-        }
+    if (hasRecentPostBp) {
+        ReadingStatusLabel(
+            text = stringResource(R.string.bpworkout_post_linked),
+            status = ReadingStatus.Normal,
+            pill = true,
+        )
+    } else {
+        ExpressiveSecondaryButton(
+            text = stringResource(R.string.bpworkout_post_measure),
+            onClick = onMeasureBp,
+            icon = Icons.Filled.FavoriteBorder,
+            fillWidth = true,
+        )
     }
 }

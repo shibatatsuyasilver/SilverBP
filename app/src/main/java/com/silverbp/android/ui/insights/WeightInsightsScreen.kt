@@ -1,11 +1,10 @@
 package com.silverbp.android.ui.insights
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -23,23 +21,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
-import com.silverbp.android.core.WeightCategory
 import com.silverbp.android.core.WeightGuideline
 import com.silverbp.android.core.WeightReading
 import com.silverbp.android.core.WeightRepository
@@ -49,15 +38,17 @@ import com.silverbp.android.core.member.MemberRepository
 import com.silverbp.android.core.time.localDayFlow
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.settings.UserSettingsRepository
-import com.silverbp.android.ui.components.ReadingStatusLabel
-import com.silverbp.android.ui.components.StandardCard
-import com.silverbp.android.ui.components.smoothLinePath
 import com.silverbp.android.ui.components.statusFor
 import com.silverbp.android.ui.components.weightCategoryLabel
-import com.silverbp.android.ui.components.weightColorFor
 import com.silverbp.android.ui.history.DataRangeFilterStore
 import com.silverbp.android.ui.history.DateRange
+import com.silverbp.android.ui.insights.charts.ReadingPlot
 import com.silverbp.android.ui.theme.AppSpacing
+import com.silverbp.android.ui.theme.LocalSilverBpColors
+import com.silverbp.android.ui.theme.PillShape
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.UUID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -66,16 +57,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import java.time.LocalDate
-import java.time.ZoneId
-import java.util.UUID
 
 /**
  * Member-scoped weight insights, the glucose [GlucoseInsightsScreen] sibling. Range
  * chips (7/30/90/All) drive a weight trend chart (canonical kg over time, rendered
  * in the user's [WeightUnit], with the member's target weight as a dashed guide
  * line) plus a summary card: latest weight, the change across the range, and the
- * latest BMI + Asia-Pacific category (coloured via [weightColorFor]). Single-member
+ * latest BMI + Asia-Pacific category. Single-member
  * only this phase (compare mode is out of scope — see [WeightInsightsViewModel]).
  */
 @Composable
@@ -92,7 +80,7 @@ fun WeightInsightsScreen(
         Spacer(Modifier.height(AppSpacing.itemGap))
         WeightSummaryCards(state)
 
-        ChartCard(stringResource(R.string.weight_trend_title)) {
+        ChartCard(stringResource(R.string.weight_trend_title), unit = weightUnitLabel(state.unit)) {
             WeightTrendChart(
                 readings = state.readings,
                 unit = state.unit,
@@ -110,90 +98,34 @@ fun WeightInsightsScreen(
  * latest BMI + category. BMI is null until both a reading and the member's height
  * exist, so its chip falls back to the em-dash like the glucose stats.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WeightSummaryCards(state: WeightInsightsUiState) {
     val unitLabel = weightUnitLabel(state.unit)
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screenH),
-        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-        verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-    ) {
-        // Reserve enough width for an uninterrupted reading before wrapping cards.
-        val card = Modifier.weight(1f)
-            .widthIn(min = 104.dp * LocalDensity.current.fontScale)
-            .fillMaxRowHeight()
-        StatChip(
+    val category = state.latestBmi?.let { WeightGuideline.classify(it) }
+    InsightSummary(
+        InsightStat(
             label = stringResource(R.string.weight_summary_latest),
-            // Unit on the sub-line so the value never truncates in the narrow 3-up card.
             value = state.latestKg?.let { formatWeightValue(it, state.unit) } ?: "—",
-            unit = state.latestKg?.let { unitLabel },
-            modifier = card,
-        )
-        StatChip(
+            caption = state.latestKg?.let { unitLabel },
+        ),
+        InsightStat(
             label = stringResource(R.string.weight_summary_change),
             value = state.changeKg?.let { formatWeightChange(it, state.unit) } ?: "—",
-            unit = state.changeKg?.let { unitLabel },
-            modifier = card,
-        )
-        StatChip(
+            caption = state.changeKg?.let { unitLabel },
+        ),
+        InsightStat(
             label = stringResource(R.string.weight_bmi_label),
             value = state.latestBmi?.let { "%.1f".format(it) } ?: "—",
-            category = state.latestBmi?.let { WeightGuideline.classify(it) },
-            modifier = card,
-        )
-    }
-}
-
-@Composable
-private fun StatChip(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    unit: String? = null,
-    category: WeightCategory? = null,
-) {
-    StandardCard(
-        modifier = modifier,
-        contentPadding = AppSpacing.compactCardPadding,
-        verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            value,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            color = category?.let { weightColorFor(it) } ?: MaterialTheme.colorScheme.onSurface,
-        )
-        if (category != null) {
-            ReadingStatusLabel(weightCategoryLabel(category), statusFor(category))
-        } else if (unit != null) {
-            Text(unit, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-private fun ChartCard(title: String, content: @Composable () -> Unit) {
-    StandardCard(
-        modifier = Modifier.padding(horizontal = AppSpacing.screenH),
-        title = title,
-        verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-    ) {
-        content()
-    }
+            caption = category?.let { weightCategoryLabel(it) },
+            status = category?.let { statusFor(it) },
+        ),
+    )
 }
 
 /**
  * Weight trend: a smooth value-over-time line, values plotted in the user's
  * [unit] so the y-axis ticks read naturally. The member's target weight (if set)
- * is drawn as a dashed horizontal guide line. Follows the Canvas idiom of the
- * glucose trend chart (gridlines, [smoothLinePath]) but weight-specific so it
- * leaves the shared charts untouched.
+ * is drawn as a dashed horizontal guide line.
  */
 @Composable
 private fun WeightTrendChart(
@@ -213,78 +145,42 @@ private fun WeightTrendChart(
     // Fold the target into the y-extent so the guide line is always on-canvas.
     val lo = (listOfNotNull(values.min(), target).min() - padding).coerceAtLeast(0.0)
     val hi = listOfNotNull(values.max(), target).max() + padding
-    val yMin = lo
-    val yMax = hi
-
-    val gridColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val lineColor = MaterialTheme.colorScheme.primary
-    val targetColor = MaterialTheme.colorScheme.tertiary
-    val measurer = rememberTextMeasurer()
-    val tickStyle = MaterialTheme.typography.labelSmall.copy(color = gridColor)
-    val ticks = (3 downTo 0).map { step ->
-        val value = yMin + (yMax - yMin) * step / 3.0
-        value to measurer.measure("%.1f".format(value), tickStyle)
-    }
-
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val unitLabel = weightUnitLabel(unit)
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
         if (target != null) {
-            LegendDot(targetColor, stringResource(R.string.weight_target_label))
-        }
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(220.dp)
-                .padding(8.dp),
-        ) {
-            val tickGap = AppSpacing.tight.toPx()
-            val plotR = (size.width - ticks.maxOf { it.second.size.width } - tickGap).coerceAtLeast(1f)
-            val plotT = ticks.maxOf { it.second.size.height } / 2f
-            val plotB = (size.height - plotT).coerceAtLeast(plotT + 1f)
-            fun xOf(i: Int) = if (values.size <= 1) 0f else i.toFloat() / (values.size - 1) * plotR
-            fun yOf(v: Double): Float {
-                if (yMax <= yMin) return (plotT + plotB) / 2f
-                val t = (v - yMin) / (yMax - yMin)
-                return (plotB - t * (plotB - plotT)).toFloat()
-            }
-
-            // y-axis gridlines + ticks (4 bands)
-            for ((value, layout) in ticks) {
-                val gy = yOf(value)
-                drawLine(gridColor.copy(alpha = 0.15f), Offset(0f, gy), Offset(plotR, gy), strokeWidth = 1f)
-                drawText(layout, topLeft = Offset(plotR + tickGap, gy - layout.size.height / 2f))
-            }
-
-            // Target guide line (dashed), drawn under the trend so the line reads on top.
-            if (target != null) {
-                val ty = yOf(target)
-                drawLine(
-                    targetColor,
-                    Offset(0f, ty),
-                    Offset(plotR, ty),
-                    strokeWidth = 3f,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)),
+            val colors = LocalSilverBpColors.current
+            Row(
+                modifier = Modifier.background(colors.cautionContainer, PillShape)
+                    .padding(horizontal = AppSpacing.itemGap, vertical = AppSpacing.tight),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight),
+            ) {
+                Canvas(Modifier.size(26.dp, 12.dp)) {
+                    drawLine(
+                        colors.caution,
+                        Offset(0f, center.y), Offset(size.width, center.y),
+                        strokeWidth = 2.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 5.dp.toPx())),
+                    )
+                }
+                Text(
+                    "${stringResource(R.string.weight_target_label)} ${"%.1f".format(target)} $unitLabel",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.caution,
                 )
             }
-
-            val pts = values.mapIndexed { i, v -> Offset(xOf(i), yOf(v)) }
-            drawPath(
-                smoothLinePath(pts),
-                color = lineColor,
-                style = Stroke(width = 6f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
-            pts.forEach { p ->
-                drawCircle(lineColor.copy(alpha = 0.95f), radius = 6f, center = p)
-            }
         }
-    }
-}
-
-@Composable
-private fun LegendDot(color: Color, label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(10.dp)) { drawCircle(color) }
-        Spacer(Modifier.size(4.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall)
+        ReadingPlot(
+            values = values,
+            first = readings.first().timestamp,
+            last = readings.last().timestamp,
+            unit = unitLabel,
+            minimum = lo,
+            maximum = hi,
+            formatTick = { "%.1f".format(it) },
+            height = 252.dp,
+            target = target,
+        )
     }
 }
 

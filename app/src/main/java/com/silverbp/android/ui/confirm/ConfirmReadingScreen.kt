@@ -1,45 +1,45 @@
 package com.silverbp.android.ui.confirm
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,10 +52,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
@@ -64,24 +70,23 @@ import com.silverbp.android.core.Member
 import com.silverbp.android.core.PartOfDay
 import com.silverbp.android.core.Posture
 import com.silverbp.android.core.Source
-import com.silverbp.android.ui.components.CalendarDatePicker
+import com.silverbp.android.ui.components.AppTopBar
+import com.silverbp.android.ui.components.BpReadingValue
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.HeroCard
-import com.silverbp.android.ui.components.MetricValue
+import com.silverbp.android.ui.components.HeroForeground
+import com.silverbp.android.ui.components.HeroForegroundDim
 import com.silverbp.android.ui.components.HeroLabel
 import com.silverbp.android.ui.components.HeroPulsePill
+import com.silverbp.android.ui.components.HeroStatusPill
+import com.silverbp.android.ui.components.MetricValue
 import com.silverbp.android.ui.components.SegmentedControl
 import com.silverbp.android.ui.components.StandardCard
-import com.silverbp.android.ui.member.MemberPalette
+import com.silverbp.android.ui.components.categoryShortLabel
+import com.silverbp.android.ui.components.classify
+import com.silverbp.android.ui.components.statusFor
 import com.silverbp.android.ui.theme.AppSpacing
 import com.silverbp.android.ui.theme.BpRedSbp
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -112,8 +117,8 @@ fun ConfirmReadingScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(titleText) },
+            AppTopBar(
+                title = titleText,
                 navigationIcon = {
                     TextButton(onClick = onCancel) {
                         Text(stringResource(R.string.cancel))
@@ -152,7 +157,15 @@ fun ConfirmReadingScreen(
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
             if (!isEditing) {
-                StandardCard { Text(stringResource(R.string.bp_quality_rest)) }
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.small)
+                        .padding(AppSpacing.sectionGap),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                ) {
+                    Icon(Icons.Filled.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.bp_quality_rest), style = MaterialTheme.typography.bodyMedium)
+                }
             }
             saveError?.let { msg ->
                 Text(
@@ -162,32 +175,9 @@ fun ConfirmReadingScreen(
                 )
             }
 
-            // HERO — the captured S/D values as a vivid indigo-gradient card,
-            // mirroring the Today screen's BpHeroCard so the verify step feels
-            // continuous with the rest of the app.
-            BpValueHero(
-                systolic = draft.systolic,
-                diastolic = draft.diastolic,
-                pulse = draft.pulse,
-            )
+            BpValueHero(draft, activeMembers.readingOwner(draft.memberId))
 
-            draft.photo?.let { bmp ->
-                StandardCard(
-                    contentPadding = AppSpacing.itemGap,
-                    cornerRadius = AppSpacing.cardCorner,
-                ) {
-                    androidx.compose.foundation.Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(AppSpacing.itemGap)),
-                    )
-                }
-            }
-
-            StandardCard(title = stringResource(R.string.confirm_reading_section_reading)) {
+            StandardCard(verticalArrangement = Arrangement.Top) {
                 NumberField(
                     label = stringResource(R.string.systolic_full),
                     value = draft.systolic,
@@ -210,6 +200,7 @@ fun ConfirmReadingScreen(
                 )
                 HorizontalDivider()
                 TimestampRow(
+                    saveLabel = stringResource(R.string.save),
                     timestamp = draft.timestamp,
                     onSetTimestamp = { newTs -> vm.update { it.copy(timestamp = newTs) } },
                 )
@@ -217,6 +208,14 @@ fun ConfirmReadingScreen(
                     HorizontalDivider()
                     ConfidenceRow(draft.confidence)
                 }
+            }
+
+            if (!draft.isValid) {
+                Text(
+                    stringResource(R.string.confirm_reading_validation_error),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
 
             // Attribution row — reassign THIS reading before saving (does not
@@ -277,20 +276,13 @@ fun ConfirmReadingScreen(
 
             StandardCard(title = stringResource(R.string.confirm_reading_section_notes)) {
                 OutlinedTextField(
+                    shape = MaterialTheme.shapes.small,
                     value = draft.note,
                     onValueChange = { v -> vm.update { it.copy(note = v) } },
                     placeholder = { Text(stringResource(R.string.confirm_reading_notes_placeholder)) },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2,
                     maxLines = 5,
-                )
-            }
-
-            if (!draft.isValid) {
-                Text(
-                    stringResource(R.string.confirm_reading_validation_error),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
                 )
             }
 
@@ -372,29 +364,96 @@ fun ConfirmReadingScreen(
     }
 }
 
-/**
- * HERO — the current S/D (and pulse) draft values shown in the shared [HeroCard]
- * gradient surface, mirroring the Today screen's BP hero so the verify/edit step
- * reads as the same reading the user just captured. Pure display of the draft;
- * all editing happens in the NumberFields below.
- *
- * Empty values (0) render as an em-dash so the hero still parses while the user
- * is filling in a brand-new manual reading.
- */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BpValueHero(
-    systolic: Int,
-    diastolic: Int,
-    pulse: Int?,
-) {
+private fun BpValueHero(draft: BpReadingDraft, owner: Member?) {
+    val photo = draft.photo
+    var expanded by remember(photo) { mutableStateOf(false) }
     HeroCard {
-        HeroLabel(text = stringResource(R.string.confirm_reading_section_reading))
-        MetricValue(
-            value = "${if (systolic == 0) "—" else systolic} / ${if (diastolic == 0) "—" else diastolic}",
-            unit = stringResource(R.string.mmhg),
-        )
-        pulse?.takeIf { it > 0 }?.let {
-            HeroPulsePill(text = "${stringResource(R.string.pulse)} $it")
+        HeroLabel(text = stringResource(R.string.confirm_reading_section_reading)) {
+            if (draft.isValid && owner != null) {
+                val category = classify(draft.systolic, draft.diastolic, owner.guideline)
+                HeroStatusPill(text = categoryShortLabel(category), status = statusFor(category))
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val stack = maxWidth < 280.dp * LocalDensity.current.fontScale
+            val reading: @Composable () -> Unit = {
+                if (draft.systolic > 0 && draft.diastolic > 0) {
+                    FlowRow(
+                        itemVerticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                    ) {
+                        BpReadingValue(
+                            systolic = draft.systolic,
+                            diastolic = draft.diastolic,
+                            sbpColor = HeroForeground,
+                            dbpColor = HeroForeground,
+                            separatorColor = HeroForegroundDim,
+                        )
+                        Text(
+                            stringResource(R.string.mmhg),
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(bottom = AppSpacing.itemGap),
+                        )
+                    }
+                } else {
+                    MetricValue(
+                        value = "${draft.systolic.takeIf { it > 0 } ?: "—"} / ${draft.diastolic.takeIf { it > 0 } ?: "—"}",
+                        unit = stringResource(R.string.mmhg),
+                    )
+                }
+                draft.pulse?.takeIf { it > 0 }?.let {
+                    HeroPulsePill(text = "${stringResource(R.string.pulse)} $it")
+                }
+            }
+            val thumbnail: @Composable () -> Unit = {
+                if (photo != null) {
+                    Image(
+                        bitmap = photo.asImageBitmap(),
+                        contentDescription = stringResource(R.string.confirm_view_monitor_photo),
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(96.dp, 138.dp)
+                            .clip(MaterialTheme.shapes.small)
+                            .background(Color.Black)
+                            .border(2.dp, HeroForeground, MaterialTheme.shapes.small)
+                            .clickable(role = Role.Button) { expanded = true },
+                    )
+                }
+            }
+            if (stack) {
+                Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+                    reading()
+                    thumbnail()
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                ) {
+                    Column(Modifier.weight(1f)) { reading() }
+                    thumbnail()
+                }
+            }
+        }
+    }
+    if (expanded && photo != null) {
+        Dialog(onDismissRequest = { expanded = false }) {
+            Box {
+                Image(
+                    bitmap = photo.asImageBitmap(),
+                    contentDescription = stringResource(R.string.confirm_view_monitor_photo),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                IconButton(
+                    onClick = { expanded = false },
+                    modifier = Modifier.align(Alignment.TopEnd)
+                        .background(MaterialTheme.colorScheme.surface, CircleShape),
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_close))
+                }
+            }
         }
     }
 }
@@ -423,85 +482,16 @@ private fun NumberField(
             },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             singleLine = true,
-            textStyle = MaterialTheme.typography.titleMedium.copy(
+            shape = MaterialTheme.shapes.small,
+            textStyle = MaterialTheme.typography.headlineMedium.copy(
+                textAlign = TextAlign.End,
                 fontWeight = FontWeight.SemiBold,
                 color = emphasizedColor,
             ),
-            modifier = Modifier.width(96.dp).heightIn(min = AppSpacing.buttonHeight),
+            modifier = Modifier.width(112.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.4f))
+                .heightIn(min = AppSpacing.buttonHeight)
+                .semantics { contentDescription = label },
         )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TimestampRow(
-    timestamp: Instant,
-    onSetTimestamp: (Instant) -> Unit,
-) {
-    val zone = remember { ZoneId.systemDefault() }
-    val fmt = remember {
-        DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm", Locale.TAIWAN).withZone(zone)
-    }
-    var showDate by remember { mutableStateOf(false) }
-    var showTime by remember { mutableStateOf(false) }
-    var pendingDate by remember { mutableStateOf<LocalDate?>(null) }
-
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            stringResource(R.string.confirm_reading_timestamp_label),
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        OutlinedButton(onClick = { showDate = true }) {
-            Text(fmt.format(timestamp))
-        }
-    }
-
-    if (showDate) {
-        CalendarDatePicker(timestamp.atZone(zone).toLocalDate(), onDismiss = { showDate = false }) {
-            pendingDate = it
-            showDate = false
-            showTime = true
-        }
-    }
-
-    if (showTime) {
-        val current = remember { timestamp.atZone(zone).toLocalTime() }
-        val state = rememberTimePickerState(
-            initialHour = current.hour,
-            initialMinute = current.minute,
-            is24Hour = true,
-        )
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showTime = false }) {
-            Card(modifier = Modifier.padding(16.dp)) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    TimePicker(state = state)
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        TextButton(onClick = { showTime = false }) {
-                            Text(stringResource(R.string.cancel))
-                        }
-                        TextButton(onClick = {
-                            val date = pendingDate ?: timestamp.atZone(zone).toLocalDate()
-                            val newTs = LocalDateTime.of(date, LocalTime.of(state.hour, state.minute))
-                                .atZone(zone)
-                                .toInstant()
-                            onSetTimestamp(newTs)
-                            showTime = false
-                            pendingDate = null
-                        }) { Text(stringResource(R.string.save)) }
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -570,72 +560,12 @@ private fun <T> SegmentedRow(
 @Composable
 private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth()
+            .toggleable(checked, role = Role.Switch, onValueChange = onChange)
+            .heightIn(min = AppSpacing.touchTarget),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
-}
-
-/** Horizontal row of selectable member avatars to attribute THIS reading. */
-@Composable
-private fun MemberAttributionRow(
-    members: List<Member>,
-    selectedId: String,
-    onSelect: (String) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        members.forEach { member ->
-            val id = member.id.toString()
-            val selected = id == selectedId
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { onSelect(id) }
-                    .padding(4.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(MemberPalette.colorFor(member.colorIndex))
-                        .then(
-                            if (selected) {
-                                Modifier.border(
-                                    width = 3.dp,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    shape = CircleShape,
-                                )
-                            } else Modifier,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        member.displayName.ifBlank { stringResource(R.string.member_me) }.take(1).uppercase(),
-                        color = MemberPalette.onColor,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                Spacer(Modifier.size(4.dp))
-                Text(
-                    member.displayName.ifBlank { stringResource(R.string.member_me) },
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
-        }
+        Switch(checked = checked, onCheckedChange = null)
     }
 }

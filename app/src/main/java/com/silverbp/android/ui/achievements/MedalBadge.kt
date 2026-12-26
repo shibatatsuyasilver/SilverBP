@@ -10,18 +10,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.silverbp.android.achievements.MedalKind
+import com.silverbp.android.achievements.MedalTier
+import com.silverbp.android.ui.theme.LocalSilverBpColors
 
-/**
- * Circular medal visual: tier-coloured radial gradient + tier rim + icon.
- * When [unlocked] is false the whole badge is desaturated by drawing a
- * neutral gradient and dimming the icon.
- */
+/** A theme-aware tier rim and a full-contrast icon remain distinct in both modes. */
 @Composable
 fun MedalBadge(
     medal: MedalKind,
@@ -29,28 +24,24 @@ fun MedalBadge(
     modifier: Modifier = Modifier,
     sizeDp: Int = 56,
 ) {
-    val tierColor = medal.tier.color
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    val brush = if (unlocked) {
-        Brush.radialGradient(
-            colors = listOf(tierColor.copy(alpha = 0.95f), tierColor.copy(alpha = 0.55f)),
-        )
-    } else {
-        Brush.radialGradient(
-            colors = listOf(
-                onSurface.copy(alpha = 0.18f),
-                onSurface.copy(alpha = 0.08f),
-            ),
-        )
+    val colors = MaterialTheme.colorScheme
+    val palette = LocalSilverBpColors.current
+    val tierColor = when (medal.tier) {
+        MedalTier.Bronze -> palette.stage1
+        MedalTier.Silver -> colors.onSurfaceVariant
+        MedalTier.Gold -> palette.caution
+        MedalTier.Platinum -> palette.low
+        MedalTier.Diamond -> palette.glucose
     }
-    val rim = if (unlocked) tierColor.copy(alpha = 0.9f) else Color.Transparent
-    val iconTint = if (unlocked) Color.White else onSurface.copy(alpha = 0.6f)
+    val rim = if (unlocked) tierColor else colors.outlineVariant
+    val iconTint = if (unlocked) tierColor else colors.onSurfaceVariant
 
     Box(
         modifier
             .size(sizeDp.dp)
             .clip(CircleShape)
-            .background(brush)
+            .background(colors.surface)
+            .background(rim.copy(alpha = 0.10f))
             .border(width = 2.dp, color = rim, shape = CircleShape),
         contentAlignment = Alignment.Center,
     ) {
@@ -58,9 +49,7 @@ fun MedalBadge(
             imageVector = medal.icon,
             contentDescription = null,
             tint = iconTint,
-            modifier = Modifier
-                .size((sizeDp * 0.55f).dp)
-                .alpha(if (unlocked) 1f else 0.7f),
+            modifier = Modifier.size((sizeDp * 0.55f).dp),
         )
     }
 }

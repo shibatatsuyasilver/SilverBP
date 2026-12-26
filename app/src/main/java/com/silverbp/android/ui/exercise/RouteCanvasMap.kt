@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -20,6 +21,27 @@ import androidx.compose.ui.unit.dp
 import com.silverbp.android.R
 import com.silverbp.android.exercise.RouteProjection
 import com.silverbp.android.exercise.SessionLive
+
+/** Continue the subtle grid behind the stats and controls without obscuring the route. */
+@Composable
+internal fun Modifier.routeGrid(): Modifier {
+    val bg = MaterialTheme.colorScheme.background
+    val gridColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+    return drawBehind {
+        drawRect(color = bg)
+        val step = 42.dp.toPx()
+        var gx = step
+        while (gx < size.width) {
+            drawLine(gridColor, Offset(gx, 0f), Offset(gx, size.height))
+            gx += step
+        }
+        var gy = step
+        while (gy < size.height) {
+            drawLine(gridColor, Offset(0f, gy), Offset(size.width, gy))
+            gy += step
+        }
+    }
+}
 
 /**
  * Offline, no-GL fallback for the live tracking map. Draws the route polyline +
@@ -34,28 +56,13 @@ import com.silverbp.android.exercise.SessionLive
 @Composable
 fun RouteCanvasMap(live: SessionLive, modifier: Modifier = Modifier) {
     val accent = colorForKind(live.kind)
-    val bg = MaterialTheme.colorScheme.surfaceVariant
-    val gridColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f)
+    val routeEdge = accent.copy(alpha = 0.2f)
     val startColor = MaterialTheme.colorScheme.onSurfaceVariant
     val ringColor = MaterialTheme.colorScheme.surface
     val points = live.routePoints
 
     Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
-            drawRect(color = bg)
-            // Faint grid so the surface reads as a map canvas, not a blank (or
-            // worse, a "broken black map") void while GPS is still acquiring.
-            val step = 48.dp.toPx()
-            var gx = step
-            while (gx < size.width) {
-                drawLine(gridColor, Offset(gx, 0f), Offset(gx, size.height), strokeWidth = 1f)
-                gx += step
-            }
-            var gy = step
-            while (gy < size.height) {
-                drawLine(gridColor, Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1f)
-                gy += step
-            }
             when {
                 points.size < 2 -> if (points.size == 1) drawCurrentMarker(center, accent, ringColor)
                 else -> {
@@ -80,6 +87,11 @@ fun RouteCanvasMap(live: SessionLive, modifier: Modifier = Modifier) {
                     }
                     drawPath(
                         path = path,
+                        color = routeEdge,
+                        style = Stroke(width = 11.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                    drawPath(
+                        path = path,
                         color = accent,
                         style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
                     )
@@ -102,6 +114,7 @@ fun RouteCanvasMap(live: SessionLive, modifier: Modifier = Modifier) {
 /** Filled accent dot with a contrasting ring — the user's current position. */
 private fun DrawScope.drawCurrentMarker(center: Offset, color: Color, ring: Color) {
     val r = 7.dp.toPx()
+    drawCircle(color = color.copy(alpha = 0.24f), radius = r * 2.4f, center = center)
     drawCircle(color = color, radius = r, center = center)
     drawCircle(color = ring, radius = r, center = center, style = Stroke(width = 2.5.dp.toPx()))
 }

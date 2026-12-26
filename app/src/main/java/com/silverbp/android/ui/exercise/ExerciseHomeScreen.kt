@@ -1,20 +1,24 @@
 package com.silverbp.android.ui.exercise
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsBike
@@ -23,31 +27,36 @@ import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Rowing
 import androidx.compose.material.icons.filled.Stairs
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -72,6 +81,7 @@ import com.silverbp.android.ui.exercise.components.RecentSessionsCard
 import com.silverbp.android.ui.exercise.components.TodayStepsCard
 import com.silverbp.android.ui.theme.AppMotion
 import com.silverbp.android.ui.theme.AppSpacing
+import com.silverbp.android.ui.theme.LocalSilverBpColors
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -261,7 +271,11 @@ private fun PlanSection(
     ) {
         // Pick a cardio kind (2×2 tiles), then start. Machine kinds are logged via
         // the camera card below; strength is started from the 動作庫 tab.
-        StandardCard(title = stringResource(R.string.hub_start_exercise)) {
+        StandardCard(
+            title = stringResource(R.string.hub_start_exercise),
+            cornerRadius = AppSpacing.heroCorner,
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
+        ) {
             CardioKindGrid(selected = selectedKind, onSelect = { selectedKind = it })
             ExpressivePrimaryButton(
                 text = stringResource(R.string.hub_start_exercise),
@@ -304,36 +318,67 @@ private fun PlanSection(
 
 @Composable
 private fun TodayTaskCard(state: ExerciseHomeUiState) {
-    StandardCard(title = stringResource(R.string.hub_today_task_title)) {
-        val task = state.todayExerciseTask
-        when {
-            task != null -> {
-                Text(task.title, style = MaterialTheme.typography.bodyLarge)
-                task.targetValue?.let { v ->
+    StandardCard(contentPadding = 0.dp) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            val task = state.todayExerciseTask
+            Column(
+                modifier = Modifier.weight(1f).padding(AppSpacing.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
+            ) {
+                Text(stringResource(R.string.hub_today_task_title), style = MaterialTheme.typography.titleMedium)
+                if (task != null) {
+                    Text(task.title, style = MaterialTheme.typography.headlineSmall)
+                    task.targetValue?.let { v ->
+                        Text(
+                            stringResource(R.string.hub_today_task_minutes, v.toInt()),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
                     Text(
-                        stringResource(R.string.hub_today_task_minutes, v.toInt()),
+                        stringResource(if (state.hasPlan) R.string.hub_today_task_rest else R.string.hub_today_task_none),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            state.hasPlan -> Text(
-                stringResource(R.string.hub_today_task_rest),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            else -> Text(
-                stringResource(R.string.hub_today_task_none),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (task != null && LocalDensity.current.fontScale <= 1.2f) {
+                TaskLandscape()
+            }
         }
+    }
+}
+
+/** A small decorative sunrise in the unused space beside the daily goal. */
+@Composable
+private fun TaskLandscape() {
+    val colors = MaterialTheme.colorScheme
+    Canvas(Modifier.fillMaxWidth(0.36f).height(108.dp)) {
+        val w = size.width
+        val h = size.height
+        drawCircle(colors.tertiary, w * 0.15f, Offset(w * 0.63f, h * 0.34f))
+        fun hill(start: Float, end: Float) = Path().apply {
+            moveTo(start * w, h)
+            cubicTo(w * 0.44f, h * end, w * 0.75f, h * (end + 0.35f), w, h * end)
+            lineTo(w, h)
+            close()
+        }
+        drawPath(hill(0f, 0.32f), colors.primaryContainer)
+        drawPath(hill(0.06f, 0.47f), colors.primary.copy(alpha = 0.4f))
+        drawPath(hill(0.26f, 0.65f), colors.primary)
+        val trail = Path().apply {
+            moveTo(0.48f * w, h)
+            cubicTo(w, h * 0.8f, w * 0.28f, h * 0.88f, w * 0.62f, h * 0.7f)
+        }
+        drawPath(trail, colors.onPrimary, style = Stroke(width = 3.dp.toPx()))
     }
 }
 
 /** Entry card for logging a gym-machine workout from a console photo (OCR). */
 @Composable
 private fun MachineCaptureCard(onClick: () -> Unit) {
-    StandardCard(onClick = onClick) {
+    StandardCard(onClick = onClick, contentPadding = AppSpacing.compactCardPadding) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
@@ -341,13 +386,13 @@ private fun MachineCaptureCard(onClick: () -> Unit) {
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .background(MaterialTheme.colorScheme.primary, CircleShape),
+                    .background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.small),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     Icons.Filled.PhotoCamera,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(24.dp),
                 )
             }
@@ -372,8 +417,7 @@ private fun MachineCaptureCard(onClick: () -> Unit) {
     }
 }
 
-/** 2×2 grid of GPS-trackable cardio kinds; the selected tile is filled with its
- *  activity-identity colour ([colorForKind]). */
+/** Selection is independent of the start action. */
 @Composable
 private fun CardioKindGrid(selected: ActivityKind, onSelect: (ActivityKind) -> Unit) {
     // Explicit order to match the design: 步行 / 健走 / 跑步 / 腳踏車.
@@ -383,9 +427,16 @@ private fun CardioKindGrid(selected: ActivityKind, onSelect: (ActivityKind) -> U
         ActivityKind.Running,
         ActivityKind.Cycling,
     )
-    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
-        kinds.chunked(2).forEach { rowKinds ->
-            Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+    val columns = if (LocalDensity.current.fontScale > 1.25f) 1 else 2
+    Column(
+        modifier = Modifier.selectableGroup(),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+    ) {
+        kinds.chunked(columns).forEach { rowKinds ->
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+            ) {
                 rowKinds.forEach { kind ->
                     CardioKindTile(
                         kind = kind,
@@ -406,34 +457,47 @@ private fun CardioKindTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Activity identity colour (NOT a metric accent): the selected tile fills with
-    // the kind's colour; unselected tiles tint the icon with it on a surface card.
-    val kindColor = colorForKind(kind)
+    val palette = LocalSilverBpColors.current
+    val colors = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.small
     val container by animateColorAsState(
-        targetValue = if (selected) kindColor else MaterialTheme.colorScheme.surfaceContainerHighest,
+        targetValue = if (selected) palette.normalContainer else colors.surfaceVariant,
         animationSpec = AppMotion.springDefault(),
         label = "cardioTileContainer",
     )
-    val iconTint = if (selected) Color.White else kindColor
-    val textColor = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
-    Card(
-        onClick = onClick,
-        modifier = modifier.height(88.dp),
-        shape = RoundedCornerShape(AppSpacing.cardCorner),
-        colors = CardDefaults.cardColors(containerColor = container),
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .heightIn(min = 65.dp)
+            .clip(shape)
+            .background(container)
+            .then(if (selected) Modifier.border(2.dp, palette.normal, shape) else Modifier)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = AppSpacing.itemGap),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight),
         ) {
-            Icon(iconForKind(kind), null, tint = iconTint, modifier = Modifier.size(28.dp))
-            Spacer(Modifier.size(AppSpacing.tight))
+            Icon(
+                iconForKind(kind),
+                contentDescription = null,
+                tint = if (selected) palette.normal else colors.primary,
+                modifier = Modifier.size(28.dp),
+            )
             Text(
                 stringResource(labelResForKind(kind)),
-                color = textColor,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
+                color = if (selected) palette.normal else colors.onSurface,
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+        if (selected) {
+            Icon(
+                Icons.Filled.Check,
+                contentDescription = null,
+                modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).size(16.dp),
+                tint = palette.normal,
             )
         }
     }
@@ -464,7 +528,7 @@ private fun HistorySection(
         if (state.allCount > state.recent.size) {
             TextButton(
                 onClick = onOpenHistory,
-                modifier = Modifier.align(Alignment.End),
+                modifier = Modifier.align(Alignment.End).heightIn(min = AppSpacing.touchTarget),
             ) {
                 Text(stringResource(R.string.exercise_history_view_all, state.allCount))
             }
@@ -488,7 +552,10 @@ private fun StrengthHistoryCard(sessions: List<StrengthWorkoutSession>) {
                 style = MaterialTheme.typography.bodyMedium,
             )
         } else {
-            sessions.forEach { s -> StrengthSessionRow(s) }
+            sessions.forEachIndexed { index, session ->
+                if (index > 0) HorizontalDivider()
+                StrengthSessionRow(session)
+            }
         }
     }
 }
@@ -499,20 +566,25 @@ private fun StrengthSessionRow(session: StrengthWorkoutSession) {
         .ofPattern("MM/dd HH:mm", Locale.TAIWAN)
         .withZone(ZoneId.systemDefault())
     val durationMs = (session.endedAt - session.startedAt).coerceAtLeast(0L)
-    Column {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = AppSpacing.touchTarget),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+    ) {
+        Icon(Icons.Filled.FitnessCenter, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         Text(
             fmt.format(Instant.ofEpochMilli(session.startedAt)),
+            modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(
             ExerciseMath.formatDuration(durationMs),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.titleMedium,
         )
     }
 }
 
-private fun iconForKind(kind: ActivityKind): ImageVector = when (kind) {
+internal fun iconForKind(kind: ActivityKind): ImageVector = when (kind) {
     ActivityKind.Walking -> Icons.AutoMirrored.Filled.DirectionsWalk
     ActivityKind.Running -> Icons.AutoMirrored.Filled.DirectionsRun
     ActivityKind.BriskWalking -> Icons.AutoMirrored.Filled.DirectionsWalk
@@ -524,7 +596,7 @@ private fun iconForKind(kind: ActivityKind): ImageVector = when (kind) {
     ActivityKind.StairClimber -> Icons.Filled.Stairs
 }
 
-private fun labelResForKind(kind: ActivityKind): Int = when (kind) {
+internal fun labelResForKind(kind: ActivityKind): Int = when (kind) {
     ActivityKind.Walking -> R.string.exercise_kind_walking
     ActivityKind.Running -> R.string.exercise_kind_running
     ActivityKind.BriskWalking -> R.string.exercise_kind_brisk_walking

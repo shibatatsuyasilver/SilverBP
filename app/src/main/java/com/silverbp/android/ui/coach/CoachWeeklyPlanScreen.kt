@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -35,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -43,13 +43,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
 import com.silverbp.android.ui.components.AppTopBar
-import com.silverbp.android.ui.components.ExpressiveAssistChip
+import com.silverbp.android.ui.components.ReadingStatus
+import com.silverbp.android.ui.components.ReadingStatusLabel
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.exercise.colorForModule
 import com.silverbp.android.ui.theme.AppSpacing
+import com.silverbp.android.ui.theme.PillShape
 import java.time.DayOfWeek
 import java.time.format.TextStyle
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -111,15 +112,8 @@ private fun DayCard(
     onMove: (taskId: String, newDayOffset: Int?) -> Unit,
     onSkip: (taskId: String, skipped: Boolean) -> Unit,
 ) {
-    // Today's card sits on the (opaque, theme-defined) surfaceVariant so it reads
-    // as the active day without changing any layout or behaviour. Other days use
-    // the StandardCard default (surfaceContainer).
     StandardCard(
-        containerColor = if (isToday) {
-            MaterialTheme.colorScheme.surfaceVariant
-        } else {
-            MaterialTheme.colorScheme.surfaceContainer
-        },
+        accent = if (isToday) MaterialTheme.colorScheme.primary else null,
         verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -131,9 +125,13 @@ private fun DayCard(
             )
             if (isToday) {
                 Spacer(Modifier.size(AppSpacing.itemGap))
-                ExpressiveAssistChip(
-                    label = stringResource(R.string.coach_weekly_plan_today),
-                    onClick = {},
+                Text(
+                    stringResource(R.string.coach_weekly_plan_today),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier
+                        .background(MaterialTheme.colorScheme.primaryContainer, PillShape)
+                        .padding(horizontal = AppSpacing.itemGap, vertical = AppSpacing.tight),
                 )
             }
         }
@@ -170,15 +168,6 @@ private fun TaskRow(
         modifier = Modifier.fillMaxWidth().padding(vertical = AppSpacing.tight),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (task.completed && !task.skipped) {
-            Icon(
-                Icons.Filled.CheckCircle,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(Modifier.size(AppSpacing.itemGap))
-        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 task.title,
@@ -206,17 +195,21 @@ private fun TaskRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (task.skipped) {
-                Text(
-                    stringResource(R.string.coach_weekly_plan_skipped),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.error,
+            if (task.skipped || task.completed) {
+                ReadingStatusLabel(
+                    text = stringResource(
+                        if (task.skipped) R.string.coach_weekly_plan_skipped
+                        else R.string.strength_session_completed_set,
+                    ),
+                    status = if (task.skipped) null else ReadingStatus.Normal,
+                    modifier = Modifier.padding(top = AppSpacing.tight),
+                    pill = true,
                 )
             }
         }
         Box {
             IconButton(onClick = { menuExpanded = true }) {
-                Icon(Icons.Filled.MoreVert, contentDescription = null)
+                Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.coach_task_options))
             }
             DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                 DropdownMenuItem(
@@ -266,10 +259,11 @@ private fun TaskRow(
     }
 }
 
-/** Mon..Sun localized short name; dayOffset 0 = Monday. */
+/** Monday is dayOffset 0. */
+@Composable
 private fun dayLabel(dayOffset: Int): String =
     DayOfWeek.of(dayOffset.coerceIn(0, 6) + 1)
-        .getDisplayName(TextStyle.FULL, Locale.getDefault())
+        .getDisplayName(TextStyle.FULL, LocalConfiguration.current.locales[0])
 
 private fun moduleLabelRes(key: ModuleKey): Int = when (key) {
     ModuleKey.Exercise -> R.string.coach_module_exercise

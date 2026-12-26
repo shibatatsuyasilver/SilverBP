@@ -1,7 +1,6 @@
 package com.silverbp.android.ui.onboarding
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,18 +8,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
-import androidx.annotation.StringRes
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -41,9 +41,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.silverbp.android.R
 import com.silverbp.android.core.NetworkInfo
@@ -55,13 +55,14 @@ import com.silverbp.android.recognition.ModelCatalog
 import com.silverbp.android.recognition.ModelVariant
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.settings.UserSettings
-import com.silverbp.android.ui.components.ExpressiveAssistChip
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.ExpressiveSecondaryButton
+import com.silverbp.android.ui.components.ReadingStatus
+import com.silverbp.android.ui.components.ReadingStatusLabel
+import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.components.approxSizeLabel
 import com.silverbp.android.ui.components.rememberCellularDownloadGate
 import com.silverbp.android.ui.components.rememberModelDownloadPermissionGate
-import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.theme.AppSpacing
 import kotlinx.coroutines.launch
 
@@ -209,8 +210,9 @@ fun OnboardingModelScreen(onCompleted: () -> Unit) {
             Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV * 2),
+                .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
             OnboardingHeroIcon(icon = Icons.Filled.AutoAwesome)
@@ -340,12 +342,10 @@ private fun OptionCard(
     onSelect: () -> Unit,
     extra: @Composable () -> Unit = {},
 ) {
-    // Selectable StandardCard: the whole card is tappable (onClick), and the
-    // chosen backend reads at a glance via a brand-tinted fill + the leading
-    // RadioButton — mirrors the AI-backend chooser pattern. surfaceContainer
-    // fill when idle keeps the unselected options calm for older eyes.
     StandardCard(
-        onClick = onSelect,
+        modifier = Modifier
+            .clip(MaterialTheme.shapes.medium)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect),
         containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
         else MaterialTheme.colorScheme.surfaceContainer,
     ) {
@@ -356,19 +356,14 @@ private fun OptionCard(
         ) {
             RadioButton(
                 selected = selected,
-                onClick = onSelect,
+                onClick = null,
                 colors = RadioButtonDefaults.colors(
                     selectedColor = MaterialTheme.colorScheme.primary,
                     unselectedColor = MaterialTheme.colorScheme.outline,
                 ),
             )
             Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.tight)) {
-                if (recommended) {
-                    ExpressiveAssistChip(
-                        label = stringResource(R.string.onboarding_model_recommended),
-                        onClick = onSelect,
-                    )
-                }
+                if (recommended) RecommendedLabel()
                 Text(
                     title,
                     fontWeight = FontWeight.SemiBold,
@@ -379,9 +374,9 @@ private fun OptionCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                extra()
             }
         }
+        extra()
     }
 }
 
@@ -405,14 +400,15 @@ private fun VariantChooserRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onSelect)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+            .heightIn(min = AppSpacing.touchTarget)
             .padding(vertical = AppSpacing.tight),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
     ) {
         RadioButton(
             selected = selected,
-            onClick = onSelect,
+            onClick = null,
             colors = RadioButtonDefaults.colors(
                 selectedColor = MaterialTheme.colorScheme.primary,
                 unselectedColor = MaterialTheme.colorScheme.outline,
@@ -422,31 +418,13 @@ private fun VariantChooserRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
         ) {
-            // Name (takes remaining width) + size pinned to the end on one line.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    name,
-                    modifier = Modifier.weight(1f),
-                    fontWeight = FontWeight.SemiBold,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Spacer(Modifier.size(AppSpacing.tight))
-                Text(
-                    approxSizeLabel(variant.approxSizeGB),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-            if (recommended) {
-                Text(
-                    "★ " + stringResource(R.string.onboarding_model_recommended),
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
+            Text(name, style = MaterialTheme.typography.titleMedium)
+            Text(
+                approxSizeLabel(variant.approxSizeGB),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (recommended) RecommendedLabel()
             Text(
                 stringResource(onboardingBlurbRes(variant.id)),
                 style = MaterialTheme.typography.bodySmall,
@@ -464,28 +442,12 @@ private fun onboardingBlurbRes(variantId: String): Int = when (variantId) {
     else -> R.string.onboarding_model_blurb_other
 }
 
-/**
- * Tinted brand "hero" icon tile heading an onboarding step — a rounded
- * primary-tinted square with a centred icon, mirroring the empty-state tiles in
- * the Today card family. Pure styling; no state.
- */
 @Composable
-private fun OnboardingHeroIcon(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .size(56.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            modifier = Modifier.size(30.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
-    }
+private fun RecommendedLabel() {
+    ReadingStatusLabel(
+        text = stringResource(R.string.onboarding_model_recommended),
+        status = ReadingStatus.Normal,
+        icon = Icons.Filled.Star,
+        pill = true,
+    )
 }

@@ -7,10 +7,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -50,6 +51,7 @@ import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.exercise.components.StatsCard
 import com.silverbp.android.ui.theme.AppSpacing
+import com.silverbp.android.ui.theme.PillShape
 
 @Composable
 fun ExerciseSummaryScreen(
@@ -81,13 +83,14 @@ fun ExerciseSummaryScreen(
         Modifier
             .fillMaxSize()
             .safeDrawingPadding()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
     ) {
         Text(
             stringResource(R.string.exercise_summary_title),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
         )
 
@@ -95,8 +98,8 @@ fun ExerciseSummaryScreen(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(220.dp)
-                    .clip(RoundedCornerShape(AppSpacing.cardCorner)),
+                    .height(216.dp)
+                    .clip(MaterialTheme.shapes.medium),
             ) {
                 StaticRouteMap(session, points, modifier = Modifier.fillMaxSize())
             }
@@ -118,7 +121,8 @@ fun ExerciseSummaryScreen(
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it },
-                label = { Text(stringResource(R.string.exercise_note_hint)) },
+                shape = MaterialTheme.shapes.small,
+                minLines = 2,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -136,8 +140,8 @@ fun ExerciseSummaryScreen(
                 onClick = { vm.discard(onDiscard) },
                 modifier = Modifier
                     .weight(1f)
-                    .height(56.dp),
-                shape = RoundedCornerShape(AppSpacing.cardCorner),
+                    .heightIn(min = AppSpacing.buttonHeight),
+                shape = PillShape,
                 enabled = !saving,
             ) { Text(stringResource(R.string.exercise_discard)) }
             ExpressivePrimaryButton(
@@ -169,6 +173,7 @@ internal fun StaticRouteMap(
             14f,
         )
     }
+    val routeColor = colorForKind(session.kind)
     GoogleMap(
         modifier = modifier,
         cameraPositionState = cameraState,
@@ -192,7 +197,7 @@ internal fun StaticRouteMap(
         if (latLngs.size >= 2) {
             Polyline(
                 points = latLngs,
-                color = colorForKind(session.kind),
+                color = routeColor,
                 width = 12f,
             )
         }

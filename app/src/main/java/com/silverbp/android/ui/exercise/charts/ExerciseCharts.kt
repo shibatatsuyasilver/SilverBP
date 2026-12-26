@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +34,7 @@ import com.silverbp.android.exercise.ActivityKind
 import com.silverbp.android.exercise.ExerciseMath
 import com.silverbp.android.ui.components.smoothLinePath
 import com.silverbp.android.ui.exercise.colorForKind
+import com.silverbp.android.ui.exercise.labelResForKind
 import com.silverbp.android.ui.theme.AppSpacing
 import java.time.DayOfWeek
 import java.time.Instant
@@ -219,6 +221,7 @@ fun PaceLineChart(
         val labelHeight = dirLayout.size.height + fastLayout.size.height + slowLayout.size.height + xLabelHeight
         labelHeight.toDp() + AppSpacing.tight * 3 + AppSpacing.itemGap * 2
     }
+    val kindColors = drawable.keys.associateWith { colorForKind(it) }
     Canvas(modifier = modifier.height(maxOf(180.dp, minHeight)).padding(AppSpacing.itemGap)) {
         val gap = AppSpacing.tight.toPx()
         val plotLeft = yAxisW + gap
@@ -241,7 +244,7 @@ fun PaceLineChart(
         )
 
         drawable.forEach { (kind, samples) ->
-            val color = colorForKind(kind)
+            val color = kindColors.getValue(kind)
             val pts = samples.map { (t, v) -> Offset(px(t.toEpochMilli()), py(v)) }
             // Same smooth Catmull-Rom curve + stroke as the Insights trend line.
             drawPath(
@@ -271,12 +274,12 @@ fun PaceLineChart(
         verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
     ) {
         drawable.keys.forEach { kind ->
-            val c = colorForKind(kind)
+            val c = kindColors.getValue(kind)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Canvas(Modifier.size(8.dp)) { drawCircle(c) }
                 Spacer(Modifier.size(4.dp))
                 Text(
-                    stringResource(kindLabelRes(kind)),
+                    stringResource(labelResForKind(kind)),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -285,6 +288,7 @@ fun PaceLineChart(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun KindDistributionDonut(
     counts: Map<ActivityKind, Int>,
@@ -297,7 +301,11 @@ fun KindDistributionDonut(
         return
     }
     val order: List<Pair<ActivityKind, Color>> = ActivityKind.entries.map { it to colorForKind(it) }
-    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap, Alignment.CenterHorizontally),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
         Canvas(modifier = Modifier.size(120.dp).padding(8.dp)) {
             var startAngle = -90f
             order.forEach { (kind, color) ->
@@ -316,13 +324,12 @@ fun KindDistributionDonut(
                 startAngle += sweep
             }
         }
-        Spacer(Modifier.size(20.dp))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             order.forEach { (kind, color) ->
                 val n = counts[kind] ?: 0
                 if (n == 0) return@forEach
                 val pct = (n / total * 100f).toInt()
-                val label = stringResource(kindLabelRes(kind))
+                val label = stringResource(labelResForKind(kind))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Canvas(Modifier.size(10.dp)) { drawCircle(color) }
                     Spacer(Modifier.size(6.dp))
@@ -436,16 +443,4 @@ private fun mapYFlipped(y: Double, min: Double, max: Double, h: Float): Float {
     val t = (y - min) / (max - min)
     // Flip: smaller y (faster pace) → top of canvas.
     return (t * h).toFloat()
-}
-
-private fun kindLabelRes(kind: ActivityKind): Int = when (kind) {
-    ActivityKind.Walking -> R.string.exercise_kind_walking
-    ActivityKind.Running -> R.string.exercise_kind_running
-    ActivityKind.BriskWalking -> R.string.exercise_kind_brisk_walking
-    ActivityKind.Cycling -> R.string.exercise_kind_cycling
-    ActivityKind.Treadmill -> R.string.exercise_kind_treadmill
-    ActivityKind.IndoorBike -> R.string.exercise_kind_indoor_bike
-    ActivityKind.Elliptical -> R.string.exercise_kind_elliptical
-    ActivityKind.Rower -> R.string.exercise_kind_rower
-    ActivityKind.StairClimber -> R.string.exercise_kind_stair_climber
 }

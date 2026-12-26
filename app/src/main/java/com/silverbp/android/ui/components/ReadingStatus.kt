@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.silverbp.android.ui.theme.AppSpacing
@@ -67,6 +68,7 @@ fun ReadingStatusLabel(
     modifier: Modifier = Modifier,
     pill: Boolean = false,
     fallbackColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    icon: ImageVector? = null,
 ) {
     val hero = LocalOnHero.current
     val colors = if (hero) LightExtendedColors else LocalSilverBpColors.current
@@ -86,7 +88,7 @@ fun ReadingStatusLabel(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = status?.icon ?: Icons.Filled.Info,
+            imageVector = icon ?: status?.icon ?: Icons.Filled.Info,
             contentDescription = null,
             tint = foreground,
             modifier = Modifier.size(if (hero) 18.dp else 16.dp),

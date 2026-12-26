@@ -1,17 +1,12 @@
 package com.silverbp.android.ui.coach
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -29,22 +24,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
 import com.silverbp.android.coach.WeeklyReport
+import com.silverbp.android.ui.coach.components.CoachSectionHeader
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.paywall.GateReason
 import com.silverbp.android.ui.paywall.LocalPaywallController
 import com.silverbp.android.ui.theme.AppSpacing
-import com.silverbp.android.ui.theme.ForgePrimary
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,7 +64,7 @@ fun CoachWeeklyReportScreen(
                 },
                 actions = {
                     IconButton(onClick = { vm.regenerate() }, enabled = !state.streaming) {
-                        Icon(Icons.Filled.Refresh, contentDescription = null)
+                        Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.coach_regenerate_report))
                     }
                 },
             )
@@ -94,7 +87,7 @@ fun CoachWeeklyReportScreen(
             // With PREMIUM_ENFORCED=false narrationPremium is always true → no change.
             if (!state.narrationPremium) {
                 StandardCard {
-                    SectionHeader(
+                    CoachSectionHeader(
                         icon = Icons.Filled.AutoAwesome,
                         title = stringResource(R.string.coach_narration_title),
                     )
@@ -117,7 +110,7 @@ fun CoachWeeklyReportScreen(
                 }
             } else {
                 StandardCard {
-                    SectionHeader(
+                    CoachSectionHeader(
                         icon = Icons.Filled.AutoAwesome,
                         title = stringResource(R.string.coach_narration_title),
                     )
@@ -150,14 +143,14 @@ fun CoachWeeklyReportScreen(
 @Composable
 private fun ReportSummaryCard(r: WeeklyReport) {
     StandardCard {
-        SectionHeader(
+        CoachSectionHeader(
             icon = Icons.Filled.Insights,
             title = stringResource(R.string.coach_weekly_progress_title),
         )
         Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
             ReportLine("SBP", "${"%.1f".format(r.sbpMean)} mmHg (${"%+.1f".format(r.sbpDelta)})")
-            ReportLine(stringResource(R.string.coach_module_exercise), "${r.aerobicMin} / ${r.aerobicTarget} min")
-            ReportLine(stringResource(R.string.coach_module_sleep), "${"%.1f".format(r.sleepMeanH)} h")
+            ReportLine(stringResource(R.string.coach_module_exercise), "${r.aerobicMin} / ${r.aerobicTarget} ${stringResource(R.string.coach_unit_minutes)}")
+            ReportLine(stringResource(R.string.coach_module_sleep), "${"%.1f".format(r.sleepMeanH)} ${stringResource(R.string.coach_unit_hours)}")
             ReportLine(stringResource(R.string.coach_module_diet), stringResource(R.string.coach_sodium_days_over, r.sodiumDaysOver))
             ReportLine(stringResource(R.string.coach_module_medication), "${(r.medAdherence * 100).toInt()}%")
         }
@@ -166,49 +159,21 @@ private fun ReportSummaryCard(r: WeeklyReport) {
 
 @Composable
 private fun ReportLine(label: String, value: String) {
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             label,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.padding(end = AppSpacing.itemGap),
         )
         Text(
             value,
+            modifier = Modifier.weight(1f),
+            textAlign = TextAlign.End,
             style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.SemiBold,
-        )
-    }
-}
-
-/**
- * Section heading shared by the report cards: a small tinted icon tile next to a
- * semibold title, mirroring the Today/UnifiedHistory card idiom. UI-only.
- */
-@Composable
-private fun SectionHeader(icon: ImageVector, title: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(ForgePrimary.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = ForgePrimary,
-            )
-        }
-        Spacer(Modifier.size(AppSpacing.itemGap))
-        Text(
-            title,
-            style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
         )
     }

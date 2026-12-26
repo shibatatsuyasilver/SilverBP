@@ -2,19 +2,22 @@ package com.silverbp.android.ui.member
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -36,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +50,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.silverbp.android.R
 import com.silverbp.android.core.Member
 import com.silverbp.android.di.ServiceLocator
+import com.silverbp.android.ui.components.NavListRow
+import com.silverbp.android.ui.components.SettingsDivider
+import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.theme.AppSpacing
 import com.silverbp.android.ui.theme.PillShape
 import kotlinx.coroutines.launch
@@ -117,28 +124,40 @@ fun MemberSwitcherChip(
         ModalBottomSheet(
             onDismissRequest = { showSheet = false },
             sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.background,
         ) {
-            Text(
-                stringResource(R.string.member_switcher_sheet_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
-            )
-            members.forEach { member ->
-                MemberRow(
-                    member = member,
-                    selected = member.id.toString() == current.id.toString(),
-                    onClick = {
-                        scope.launch { store.setCurrent(member.id.toString()) }
-                        showSheet = false
-                    },
-                )
+            Column(
+                Modifier.verticalScroll(rememberScrollState())
+                    .padding(horizontal = AppSpacing.screenH)
+                    .padding(bottom = AppSpacing.screenV),
+            ) {
+                StandardCard(
+                    title = stringResource(R.string.member_switcher_sheet_title),
+                    contentPadding = AppSpacing.compactCardPadding,
+                ) {
+                    Column(Modifier.selectableGroup()) {
+                        members.forEach { member ->
+                            MemberRow(
+                                member = member,
+                                selected = member.id == current.id,
+                                onClick = {
+                                    scope.launch { store.setCurrent(member.id.toString()) }
+                                    showSheet = false
+                                },
+                            )
+                        }
+                    }
+                    SettingsDivider()
+                    NavListRow(
+                        title = stringResource(R.string.member_manage_entry),
+                        icon = Icons.Filled.Group,
+                        onClick = {
+                            showSheet = false
+                            onManageMembers()
+                        },
+                    )
+                }
             }
-            ManageMembersRow(onClick = {
-                showSheet = false
-                onManageMembers()
-            })
-            Spacer(Modifier.size(16.dp))
         }
     }
 }
@@ -148,8 +167,11 @@ private fun MemberRow(member: Member, selected: Boolean, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 12.dp),
+            .clip(MaterialTheme.shapes.small)
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .heightIn(min = AppSpacing.touchTarget)
+            .padding(AppSpacing.itemGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MemberAvatar(member, size = 36.dp)
@@ -157,6 +179,8 @@ private fun MemberRow(member: Member, selected: Boolean, onClick: () -> Unit) {
         Text(
             displayNameOrFallback(member),
             style = MaterialTheme.typography.bodyLarge,
+            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             modifier = Modifier.weight(1f),
         )
         if (selected) {
@@ -166,34 +190,6 @@ private fun MemberRow(member: Member, selected: Boolean, onClick: () -> Unit) {
                 tint = MaterialTheme.colorScheme.primary,
             )
         }
-    }
-}
-
-@Composable
-private fun ManageMembersRow(onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            Icons.Filled.Group,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.width(16.dp))
-        Text(
-            stringResource(R.string.member_manage_entry),
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f),
-        )
-        Icon(
-            Icons.AutoMirrored.Filled.ArrowForward,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 

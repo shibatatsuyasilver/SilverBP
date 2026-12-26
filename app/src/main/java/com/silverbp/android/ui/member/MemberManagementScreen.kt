@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +55,8 @@ import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.paywall.GateReason
 import com.silverbp.android.ui.paywall.LocalPaywallController
 import com.silverbp.android.ui.theme.AppSpacing
+import com.silverbp.android.ui.theme.LightColorScheme
+import com.silverbp.android.ui.theme.LightExtendedColors
 import kotlinx.coroutines.launch
 
 /**
@@ -62,19 +65,13 @@ import kotlinx.coroutines.launch
  * the management/list avatars resolve through here so they always agree.
  */
 object MemberPalette {
-    val colors: List<Color> = listOf(
-        Color(0xFF1F6FEB), // blue
-        Color(0xFF34C759), // green
-        Color(0xFFFF9500), // orange
-        Color(0xFFAF52DE), // purple
-        Color(0xFFFF2D55), // pink/red
-        Color(0xFF00C7BE), // teal
-        Color(0xFFFFCC00), // amber
-        Color(0xFF8E8E93), // grey
-    )
+    // The comparison series is also built outside composition. Keep each persisted
+    // index the same colour across charts, the editor and both app themes.
+    val colors: List<Color> = with(LightExtendedColors) {
+        listOf(low, normal, stage1, crisis, danger, glucose, caution, LightColorScheme.onSurfaceVariant)
+    }
 
-    /** White reads acceptably on every swatch above. */
-    val onColor: Color = Color.White
+    val onColor: Color = LightColorScheme.surface
 
     fun colorFor(index: Int): Color = colors[index.coerceIn(0, colors.lastIndex)]
 }
@@ -84,12 +81,7 @@ object MemberPalette {
  * then by sortOrder), supports up/down reorder, archive (owner excluded), an
  * archived section with restore, and add/edit via [MemberEditorSheet].
  *
- * No premium gating yet — Phase 3 adds it at the single point marked below
- * ([onAddMember]). Opened from the Settings 家人成員 card.
- *
- * Visually mirrors the refreshed Today / UnifiedHistory card idiom: each member
- * is a rounded surface "timeline" tile with a leading colour avatar, the name +
- * owner tag, and trailing reorder / edit / archive controls.
+ * The existing premium gate applies only to adding members.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -152,11 +144,8 @@ fun MemberManagementScreen(onClose: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                horizontal = AppSpacing.screenH,
-                vertical = AppSpacing.screenV,
-            ),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+            contentPadding = AppSpacing.tabContentPadding,
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
             item(key = "manage-hint") {
                 Text(
@@ -255,12 +244,7 @@ private suspend fun swap(
     repo.updateSortOrder(second.id, first.sortOrder)
 }
 
-/**
- * One active-member tile — a rounded surface card matching the refreshed
- * Today / UnifiedHistory "timeline row" look: a leading colour avatar, the
- * member name + owner tag, and the reorder / edit / archive controls trailing.
- * Generous min-height + 48dp icon buttons keep every target senior-friendly.
- */
+/** Put actions on their own row so long names retain the full width. */
 @Composable
 private fun MemberRow(
     member: Member,
@@ -272,14 +256,12 @@ private fun MemberRow(
     onArchive: () -> Unit,
 ) {
     StandardCard(
-        contentPadding = AppSpacing.itemGap,
-        accent = MemberPalette.colorFor(member.colorIndex),
+        contentPadding = AppSpacing.compactCardPadding,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 80.dp)
-                .padding(start = AppSpacing.itemGap),
+                .heightIn(min = AppSpacing.touchTarget),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MemberAvatar(member)
@@ -297,8 +279,13 @@ private fun MemberRow(
                     OwnerBadge()
                 }
             }
-            // Reorder controls — disabled at the ends. contentDescription on each
-            // icon-only button (audit M31).
+        }
+        HorizontalDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+        ) {
             IconButton(onClick = onMoveUp, enabled = canMoveUp) {
                 Icon(
                     Icons.Filled.KeyboardArrowUp,
@@ -311,6 +298,7 @@ private fun MemberRow(
                     contentDescription = stringResource(R.string.member_move_down),
                 )
             }
+            Spacer(Modifier.weight(1f))
             IconButton(onClick = onEdit) {
                 Icon(
                     Icons.Filled.Edit,
@@ -337,14 +325,14 @@ private fun OwnerBadge() {
     Box(
         modifier = Modifier
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+            .background(MaterialTheme.colorScheme.primaryContainer)
             .padding(horizontal = 10.dp, vertical = 3.dp),
     ) {
         Text(
             stringResource(R.string.member_owner_badge),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
         )
     }
 }
@@ -357,7 +345,6 @@ private fun OwnerBadge() {
 private fun ArchivedMemberRow(member: Member, onUnarchive: () -> Unit) {
     StandardCard(
         contentPadding = AppSpacing.itemGap,
-        accent = MemberPalette.colorFor(member.colorIndex).copy(alpha = 0.40f),
     ) {
         Row(
             modifier = Modifier
@@ -399,14 +386,14 @@ private fun MemberAvatar(member: Member, dimmed: Boolean = false) {
         modifier = Modifier
             .size(48.dp)
             .background(
-                if (dimmed) swatch.copy(alpha = 0.40f) else swatch,
+                if (dimmed) MaterialTheme.colorScheme.surfaceVariant else swatch,
                 CircleShape,
             ),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             name.take(1).uppercase(),
-            color = MemberPalette.onColor,
+            color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else MemberPalette.onColor,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
         )

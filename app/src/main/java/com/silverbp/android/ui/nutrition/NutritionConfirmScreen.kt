@@ -3,11 +3,12 @@ package com.silverbp.android.ui.nutrition
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,7 +23,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,7 +46,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
@@ -61,10 +60,10 @@ import com.silverbp.android.recognition.ExtractedFoodItem
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressiveFilterChip
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
+import com.silverbp.android.ui.components.ReadingStatusLabel
 import com.silverbp.android.ui.components.SegmentedControl
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.theme.AppSpacing
-import java.io.File
 import kotlin.math.roundToInt
 
 @Composable
@@ -162,16 +161,16 @@ private fun RecognizedMealContent(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(180.dp)
+                        .aspectRatio(350f / 145f)
                         .clip(RoundedCornerShape(AppSpacing.cardCorner)),
                 )
             }
 
             meal.overallConfidence?.let { c ->
-                Text(
-                    stringResource(R.string.nutrition_overall_confidence, (c * 100).roundToInt()),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                ReadingStatusLabel(
+                    text = stringResource(R.string.nutrition_overall_confidence, (c * 100).roundToInt()),
+                    status = null,
+                    modifier = Modifier.padding(start = AppSpacing.tight),
                 )
             }
 
@@ -185,18 +184,27 @@ private fun RecognizedMealContent(
                 )
             }
 
-            // Meal totals
-            StandardCard(title = stringResource(R.string.nutrition_meal_totals)) {
-                Text(
-                    stringResource(R.string.nutrition_kcal_short, kcal.roundToInt()),
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    stringResource(R.string.nutrition_sodium_approx_range, sodLo.roundToInt(), sodHi.roundToInt()),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
+            StandardCard(
+                title = stringResource(R.string.nutrition_meal_totals),
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+            ) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
+                ) {
+                    Text(
+                        stringResource(R.string.nutrition_kcal_short, kcal.roundToInt()),
+                        modifier = Modifier.padding(end = AppSpacing.itemGap),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Text(
+                        stringResource(R.string.nutrition_sodium_approx_range, sodLo.roundToInt(), sodHi.roundToInt()),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
             }
 
             Text(
@@ -236,30 +244,34 @@ private fun RecognizedItemCard(
     onToggleExcluded: () -> Unit,
 ) {
     val rec = remember(item) { NutritionDatabase.match(item.name, item.nameEn) }
-    StandardCard {
+    StandardCard(contentPadding = AppSpacing.compactCardPadding) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                item.name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                textDecoration = if (excluded) TextDecoration.LineThrough else null,
-            )
-            item.nameEn?.takeIf { it.isNotBlank() }?.let {
+            FlowRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    "  $it",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    item.name,
+                    style = MaterialTheme.typography.titleLarge,
+                    textDecoration = if (excluded) TextDecoration.LineThrough else null,
                 )
+                item.nameEn?.takeIf { it.isNotBlank() }?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                item.confidence?.let {
+                    Text(
+                        "${(it * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            item.confidence?.let {
-                Text(
-                    "  ${(it * 100).roundToInt()}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(modifier = Modifier.weight(1f))
-            IconButton(onClick = onToggleExcluded) {
+            IconButton(onClick = onToggleExcluded, modifier = Modifier.size(AppSpacing.touchTarget)) {
                 Icon(
                     if (excluded) Icons.Filled.Add else Icons.Filled.Delete,
                     contentDescription = stringResource(
@@ -283,20 +295,24 @@ private fun RecognizedItemCard(
                 onSelect = { i -> onPortion(Portion.entries[i]) },
             )
             val c = rec.compute(portion)
-            Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap)) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+            ) {
                 Macro(stringResource(R.string.nutrition_macro_kcal), stringResource(R.string.nutrition_kcal_short, c.kcal.roundToInt()))
                 Macro(stringResource(R.string.nutrition_macro_protein), "${c.proteinG.roundToInt()} g")
                 Macro(stringResource(R.string.nutrition_macro_fat), "${c.fatG.roundToInt()} g")
                 Macro(stringResource(R.string.nutrition_macro_carb), "${c.carbG.roundToInt()} g")
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
+                itemVerticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight),
             ) {
                 Text(
                     stringResource(R.string.nutrition_sodium_approx_range, c.sodiumLowMg.roundToInt(), c.sodiumHighMg.roundToInt()),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
                 )
                 if (rec.highSodiumUncertainty) {
                     Text(
@@ -318,9 +334,9 @@ private fun RecognizedItemCard(
 
 @Composable
 private fun Macro(label: String, value: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.tight)) {
+    Column(modifier = Modifier.padding(end = AppSpacing.tight)) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        Text(value, style = MaterialTheme.typography.titleSmall)
     }
 }
 
@@ -399,8 +415,8 @@ private fun FlatConfirmContent(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
                 .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
@@ -411,38 +427,41 @@ private fun FlatConfirmContent(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(180.dp)
+                        .aspectRatio(350f / 145f)
                         .clip(RoundedCornerShape(AppSpacing.cardCorner)),
                 )
             }
 
-            OutlinedTextField(
-                value = d.description,
-                onValueChange = { v -> vm.update { it.copy(description = v) } },
-                label = { Text(stringResource(R.string.nutrition_field_description)) },
-                placeholder = { Text(stringResource(R.string.nutrition_field_description_hint)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            // Barcode basis hint: the label only had per-100g data, so the
-            // numbers below are NOT one serving unless they could be scaled.
-            when (barcodeBasis) {
-                NutrimentBasis.Per100g -> Text(
-                    stringResource(R.string.nutrition_barcode_per_100g_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.tertiary,
-                )
-                NutrimentBasis.ScaledPer100g -> Text(
-                    stringResource(R.string.nutrition_barcode_scaled_serving_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                else -> Unit
-            }
-
             StandardCard(title = stringResource(R.string.nutrition_meal_label)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+                OutlinedTextField(
+                    value = d.description,
+                    onValueChange = { v -> vm.update { it.copy(description = v) } },
+                    label = { Text(stringResource(R.string.nutrition_field_description)) },
+                    placeholder = { Text(stringResource(R.string.nutrition_field_description_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                // Barcode basis hint: the label only had per-100g data, so the
+                // numbers below are NOT one serving unless they could be scaled.
+                when (barcodeBasis) {
+                    NutrimentBasis.Per100g -> Text(
+                        stringResource(R.string.nutrition_barcode_per_100g_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
+                    NutrimentBasis.ScaledPer100g -> Text(
+                        stringResource(R.string.nutrition_barcode_scaled_serving_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    else -> Unit
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                ) {
                     MealType.entries.forEach { mt ->
                         ExpressiveFilterChip(
                             selected = d.mealType == mt,
@@ -459,7 +478,10 @@ private fun FlatConfirmContent(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                ) {
                     SodiumLevel.entries.forEach { lvl ->
                         ExpressiveFilterChip(
                             selected = d.sodiumLevel == lvl,
@@ -491,34 +513,33 @@ private fun FlatConfirmContent(
                 )
             }
 
-            StandardCard(title = stringResource(R.string.nutrition_macros_section)) {
+            StandardCard(
+                title = stringResource(R.string.nutrition_macros_section),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
+            ) {
                 NumberFieldD(stringResource(R.string.nutrition_calories_label), d.calories) { v -> vm.update { it.copy(calories = v) } }
-                HorizontalDivider()
                 NumberFieldD(stringResource(R.string.nutrition_protein_label), d.proteinG) { v -> vm.update { it.copy(proteinG = v) } }
-                HorizontalDivider()
                 NumberFieldD(stringResource(R.string.nutrition_carbs_label), d.carbsG) { v -> vm.update { it.copy(carbsG = v) } }
-                HorizontalDivider()
                 NumberFieldD(stringResource(R.string.nutrition_fat_label), d.fatG) { v -> vm.update { it.copy(fatG = v) } }
-                HorizontalDivider()
                 NumberFieldD(stringResource(R.string.nutrition_sugar_label), d.sugarG) { v -> vm.update { it.copy(sugarG = v) } }
-                HorizontalDivider()
                 NumberFieldD(stringResource(R.string.nutrition_fiber_label), d.fiberG) { v -> vm.update { it.copy(fiberG = v) } }
             }
 
-            OutlinedTextField(
-                value = d.note,
-                onValueChange = { v -> vm.update { it.copy(note = v) } },
-                label = { Text(stringResource(R.string.nutrition_note_label)) },
-                minLines = 2,
-                maxLines = 4,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Text(
-                stringResource(R.string.nutrition_disclaimer),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            StandardCard {
+                OutlinedTextField(
+                    value = d.note,
+                    onValueChange = { v -> vm.update { it.copy(note = v) } },
+                    label = { Text(stringResource(R.string.nutrition_note_label)) },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    stringResource(R.string.nutrition_disclaimer),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             // Prominent primary save — the Expressive CTA mirrors the TopAppBar
             // save action (same vm.save call) for a big, obvious confirmation

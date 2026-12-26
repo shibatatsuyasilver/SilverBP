@@ -2,10 +2,11 @@ package com.silverbp.android.ui.exercise.machine
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,9 +24,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -38,9 +38,7 @@ import com.silverbp.android.ui.components.ExpressiveFilterChip
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.theme.AppSpacing
-
-/** Amber caution colour for the "machine estimate / unreliable" notes. */
-private val EstimateCaution = Color(0xFFEF6C00)
+import com.silverbp.android.ui.theme.LocalSilverBpColors
 
 /**
  * Editable confirm form for an OCR'd gym-machine workout. Pre-filled from the
@@ -79,14 +77,17 @@ fun MachineConfirmScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
                 .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
             // Machine kind
             StandardCard(title = stringResource(R.string.machine_field_kind)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                ) {
                     ActivityKind.machineKinds.forEach { kind ->
                         ExpressiveFilterChip(
                             label = stringResource(machineKindLabelRes(kind)),
@@ -99,9 +100,11 @@ fun MachineConfirmScreen(
 
             // Duration (min / sec)
             StandardCard(title = stringResource(R.string.machine_field_duration)) {
-                Row(
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.3f) 1 else 2,
                     horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
                 ) {
                     OutlinedTextField(
                         value = s.durationMinutes,
@@ -109,7 +112,8 @@ fun MachineConfirmScreen(
                         label = { Text(stringResource(R.string.machine_field_minutes)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
-                        modifier = Modifier.weight(1f),
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.weight(1f).heightIn(min = AppSpacing.buttonHeight),
                     )
                     OutlinedTextField(
                         value = s.durationSeconds,
@@ -117,7 +121,8 @@ fun MachineConfirmScreen(
                         label = { Text(stringResource(R.string.machine_field_seconds)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
-                        modifier = Modifier.weight(1f),
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.weight(1f).heightIn(min = AppSpacing.buttonHeight),
                     )
                 }
             }
@@ -126,14 +131,17 @@ fun MachineConfirmScreen(
             StandardCard(title = stringResource(R.string.machine_field_distance)) {
                 OutlinedTextField(
                     value = s.distanceValue,
+                    suffix = { Text(stringResource(unitLabelRes(s.distanceUnit))) },
                     onValueChange = { v -> vm.update { it.copy(distanceValue = v) } },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = AppSpacing.buttonHeight),
                 )
-                Row(
+                FlowRow(
                     modifier = Modifier.padding(top = AppSpacing.tight),
-                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
                 ) {
                     DistanceUnit.entries.forEach { unit ->
                         ExpressiveFilterChip(
@@ -152,12 +160,13 @@ fun MachineConfirmScreen(
                     onValueChange = { v -> vm.update { it.copy(calories = v.filter(Char::isDigit)) } },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = AppSpacing.buttonHeight),
                 )
                 Text(
                     stringResource(R.string.machine_estimate_tag),
                     style = MaterialTheme.typography.labelSmall,
-                    color = EstimateCaution,
+                    color = LocalSilverBpColors.current.caution,
                     modifier = Modifier.padding(top = AppSpacing.tight),
                 )
             }
@@ -169,12 +178,13 @@ fun MachineConfirmScreen(
                     onValueChange = { v -> vm.update { it.copy(heartRate = v.filter(Char::isDigit)) } },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = AppSpacing.buttonHeight),
                 )
                 Text(
                     stringResource(R.string.machine_hr_hint),
                     style = MaterialTheme.typography.labelSmall,
-                    color = EstimateCaution,
+                    color = LocalSilverBpColors.current.caution,
                     modifier = Modifier.padding(top = AppSpacing.tight),
                 )
             }
@@ -185,7 +195,8 @@ fun MachineConfirmScreen(
                     value = s.note,
                     onValueChange = { v -> vm.update { it.copy(note = v) } },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = AppSpacing.buttonHeight),
                 )
             }
 

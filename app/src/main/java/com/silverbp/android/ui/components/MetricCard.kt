@@ -1,6 +1,7 @@
 package com.silverbp.android.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,8 +17,8 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.MonitorWeight
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -57,29 +58,37 @@ fun MetricCard(
     addCd: String? = null,
     modifier: Modifier = Modifier,
     status: ReadingStatus? = null,
+    editLabel: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     StandardCard(
         modifier = modifier.heightIn(min = 168.dp),
         contentPadding = AppSpacing.compactCardPadding,
-        onClick = onClick,
     ) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            itemVerticalAlignment = Alignment.CenterVertically,
+        // Sibling targets keep a tap in the gutter from editing a different reading.
+        val edit = if (onClick != null) Modifier.clickable(onClickLabel = editLabel, onClick = onClick) else Modifier
+        Column(
+            modifier = Modifier.fillMaxWidth().then(edit).heightIn(min = AppSpacing.touchTarget),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
         ) {
-            MetricHeader(icon, accent, title)
-            if (categoryLabel != null) {
-                ReadingStatusLabel(
-                    text = categoryLabel,
-                    status = status,
-                    fallbackColor = categoryColor ?: colors.onSurfaceVariant,
-                )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
+            ) {
+                MetricHeader(icon, accent, title)
+                if (categoryLabel != null) {
+                    ReadingStatusLabel(
+                        text = categoryLabel,
+                        status = status,
+                        pill = true,
+                        fallbackColor = categoryColor ?: colors.onSurfaceVariant,
+                    )
+                }
             }
+            MetricValue(value, unit, compact = true)
         }
-        MetricValue(value, unit, compact = true)
         if (time != null) {
             if (onTimeClick != null) {
                 TextButton(
@@ -122,7 +131,7 @@ internal fun MetricValue(
     compact: Boolean = false,
 ) {
     val type = MaterialTheme.typography
-    val valueStyle = if (compact) type.displaySmall else type.displayMedium
+    val valueStyle = if (compact) type.displaySmall else type.displayLarge
     FlowRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight),

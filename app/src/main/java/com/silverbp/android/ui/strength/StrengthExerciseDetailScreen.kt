@@ -4,11 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -16,6 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -25,7 +26,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,11 +35,11 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.silverbp.android.R
 import com.silverbp.android.ui.components.AppTopBar
-import com.silverbp.android.ui.components.ExpressiveAssistChip
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.ExpressiveSecondaryButton
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.theme.AppSpacing
+import com.silverbp.android.ui.theme.LocalSilverBpColors
 import com.silverbp.android.ui.theme.PillShape
 
 @Composable
@@ -58,10 +58,10 @@ fun StrengthExerciseDetailScreen(
     Scaffold(
         topBar = {
             AppTopBar(
-                title = item?.name.orEmpty(),
+                title = stringResource(R.string.strength_library_title),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.a11y_back))
                     }
                 },
             )
@@ -86,20 +86,33 @@ fun StrengthExerciseDetailScreen(
                 .padding(AppSpacing.tabContentPadding),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            StandardCard {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                ) {
+                    Text(ex.name, style = MaterialTheme.typography.headlineSmall)
+                    if (ex.isFavorite) SavedTag()
+                }
+                HorizontalDivider()
                 Text(
-                    ex.name,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
+                    stringResource(R.string.strength_detail_muscle_groups),
+                    style = MaterialTheme.typography.titleMedium,
                 )
-                if (ex.isFavorite) SavedTag()
-            }
-
-            StandardCard(title = stringResource(R.string.strength_detail_muscle_groups)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                ) {
                     ex.muscleGroups.forEach { group ->
-                        ExpressiveAssistChip(label = group, onClick = {})
+                        Text(
+                            text = group,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier
+                                .background(MaterialTheme.colorScheme.primaryContainer, PillShape)
+                                .padding(horizontal = AppSpacing.sectionGap, vertical = AppSpacing.tight),
+                        )
                     }
                 }
             }
@@ -108,7 +121,7 @@ fun StrengthExerciseDetailScreen(
                 StandardCard(title = stringResource(R.string.strength_detail_description)) {
                     Text(
                         ex.description,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -137,17 +150,17 @@ fun StrengthExerciseDetailScreen(
 private fun SavedTag() {
     Row(
         modifier = Modifier
-            .background(FavoriteTagColor, PillShape)
+            .background(LocalSilverBpColors.current.cautionContainer, PillShape)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight),
     ) {
-        Icon(Icons.Filled.Star, null, tint = Color.Black)
+        Icon(Icons.Filled.Star, null, tint = FavoriteTagColor)
         Text(
             stringResource(R.string.strength_saved),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
-            color = Color.Black,
+            color = FavoriteTagColor,
         )
     }
 }

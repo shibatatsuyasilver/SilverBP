@@ -35,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.silverbp.android.R
@@ -49,12 +48,14 @@ import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.CheckCircle
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
+import com.silverbp.android.ui.components.ReadingStatus
+import com.silverbp.android.ui.components.ReadingStatusLabel
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.theme.AppSpacing
 import com.silverbp.android.ui.theme.ForgePrimary
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.launch
 
 private data class TodayDose(
     val medication: MedicationEntity,
@@ -209,7 +210,7 @@ private fun EmptyState(
                 modifier = Modifier
                     .size(56.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(ForgePrimary.copy(alpha = 0.14f)),
+                    .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -239,7 +240,7 @@ private fun DoseRow(
 ) {
     var local by remember(taken) { mutableStateOf(taken) }
     LaunchedEffect(taken) { local = taken }
-    val timeStr = "%02d:%02d".format(row.schedule.hour, row.schedule.minute)
+    val timeStr = formatTime(row.schedule.hour, row.schedule.minute)
     val kindLabelRes = if (row.medication.kind == MedicationKind.SUPPLEMENT) {
         R.string.medication_kind_supplement
     } else {
@@ -253,41 +254,31 @@ private fun DoseRow(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Leading tinted time tile keeps the scheduled hour prominent and
-            // anchors the row to the Today/UnifiedHistory card idiom.
             Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(ForgePrimary.copy(alpha = 0.14f)),
+                modifier = Modifier.size(40.dp).background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.small),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    timeStr,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = ForgePrimary,
-                )
+                Icon(Icons.Filled.Medication, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
             }
-            Spacer(Modifier.size(AppSpacing.screenH))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Spacer(Modifier.size(AppSpacing.itemGap))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.tight)) {
+                Text(row.medication.name, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    row.medication.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                if (row.medication.dose.isNotBlank()) {
-                    Text(
-                        row.medication.dose,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Text(
-                    stringResource(kindLabelRes),
-                    style = MaterialTheme.typography.labelMedium,
+                    listOfNotNull(
+                        row.medication.dose.takeIf { it.isNotBlank() },
+                        timeStr,
+                        stringResource(kindLabelRes),
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (local) {
+                    ReadingStatusLabel(
+                        text = stringResource(R.string.coach_log_medication_taken),
+                        status = ReadingStatus.Normal,
+                        pill = true,
+                    )
+                }
             }
             Spacer(Modifier.size(AppSpacing.tight))
             val checkCd = if (local) {
@@ -301,7 +292,7 @@ private fun DoseRow(
                     local = it
                     onChange(it)
                 },
-                contentDescription = checkCd,
+                contentDescription = "$timeStr · $checkCd",
             )
         }
     }

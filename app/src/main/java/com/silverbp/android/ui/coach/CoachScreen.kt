@@ -21,23 +21,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.exercise.ActivityKind
-import com.silverbp.android.ui.coach.components.GoalRing
+import com.silverbp.android.ui.coach.components.ModuleCard
 import com.silverbp.android.ui.coach.components.NarrationBlock
 import com.silverbp.android.ui.coach.components.TodayTaskCard
 import com.silverbp.android.ui.coach.components.WeeklyProgressCard
+import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressiveSecondaryButton
 import com.silverbp.android.ui.components.StandardCard
-import com.silverbp.android.ui.exercise.colorForModule
 import com.silverbp.android.ui.exercise.rememberExercisePermissionState
-import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.theme.AppSpacing
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -126,18 +125,22 @@ private fun ReadyContent(
         // Today's primary task / safety-hold alert lives at the top of the tab.
         TodayTaskCard(task = state.todayTask, onStartExercise = onStartExercise)
 
-        // 各模組進度 — a section header followed by the per-module adherence rings
-        // laid out as a 2x2 GRID of centered tiles (ring above a stacked label +
-        // count), mirroring design/mockups/04-coach.html.
+        // Switch to one column before scaled labels would crowd the goal rings.
+        val config = LocalConfiguration.current
+        val columnCount = if (config.screenWidthDp >= 360 * config.fontScale) 2 else 1
         Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap)) {
-            CoachSectionHeader(title = stringResource(R.string.coach_modules_title))
-            state.modules.chunked(2).forEach { rowPair ->
+            Text(
+                stringResource(R.string.coach_modules_title),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(start = AppSpacing.tight, top = AppSpacing.tight),
+            )
+            state.modules.chunked(columnCount).forEach { rowPair ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
                 ) {
                     rowPair.forEach { row ->
-                        ModuleTile(
+                        ModuleCard(
                             row = row,
                             modifier = Modifier.weight(1f),
                             onTap = when (row.moduleKey) {
@@ -149,7 +152,7 @@ private fun ReadyContent(
                         )
                     }
                     // Keep a lone trailing tile aligned left in a 2-column grid.
-                    if (rowPair.size == 1) {
+                    if (rowPair.size < columnCount) {
                         Box(modifier = Modifier.weight(1f))
                     }
                 }
@@ -178,71 +181,5 @@ private fun ReadyContent(
         }
 
         NarrationBlock(state = state.narration)
-    }
-}
-
-/**
- * A single module-progress tile for the 2x2 grid: an adherence [GoalRing]
- * centered above a stacked label + "完成 / 目標" count. The ring is tinted by the
- * lifestyle module identity (colorForModule — NOT a MetricAccent). Tappable tiles
- * (飲食 / 睡眠 / 服藥) wrap in a [StandardCard] onClick; the 運動 tile is static
- * because Exercise has its own dedicated tab. Pure UI — no state.
- */
-@Composable
-private fun ModuleTile(
-    row: ModuleRowUi,
-    modifier: Modifier = Modifier,
-    onTap: (() -> Unit)? = null,
-) {
-    val displayLabel = row.displayName.ifBlank { stringResource(row.moduleKey.labelRes()) }
-    StandardCard(
-        modifier = modifier,
-        onClick = onTap,
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-        ) {
-            GoalRing(ratio = row.ratio, color = colorForModule(row.moduleKey))
-            Text(
-                displayLabel,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                stringResource(R.string.coach_module_progress, row.completed, row.target),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-private fun ModuleKey.labelRes(): Int = when (this) {
-    ModuleKey.Exercise -> R.string.coach_module_exercise
-    ModuleKey.Diet -> R.string.coach_module_diet
-    ModuleKey.Sleep -> R.string.coach_module_sleep
-    ModuleKey.Medication -> R.string.coach_module_medication
-}
-
-/**
- * Section header for the Coach tab, mirroring the Today / 紀錄 day-section
- * headers: a full-width row with a bold title. Pure UI — no state.
- */
-@Composable
-private fun CoachSectionHeader(title: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = AppSpacing.tight, top = AppSpacing.tight),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.weight(1f),
-        )
     }
 }

@@ -1,6 +1,5 @@
 package com.silverbp.android.ui.exercise.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +38,8 @@ fun MedalShowcaseCard(
     modifier: Modifier = Modifier,
 ) {
     StandardCard(
-        modifier = modifier.clickable { onViewAll() },
+        modifier = modifier,
+        onClick = onViewAll,
         title = stringResource(R.string.medal_showcase_title),
         titleTrailing = {
             Text(
@@ -72,8 +72,7 @@ fun MedalShowcaseCard(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Medium,
                             textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
                         )
                     }
                 }

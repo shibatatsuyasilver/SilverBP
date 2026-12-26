@@ -17,30 +17,39 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -54,10 +63,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,6 +84,8 @@ import com.silverbp.android.sync.pairing.QrPairingPayload
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.ExpressiveSecondaryButton
+import com.silverbp.android.ui.components.ReadingStatus
+import com.silverbp.android.ui.components.ReadingStatusLabel
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.theme.AppSpacing
 import java.util.concurrent.Executors
@@ -155,6 +166,7 @@ fun PairingScreen(
 
 // MARK: - stages
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PickerStage(
     onShowQr: () -> Unit,
@@ -166,6 +178,7 @@ private fun PickerStage(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(AppSpacing.screenH),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -221,29 +234,28 @@ private fun PickerStage(
         if (pairedDevices.isNotEmpty()) {
             Spacer(Modifier.height(AppSpacing.sectionGap))
             StandardCard(title = stringResource(R.string.settings_sync_paired_devices)) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    pairedDevices.forEach { device ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = AppSpacing.itemGap),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                pairedDevices.forEachIndexed { index, device ->
+                    if (index > 0) HorizontalDivider()
+                    Text(
+                        text = device.name.ifBlank { device.deviceId },
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                    ) {
+                        TextButton(onClick = { onForget(device) }) {
                             Text(
-                                text = device.name.ifBlank { device.deviceId },
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            ExpressiveSecondaryButton(
-                                text = stringResource(R.string.settings_sync_forget),
-                                onClick = { onForget(device) },
-                            )
-                            Spacer(Modifier.width(AppSpacing.itemGap))
-                            ExpressivePrimaryButton(
-                                text = stringResource(R.string.settings_sync_now),
-                                onClick = { onSyncNow(device) },
+                                stringResource(R.string.settings_sync_forget),
+                                color = MaterialTheme.colorScheme.error,
                             )
                         }
+                        ExpressiveSecondaryButton(
+                            text = stringResource(R.string.settings_sync_now),
+                            icon = Icons.Filled.Sync,
+                            onClick = { onSyncNow(device) },
+                        )
                     }
                 }
             }
@@ -256,6 +268,7 @@ private fun ShowQrStage(qrUrl: String, status: String) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(AppSpacing.screenH),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -274,11 +287,11 @@ private fun ShowQrStage(qrUrl: String, status: String) {
                 Spacer(Modifier.height(AppSpacing.sectionGap))
                 QrImage(text = qrUrl, sizeDp = 240)
                 Spacer(Modifier.height(AppSpacing.sectionGap))
-                Text(
+                ReadingStatusLabel(
                     text = status,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
+                    status = ReadingStatus.Caution,
+                    icon = Icons.Filled.Schedule,
+                    pill = true,
                 )
             }
         }
@@ -306,6 +319,7 @@ private fun ScanQrStage(onScanned: (String) -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(AppSpacing.screenH),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -342,6 +356,7 @@ private fun ConfirmSasStage(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(AppSpacing.screenH),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -358,19 +373,23 @@ private fun ConfirmSasStage(
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(AppSpacing.sectionGap))
-                Box(
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(MaterialTheme.shapes.large)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                        .padding(vertical = 24.dp),
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .padding(vertical = AppSpacing.sectionGap, horizontal = AppSpacing.itemGap),
                     contentAlignment = Alignment.Center,
                 ) {
+                    // Reserve a whole line for all six digits even with a large system font.
+                    val widthLimit = with(LocalDensity.current) { (maxWidth / 4).toSp() }
                     Text(
                         text = outcome.sas,
-                        fontSize = 48.sp,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.displayMedium,
+                        fontSize = if (widthLimit < 46.sp) widthLimit else 46.sp,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                         fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
                     )
                 }
                 Spacer(Modifier.height(AppSpacing.sectionGap))
@@ -384,24 +403,25 @@ private fun ConfirmSasStage(
                 Text(
                     text = stringResource(R.string.pairing_peer, outcome.peerDeviceId),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.outline,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                 )
             }
         }
         Spacer(Modifier.height(AppSpacing.sectionGap))
-        Row(modifier = Modifier.fillMaxWidth()) {
-            ExpressiveSecondaryButton(
-                text = stringResource(R.string.pairing_numbers_differ),
-                onClick = { onResult(false) },
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(AppSpacing.itemGap))
-            ExpressivePrimaryButton(
-                text = stringResource(R.string.pairing_numbers_match),
-                onClick = { onResult(true) },
-                modifier = Modifier.weight(1f),
-            )
-        }
+        ExpressiveSecondaryButton(
+            text = stringResource(R.string.pairing_numbers_differ),
+            icon = Icons.Filled.Close,
+            onClick = { onResult(false) },
+            fillWidth = true,
+        )
+        Spacer(Modifier.height(AppSpacing.itemGap))
+        ExpressivePrimaryButton(
+            text = stringResource(R.string.pairing_numbers_match),
+            icon = Icons.Filled.Check,
+            onClick = { onResult(true) },
+            fillWidth = true,
+        )
     }
 }
 
@@ -410,15 +430,19 @@ private fun SyncingStage(peerDeviceId: String) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(AppSpacing.screenH),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         CircularProgressIndicator()
         Spacer(Modifier.height(AppSpacing.sectionGap))
-        Text(
+        ReadingStatusLabel(
             stringResource(R.string.pairing_syncing),
-            style = MaterialTheme.typography.titleMedium,
+            status = null,
+            icon = Icons.Filled.Sync,
+            pill = true,
+            fallbackColor = MaterialTheme.colorScheme.primary,
         )
         Spacer(Modifier.height(AppSpacing.itemGap))
         Text(
@@ -435,6 +459,7 @@ private fun DoneStage(peerDeviceId: String, onClose: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(AppSpacing.screenH),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -444,24 +469,10 @@ private fun DoneStage(peerDeviceId: String, onClose: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Done,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(36.dp),
-                    )
-                }
-                Spacer(Modifier.height(AppSpacing.itemGap))
-                Text(
-                    stringResource(R.string.pairing_complete),
-                    style = MaterialTheme.typography.titleLarge,
+                ReadingStatusLabel(
+                    text = stringResource(R.string.pairing_complete),
+                    status = ReadingStatus.Normal,
+                    pill = true,
                 )
                 Spacer(Modifier.height(AppSpacing.tight))
                 Text(
@@ -483,6 +494,7 @@ private fun DoneStage(peerDeviceId: String, onClose: () -> Unit) {
         ExpressivePrimaryButton(
             text = stringResource(R.string.pairing_done),
             onClick = onClose,
+            fillWidth = true,
         )
     }
 }
@@ -492,6 +504,7 @@ private fun ErrorStage(message: String, onRetry: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(AppSpacing.screenH),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -501,11 +514,10 @@ private fun ErrorStage(message: String, onRetry: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(
-                    message,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
+                ReadingStatusLabel(
+                    text = message,
+                    status = ReadingStatus.High,
+                    icon = Icons.Filled.Error,
                 )
                 Spacer(Modifier.height(AppSpacing.sectionGap))
                 ExpressivePrimaryButton(

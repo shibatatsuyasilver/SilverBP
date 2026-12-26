@@ -4,8 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,19 +28,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.silverbp.android.R
 import com.silverbp.android.exercise.ActivityKind
 import com.silverbp.android.exercise.ExerciseMath
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.StandardCard
+import com.silverbp.android.ui.exercise.components.StatsCard
 import com.silverbp.android.ui.theme.AppSpacing
 import com.silverbp.android.ui.theme.HeroShape
 import java.time.ZoneId
@@ -69,13 +66,13 @@ fun ExerciseDetailScreen(
                 title = stringResource(R.string.exercise_summary_title),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.a11y_back))
                     }
                 },
                 actions = {
                     state.session?.let {
                         IconButton(onClick = { showDeleteDialog = true }) {
-                            Icon(Icons.Filled.Delete, null)
+                            Icon(Icons.Filled.Delete, stringResource(R.string.delete), tint = MaterialTheme.colorScheme.error)
                         }
                     }
                 },
@@ -95,9 +92,6 @@ fun ExerciseDetailScreen(
 
         val zone = ZoneId.systemDefault()
         val fmt = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm", Locale.TAIWAN).withZone(zone)
-        // Activity-type identity colour (NOT a MetricAccent) — keeps each kind's hue.
-        val accent = colorForKind(s.kind)
-
         Column(
             Modifier
                 .fillMaxSize()
@@ -106,11 +100,20 @@ fun ExerciseDetailScreen(
                 .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
-            Text(
-                fmt.format(s.startedAt),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+            ) {
+                Icon(
+                    imageVector = iconForKind(s.kind),
+                    contentDescription = stringResource(labelResForKind(s.kind)),
+                    tint = colorForKind(s.kind),
+                )
+                Text(
+                    fmt.format(s.startedAt),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
 
             if (state.points.size >= 2) {
                 Box(
@@ -123,56 +126,25 @@ fun ExerciseDetailScreen(
                 }
             }
 
-            // Stat grid — distance / duration / pace / steps, mirroring the
-            // restyled Insights stat cards. Activity-kind accent identifies the kind.
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-            ) {
-                StatCell(
-                    value = ExerciseMath.formatDistance(s.distanceMeters),
-                    label = stringResource(R.string.exercise_distance),
-                    accent = accent,
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                )
-                StatCell(
-                    value = ExerciseMath.formatDuration(s.activeDurationMillis),
-                    label = stringResource(R.string.exercise_duration),
-                    accent = accent,
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                )
-            }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-            ) {
-                StatCell(
-                    value = ExerciseMath.formatPace(s.averagePaceSecPerKm),
-                    label = stringResource(R.string.exercise_avg_pace),
-                    accent = accent,
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                )
-                // Cycling has no step sensor; hide the steps slot so it doesn't
-                // read as a misleading "0 steps". A spacer keeps pace left-aligned.
-                if (s.kind != ActivityKind.Cycling) {
-                    StatCell(
-                        value = s.stepCount?.toString() ?: "—",
-                        label = stringResource(R.string.exercise_steps),
-                        accent = accent,
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                    )
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
-            }
+            StatsCard(
+                distance = ExerciseMath.formatDistance(s.distanceMeters),
+                distanceLabel = stringResource(R.string.exercise_distance),
+                duration = ExerciseMath.formatDuration(s.activeDurationMillis),
+                durationLabel = stringResource(R.string.exercise_duration),
+                pace = ExerciseMath.formatPace(s.averagePaceSecPerKm),
+                paceLabel = stringResource(R.string.exercise_avg_pace),
+                steps = s.stepCount?.toString(),
+                stepsLabel = stringResource(R.string.exercise_steps),
+                showSteps = s.kind != ActivityKind.Cycling,
+            )
 
             if (s.note.isNotBlank()) {
                 StandardCard(
-                    verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
+                    title = stringResource(R.string.exercise_note_hint),
                 ) {
                     Text(
                         s.note,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -196,32 +168,5 @@ fun ExerciseDetailScreen(
                 },
             )
         }
-    }
-}
-
-@Composable
-private fun StatCell(
-    value: String,
-    label: String,
-    accent: Color,
-    modifier: Modifier = Modifier,
-) {
-    StandardCard(
-        modifier = modifier,
-        accent = accent,
-        verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-        )
-        Text(
-            value,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-        )
     }
 }

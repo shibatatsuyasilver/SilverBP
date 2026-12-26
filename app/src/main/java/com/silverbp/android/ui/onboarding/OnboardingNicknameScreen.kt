@@ -10,22 +10,29 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PersonOutline
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -47,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -58,24 +66,24 @@ import com.silverbp.android.core.WeightReading
 import com.silverbp.android.core.WeightSource
 import com.silverbp.android.core.WeightUnit
 import com.silverbp.android.di.ServiceLocator
-import com.silverbp.android.ui.components.ExpressiveFilterChip
-import com.silverbp.android.ui.components.ExpressivePrimaryButton
-import com.silverbp.android.ui.components.HeroCard
-import com.silverbp.android.ui.components.HeroForeground
-import com.silverbp.android.ui.components.HeroForegroundDim
-import com.silverbp.android.ui.components.HeightPickerField
-import com.silverbp.android.ui.components.StandardCard
-import com.silverbp.android.ui.components.SwitchListRow
-import com.silverbp.android.ui.components.WeightPickerField
-import com.silverbp.android.ui.components.YearPickerField
-import com.silverbp.android.ui.theme.AppSpacing
-import java.time.Instant
 import com.silverbp.android.legal.CURRENT_PRIVACY_POLICY_VERSION
 import com.silverbp.android.settings.ExperienceLevel
 import com.silverbp.android.settings.PrimaryGoal
 import com.silverbp.android.settings.TrainingStyle
 import com.silverbp.android.settings.UserSettingsRepository
 import com.silverbp.android.settings.WeeklyAvailability
+import com.silverbp.android.ui.components.ExpressiveFilterChip
+import com.silverbp.android.ui.components.ExpressivePrimaryButton
+import com.silverbp.android.ui.components.HeightPickerField
+import com.silverbp.android.ui.components.HeroCard
+import com.silverbp.android.ui.components.HeroForeground
+import com.silverbp.android.ui.components.HeroForegroundDim
+import com.silverbp.android.ui.components.StandardCard
+import com.silverbp.android.ui.components.SwitchListRow
+import com.silverbp.android.ui.components.WeightPickerField
+import com.silverbp.android.ui.components.YearPickerField
+import com.silverbp.android.ui.theme.AppSpacing
+import java.time.Instant
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -287,7 +295,8 @@ private fun ConsentStep(
     Column(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV * 2),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
     ) {
         // FIRST IMPRESSION — a full-width gradient hero opens onboarding, framing
@@ -302,6 +311,9 @@ private fun ConsentStep(
                 stringResource(R.string.not_medical_device),
                 style = MaterialTheme.typography.bodyMedium,
             )
+        }
+        Spacer(Modifier.weight(1f))
+        StandardCard(contentPadding = AppSpacing.itemGap) {
             TextButton(
                 onClick = {
                     runCatching {
@@ -314,11 +326,6 @@ private fun ConsentStep(
             ) {
                 Text(stringResource(R.string.onboarding_privacy_link))
             }
-        }
-        Spacer(Modifier.weight(1f))
-        // Privacy-policy acceptance toggle — the canonical SwitchListRow, wrapped
-        // in a StandardCard so it reads as a settings-style affordance.
-        StandardCard(contentPadding = AppSpacing.tight) {
             SwitchListRow(
                 title = stringResource(R.string.onboarding_accept),
                 checked = consentChecked,
@@ -359,7 +366,8 @@ private fun NotificationsStep(
     Column(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV * 2),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
     ) {
         OnboardingHero(
@@ -400,7 +408,8 @@ private fun NicknameStep(
     Column(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV * 2),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
     ) {
         OnboardingHero(
@@ -419,6 +428,11 @@ private fun NicknameStep(
                 placeholder = { Text(stringResource(R.string.onboarding_nickname_hint)) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 enabled = !saving,
+            )
+            Text(
+                text = stringResource(R.string.onboarding_nickname_footnote),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
@@ -440,15 +454,6 @@ private fun NicknameStep(
                 textAlign = TextAlign.Center,
             )
         }
-        Spacer(Modifier.size(AppSpacing.tight))
-        Text(
-            text = stringResource(R.string.onboarding_nickname_footnote),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth(),
-        )
     }
 }
 
@@ -479,7 +484,8 @@ private fun ProfileStep(
     Column(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV * 2),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
     ) {
         OnboardingStepHeader(
@@ -539,7 +545,7 @@ private fun ProfileStep(
 
 /**
  * Shared layout for the four goal-profile steps: title + subtitle, a wrapping
- * row of single-select chips, and Back / Next (or Done on the last step).
+ * set of single-select options, and Back / Next (or Done on the last step).
  * [nextEnabled] gates the primary button until a choice is made.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -557,12 +563,14 @@ private fun GoalSelectionStep(
     Column(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV * 2),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
     ) {
         OnboardingStepHeader(title = title, subtitle = subtitle)
         StandardCard {
             FlowRow(
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
             ) {
@@ -587,6 +595,34 @@ private fun GoalSelectionStep(
 }
 
 @Composable
+private fun GoalOptionRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .background(if (selected) colors.primaryContainer else colors.surfaceVariant)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .heightIn(min = AppSpacing.buttonHeight)
+            .padding(horizontal = AppSpacing.sectionGap, vertical = AppSpacing.itemGap),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
+    ) {
+        Icon(
+            imageVector = if (selected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+            contentDescription = null,
+            tint = if (selected) colors.onPrimaryContainer else colors.outline,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) colors.onPrimaryContainer else colors.onSurface,
+        )
+    }
+}
+
+@Composable
 private fun PrimaryGoalStep(
     selected: PrimaryGoal?,
     onSelect: (PrimaryGoal) -> Unit,
@@ -602,7 +638,7 @@ private fun PrimaryGoalStep(
         onNext = onNext,
     ) {
         PrimaryGoal.entries.forEach { goal ->
-            ExpressiveFilterChip(
+            GoalOptionRow(
                 selected = selected == goal,
                 onClick = { onSelect(goal) },
                 label = stringResource(goal.labelRes),
@@ -627,7 +663,7 @@ private fun ExperienceStep(
         onNext = onNext,
     ) {
         ExperienceLevel.entries.forEach { level ->
-            ExpressiveFilterChip(
+            GoalOptionRow(
                 selected = selected == level,
                 onClick = { onSelect(level) },
                 label = stringResource(level.labelRes),
@@ -679,7 +715,7 @@ private fun TrainingStyleStep(
         saving = saving,
     ) {
         TrainingStyle.entries.forEach { style ->
-            ExpressiveFilterChip(
+            GoalOptionRow(
                 selected = selected == style,
                 onClick = { onSelect(style) },
                 label = stringResource(style.labelRes),
@@ -707,7 +743,7 @@ private fun OnboardingHero(
         Box(
             modifier = Modifier
                 .size(56.dp)
-                .clip(RoundedCornerShape(AppSpacing.cardCorner - 4.dp))
+                .clip(MaterialTheme.shapes.small)
                 .background(HeroForeground.copy(alpha = 0.18f)),
             contentAlignment = Alignment.Center,
         ) {

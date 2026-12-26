@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -37,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,12 +59,14 @@ import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.VisionBackendOverride
 import com.silverbp.android.ui.chat.CHAT_SYSTEM_PERSONA
 import com.silverbp.android.ui.components.AppTopBar
-import com.silverbp.android.ui.components.ExpressiveAssistChip
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.RadioListRow
+import com.silverbp.android.ui.components.ReadingStatus
+import com.silverbp.android.ui.components.ReadingStatusLabel
 import com.silverbp.android.ui.components.SettingsDivider
 import com.silverbp.android.ui.components.SettingsGroup
 import com.silverbp.android.ui.components.StandardCard
+import com.silverbp.android.ui.components.SwitchListRow
 import com.silverbp.android.ui.components.approxSizeLabel
 import com.silverbp.android.ui.components.rememberCellularDownloadGate
 import com.silverbp.android.ui.components.rememberModelDownloadPermissionGate
@@ -110,6 +116,7 @@ fun AdvancedSettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
@@ -222,22 +229,12 @@ fun AdvancedSettingsScreen(
 
                     HorizontalDivider(Modifier.padding(vertical = AppSpacing.itemGap))
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                stringResource(R.string.settings_allow_cellular_download_label),
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                stringResource(R.string.settings_allow_cellular_download_help),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        Switch(
-                            checked = state.allowDownloadOverCellular,
-                            onCheckedChange = { vm.setAllowDownloadOverCellular(it) },
-                        )
-                    }
+                    SwitchListRow(
+                        title = stringResource(R.string.settings_allow_cellular_download_label),
+                        subtitle = stringResource(R.string.settings_allow_cellular_download_help),
+                        checked = state.allowDownloadOverCellular,
+                        onCheckedChange = { vm.setAllowDownloadOverCellular(it) },
+                    )
                 }
 
                 StandardCard(title = stringResource(R.string.settings_model_tuning_section)) {
@@ -389,9 +386,10 @@ fun AdvancedSettingsScreen(
                             )
                         }
                         is ModelLoadPhase.Ready -> {
-                            Text(
+                            ReadingStatusLabel(
                                 stringResource(R.string.settings_aicore_ready),
-                                style = MaterialTheme.typography.labelSmall,
+                                status = ReadingStatus.Normal,
+                                pill = true,
                             )
                         }
                         is ModelLoadPhase.Failed -> {
@@ -500,39 +498,56 @@ private fun ModelVariantRow(
     downloadFraction: Float? = null,
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = AppSpacing.tight)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(selected = isSelected, onClick = onSelect, enabled = isDownloaded)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectable(
+                    selected = isSelected,
+                    enabled = isDownloaded,
+                    role = Role.RadioButton,
+                    onClick = onSelect,
+                )
+                .heightIn(min = AppSpacing.touchTarget),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(selected = isSelected, onClick = null, enabled = isDownloaded)
             Spacer(Modifier.size(AppSpacing.itemGap))
             Column(modifier = Modifier.weight(1f)) {
-                Text(stringResource(variant.displayNameRes), fontWeight = FontWeight.Medium)
+                Text(stringResource(variant.displayNameRes), style = MaterialTheme.typography.titleSmall)
                 Text(
                     "%.2f GB · %s".format(variant.approxSizeGB, stringResource(variant.notesRes)),
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (isDownloaded) {
-                    Spacer(Modifier.size(AppSpacing.tight))
-                    ExpressiveAssistChip(
-                        label = stringResource(R.string.model_chip_downloaded),
-                        onClick = {},
-                    )
-                }
             }
-            if (!isDownloaded) {
-                TextButton(onClick = onDownload, enabled = !inProgress) {
-                    Text(
-                        stringResource(
-                            if (inProgress) R.string.model_button_downloading
-                            else R.string.model_button_download,
-                        ),
-                    )
-                }
-            } else {
+        }
+        if (isDownloaded) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ReadingStatusLabel(
+                    text = stringResource(R.string.model_chip_downloaded),
+                    status = ReadingStatus.Normal,
+                    pill = true,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
                 TextButton(onClick = onDelete, enabled = canDelete) {
                     Text(
                         stringResource(R.string.action_delete),
-                        color = MaterialTheme.colorScheme.error,
+                        color = if (canDelete) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+        } else {
+            TextButton(onClick = onDownload, enabled = !inProgress) {
+                Text(
+                    stringResource(
+                        if (inProgress) R.string.model_button_downloading
+                        else R.string.model_button_download,
+                    ),
+                )
             }
         }
         if (downloadFraction != null) {

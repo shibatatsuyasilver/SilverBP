@@ -1,31 +1,34 @@
 package com.silverbp.android.ui.calendar
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.NavigateNext
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.silverbp.android.R
+import com.silverbp.android.analytics.CoverageStatus
 import com.silverbp.android.analytics.MeasurementDayCoverage
 import com.silverbp.android.analytics.SlotCoverage
 import com.silverbp.android.core.GlucoseUnit
 import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.core.search.ReadingType
+import com.silverbp.android.ui.components.ExpressivePrimaryButton
+import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.components.glucoseUnitLabel
 import com.silverbp.android.ui.history.BpReadingRow
 import com.silverbp.android.ui.history.GlucoseReadingRow
+import com.silverbp.android.ui.history.ReadingGroup
 import com.silverbp.android.ui.history.WeightReadingRow
 import com.silverbp.android.ui.history.label
 import com.silverbp.android.ui.theme.AppSpacing
@@ -46,6 +49,8 @@ internal fun MeasurementDaySheet(
     val rows = day.readings
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.background,
+        shape = MaterialTheme.shapes.extraLarge,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         LazyColumn(
@@ -58,18 +63,21 @@ internal fun MeasurementDaySheet(
                     stringResource(R.string.calendar_day_title, dateLabel(day.date), memberName),
                     style = MaterialTheme.typography.titleLarge,
                 )
-                Text(
-                    stringResource(R.string.calendar_day_check, type.label(), day.status.label()),
-                    style = MaterialTheme.typography.titleMedium,
-                )
             }
-            items(day.slots) { SlotProgress(it) }
+            item {
+                StandardCard {
+                    CoverageBadge(day.status, stringResource(R.string.calendar_day_check, type.label(), day.status.label()))
+                    day.slots.forEach { SlotProgress(it) }
+                }
+            }
             if (day.date <= today) {
                 item {
-                    Button(
+                    ExpressivePrimaryButton(
+                        text = stringResource(R.string.calendar_add, type.label()),
                         onClick = onAdd,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = AppSpacing.touchTarget),
-                    ) { Text(stringResource(R.string.calendar_add, type.label())) }
+                        icon = Icons.Filled.Add,
+                        fillWidth = true,
+                    )
                 }
             }
             item {
@@ -80,22 +88,28 @@ internal fun MeasurementDaySheet(
             }
             // History's own rows retain the same units, context labels and edit actions.
             items(rows.bp) { row ->
-                BpReadingRow(
-                    reading = row, showDetails = true, showNote = true, guideline = guideline,
-                    onClick = { onEdit(ReadingType.Bp, row.id.toString()) },
-                )
+                ReadingGroup {
+                    BpReadingRow(
+                        reading = row, showDetails = true, showNote = true, guideline = guideline,
+                        onClick = { onEdit(ReadingType.Bp, row.id.toString()) },
+                    )
+                }
             }
             items(rows.glucose) { row ->
-                GlucoseReadingRow(
-                    reading = row, showNote = true, unit = glucoseUnit, unitLabel = glucoseUnitLabel(glucoseUnit),
-                    onClick = { onEdit(ReadingType.Glucose, row.id.toString()) },
-                )
+                ReadingGroup {
+                    GlucoseReadingRow(
+                        reading = row, showNote = true, unit = glucoseUnit, unitLabel = glucoseUnitLabel(glucoseUnit),
+                        onClick = { onEdit(ReadingType.Glucose, row.id.toString()) },
+                    )
+                }
             }
             items(rows.weight) { row ->
-                WeightReadingRow(
-                    reading = row, unit = row.displayUnit, showNote = true,
-                    onClick = { onEdit(ReadingType.Weight, row.id.toString()) },
-                )
+                ReadingGroup {
+                    WeightReadingRow(
+                        reading = row, unit = row.displayUnit, showNote = true,
+                        onClick = { onEdit(ReadingType.Weight, row.id.toString()) },
+                    )
+                }
             }
         }
     }
@@ -112,6 +126,8 @@ internal fun MissingSlotsSheet(
     val gaps = days.filter { it.missingSlots.isNotEmpty() }.asReversed()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.background,
+        shape = MaterialTheme.shapes.extraLarge,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         LazyColumn(
@@ -127,16 +143,12 @@ internal fun MissingSlotsSheet(
                 if (gaps.isEmpty()) Text(stringResource(R.string.calendar_no_gaps))
             }
             items(gaps, key = { it.date.toEpochDay() }) { day ->
-                Surface(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = AppSpacing.touchTarget),
+                StandardCard(
+                    title = dateLabel(day.date),
+                    titleTrailing = { Icon(Icons.AutoMirrored.Filled.NavigateNext, contentDescription = null) },
                     onClick = { onSelect(day.date) },
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = MaterialTheme.shapes.large,
                 ) {
-                    Column(Modifier.padding(AppSpacing.sectionGap)) {
-                        Text(dateLabel(day.date), style = MaterialTheme.typography.titleMedium)
-                        day.missingSlots.forEach { SlotProgress(it) }
-                    }
+                    day.missingSlots.forEach { SlotProgress(it) }
                 }
             }
         }
@@ -150,11 +162,15 @@ private fun SlotProgress(progress: SlotCoverage) {
         progress.due -> R.string.calendar_slot_missing
         else -> R.string.calendar_not_due
     }
-    Text(
-        stringResource(
+    CoverageBadge(
+        status = when {
+            progress.completed -> CoverageStatus.Complete
+            progress.due -> CoverageStatus.NoRecord
+            else -> CoverageStatus.NotDue
+        },
+        text = stringResource(
             R.string.calendar_slot_actual, slotLabel(progress.slot), progress.count,
             progress.slot.requiredCount, stringResource(status),
         ),
-        style = MaterialTheme.typography.bodyLarge,
     )
 }

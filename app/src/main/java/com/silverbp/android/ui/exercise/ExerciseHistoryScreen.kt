@@ -18,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -30,12 +29,12 @@ import com.silverbp.android.exercise.ExerciseSession
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.exercise.components.RecentSessionsCard
 import com.silverbp.android.ui.theme.AppSpacing
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.stateIn
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 
 /**
  * Backs [ExerciseHistoryScreen] — the full cardio session list. Device-global:
@@ -83,7 +82,7 @@ fun ExerciseHistoryScreen(
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
         ) {
             if (sessions.isEmpty()) {
                 Text(
@@ -103,9 +102,8 @@ fun ExerciseHistoryScreen(
                                 monthFmt.format(ym),
                                 monthSessions.size,
                             ),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 6.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(top = AppSpacing.itemGap),
                         )
                         RecentSessionsCard(
                             sessions = monthSessions,

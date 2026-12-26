@@ -12,7 +12,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,6 +43,8 @@ import com.silverbp.android.R
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.ui.backup.BackupViewModel
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
+import com.silverbp.android.ui.components.ReadingStatus
+import com.silverbp.android.ui.components.ReadingStatusLabel
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.theme.AppSpacing
 import kotlinx.coroutines.launch
@@ -113,14 +116,12 @@ fun LinkAccountScreen(
             Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV * 2),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
             Spacer(Modifier.weight(1f))
 
-            // Centred hero card: a brand-tinted icon tile, the title and body, and
-            // (when sign-in is in flight) an inline spinner. The CTA + skip sit
-            // below the card so the hero stays a self-contained focal block.
             StandardCard {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -142,11 +143,9 @@ fun LinkAccountScreen(
                         textAlign = TextAlign.Center,
                     )
                     if (error) {
-                        Text(
-                            stringResource(R.string.login_error),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error,
-                            textAlign = TextAlign.Center,
+                        ReadingStatusLabel(
+                            text = stringResource(R.string.login_error),
+                            status = ReadingStatus.High,
                         )
                     }
                     if (signingIn && !error) {
@@ -161,8 +160,6 @@ fun LinkAccountScreen(
                     }
                 }
             }
-
-            Spacer(Modifier.weight(1f))
 
             if (!(signingIn && !error)) {
                 ExpressivePrimaryButton(
@@ -194,6 +191,7 @@ fun LinkAccountScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
+            Spacer(Modifier.weight(1f))
         }
     }
 }
@@ -204,22 +202,22 @@ fun LinkAccountScreen(
  * the Today card family. Pure styling; no state.
  */
 @Composable
-private fun OnboardingHeroIcon(
+internal fun OnboardingHeroIcon(
     icon: ImageVector,
     modifier: Modifier = Modifier,
 ) {
     Box(
         modifier = modifier
             .size(56.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+            .clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             icon,
             contentDescription = null,
             modifier = Modifier.size(30.dp),
-            tint = MaterialTheme.colorScheme.primary,
+            tint = MaterialTheme.colorScheme.onPrimaryContainer,
         )
     }
 }

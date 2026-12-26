@@ -1,33 +1,20 @@
 package com.silverbp.android.ui.history
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.NavigateNext
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,31 +25,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
 import com.silverbp.android.core.BpReading
 import com.silverbp.android.core.HypertensionGuideline
-import com.silverbp.android.ui.components.ReadingStatus
-import com.silverbp.android.ui.components.categoryLabel
-import com.silverbp.android.ui.components.classify
-import com.silverbp.android.ui.components.statusFor
 import com.silverbp.android.ui.theme.AppSpacing
-import com.silverbp.android.ui.theme.LocalSilverBpColors
-import com.silverbp.android.ui.theme.MetricAccent
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @Composable
 fun HistoryScreen(
@@ -165,12 +139,7 @@ fun HistoryFilterAction(vm: HistoryViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     var showFilterMenu by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { showFilterMenu = true }) {
-            Icon(
-                Icons.Filled.FilterList,
-                contentDescription = stringResource(R.string.a11y_filter_readings),
-            )
-        }
+        RangeFilterButton(state.range, state.sort) { showFilterMenu = true }
         HistoryFilterMenu(
             expanded = showFilterMenu,
             onDismiss = { showFilterMenu = false },
@@ -189,8 +158,6 @@ private fun DaySectionCard(
     onEdit: (BpReading) -> Unit,
     onLongPress: (BpReading) -> Unit,
 ) {
-    // Day header: relative/absolute day title + count, then one surface card per
-    // reading — mirroring the unified history timeline idiom.
     val dateFmt = DateTimeFormatter.ofPattern(stringResource(R.string.history_date_format), Locale.getDefault())
     val today = remember { LocalDate.now() }
     val dateLabel = when (group.date) {
@@ -204,13 +171,18 @@ private fun DaySectionCard(
             count = group.readings.size,
             meanText = stringResource(R.string.history_day_mean, group.meanSystolic, group.meanDiastolic),
         )
-        group.readings.forEach { reading ->
-            ReadingRow(
-                reading = reading,
-                guideline = guideline,
-                onClick = { onEdit(reading) },
-                onLongClick = { onLongPress(reading) },
-            )
+        ReadingGroup {
+            group.readings.forEachIndexed { index, reading ->
+                if (index > 0) ReadingDivider()
+                BpReadingRow(
+                    reading = reading,
+                    showDetails = false,
+                    showNote = false,
+                    guideline = guideline,
+                    onClick = { onEdit(reading) },
+                    onLongClick = { onLongPress(reading) },
+                )
+            }
         }
     }
 }
@@ -241,112 +213,5 @@ private fun DaySectionHeader(title: String, count: Int, meanText: String) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ReadingRow(
-    reading: BpReading,
-    guideline: HypertensionGuideline,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit = {},
-) {
-    val cat = classify(reading.systolic, reading.diastolic, guideline)
-    val fmt = remember {
-        DateTimeFormatter.ofPattern("HH:mm", Locale.TAIWAN)
-            .withZone(java.time.ZoneId.systemDefault())
-    }
-    val pulseText = reading.pulse?.let { stringResource(R.string.history_reading_pulse, it) }
-    TimelineRecordRow(
-        icon = Icons.Filled.Favorite,
-        tint = MetricAccent.Bp,
-        valueText = "${reading.systolic} / ${reading.diastolic}",
-        categoryText = categoryLabel(cat),
-        status = statusFor(cat),
-        contextText = pulseText,
-        timeText = fmt.format(reading.timestamp),
-        onClick = onClick,
-        onLongClick = onLongClick,
-    )
-}
-
-/**
- * The shared visual chrome for one BP record, styled as a surface card to match the
- * unified history timeline: a leading [MetricAccent.Bp] heart tile, the big value,
- * a status badge, and a trailing time + chevron. The icon tile always uses
- * the BP accent (never the reading's category colour).
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun TimelineRecordRow(
-    icon: ImageVector,
-    tint: Color,
-    valueText: String,
-    categoryText: String,
-    status: ReadingStatus,
-    contextText: String?,
-    timeText: String,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = AppSpacing.touchTarget + 26.dp)
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-                .semantics(mergeDescendants = true) { role = Role.Button }
-                .padding(horizontal = 14.dp, vertical = 13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // LEADING: the BP accent icon tile (never varies by category).
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(LocalSilverBpColors.current.metricContainer(tint)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
-
-            Spacer(Modifier.size(AppSpacing.itemGap + AppSpacing.tight))
-
-            // MIDDLE: value, status badge.
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    valueText,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                HistoryStatusRow(categoryText, status, contextText)
-            }
-
-            Spacer(Modifier.size(AppSpacing.itemGap))
-
-            // TRAILING: time then chevron, inline at the row's end.
-            Text(
-                timeText,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.size(AppSpacing.tight))
-            Icon(
-                Icons.AutoMirrored.Filled.NavigateNext,
-                contentDescription = stringResource(R.string.a11y_view_reading_details),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
     }
 }

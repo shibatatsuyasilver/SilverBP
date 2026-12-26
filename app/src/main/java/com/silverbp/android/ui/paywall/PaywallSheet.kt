@@ -1,32 +1,37 @@
 package com.silverbp.android.ui.paywall
 
 import android.app.Activity
-import android.content.ContextWrapper
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,16 +43,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.selection.selectable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.BuildConfig
@@ -55,6 +59,12 @@ import com.silverbp.android.R
 import com.silverbp.android.billing.Entitlement
 import com.silverbp.android.billing.PREMIUM_PRODUCT_ID
 import com.silverbp.android.di.ServiceLocator
+import com.silverbp.android.ui.components.ExpressivePrimaryButton
+import com.silverbp.android.ui.components.ReadingStatus
+import com.silverbp.android.ui.components.ReadingStatusLabel
+import com.silverbp.android.ui.components.StandardCard
+import com.silverbp.android.ui.theme.AppSpacing
+import com.silverbp.android.ui.theme.PillShape
 
 /**
  * The subscription paywall, shown as a [ModalBottomSheet] over whatever screen
@@ -99,44 +109,52 @@ fun PaywallSheet(
         if (entitlement == Entitlement.Premium) onDismiss()
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.background,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = AppSpacing.screenH)
                 .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
-            // Contextual gate header — only when arriving from a specific gate.
-            reason.titleRes?.let { titleRes ->
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        stringResource(titleRes),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        stringResource(R.string.gate_body),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(reason.titleRes ?: R.string.paywall_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.paywall_close))
                 }
             }
+            if (reason.titleRes != null) {
+                Text(
+                    stringResource(R.string.gate_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    stringResource(R.string.paywall_title),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            }
 
-            Text(
-                stringResource(R.string.paywall_title),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
             Text(
                 stringResource(R.string.paywall_subtitle),
                 style = MaterialTheme.typography.bodyLarge,
             )
 
             // Benefit bullets.
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            StandardCard {
                 BenefitRow(stringResource(R.string.paywall_benefit_members))
                 BenefitRow(stringResource(R.string.paywall_benefit_pdf))
                 BenefitRow(stringResource(R.string.paywall_benefit_ai))
@@ -177,7 +195,7 @@ fun PaywallSheet(
                         modifier = Modifier.selectableGroup(),
                     ) {
                         state.monthly?.let { plan ->
-                            PlanCard(
+                            SubscriptionPlanCard(
                                 planLabel = stringResource(R.string.paywall_plan_monthly),
                                 priceText = stringResource(R.string.paywall_plan_price_monthly, plan.formattedPrice),
                                 bestValue = false,
@@ -187,7 +205,7 @@ fun PaywallSheet(
                             )
                         }
                         state.yearly?.let { plan ->
-                            PlanCard(
+                            SubscriptionPlanCard(
                                 planLabel = stringResource(R.string.paywall_plan_yearly),
                                 priceText = stringResource(R.string.paywall_plan_price_yearly, plan.formattedPrice),
                                 bestValue = true,
@@ -198,20 +216,19 @@ fun PaywallSheet(
                         }
                     }
 
-                    Button(
+                    ExpressivePrimaryButton(
+                        text = stringResource(R.string.paywall_subscribe),
                         onClick = {
                             val plan = when (effectiveSelected) {
                                 state.yearly?.basePlanId -> state.yearly
                                 state.monthly?.basePlanId -> state.monthly
                                 else -> null
-                            } ?: return@Button
+                            } ?: return@ExpressivePrimaryButton
                             context.findActivity()?.let { vm.launchPurchase(it, plan) }
                         },
                         enabled = effectiveSelected != null,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(R.string.paywall_subscribe))
-                    }
+                        fillWidth = true,
+                    )
                 }
             }
 
@@ -236,21 +253,7 @@ fun PaywallSheet(
                 Text(stringResource(R.string.paywall_terms))
             }
 
-            // One-shot messages (restore result / unavailable) as an inline note;
-            // simplest robust surface inside a bottom sheet (no Scaffold here).
-            state.message?.let { msg ->
-                val msgRes = when (msg) {
-                    PaywallViewModel.PaywallMessage.RestoreFound -> R.string.paywall_restore_found
-                    PaywallViewModel.PaywallMessage.RestoreNone -> R.string.paywall_restore_none
-                    PaywallViewModel.PaywallMessage.Pending -> R.string.paywall_pending
-                    PaywallViewModel.PaywallMessage.Unavailable -> R.string.paywall_unavailable
-                }
-                Text(
-                    stringResource(msgRes),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
+            state.message?.let { SubscriptionMessage(it) }
         }
     }
 }
@@ -268,14 +271,10 @@ private fun BenefitRow(text: String) {
     }
 }
 
-/**
- * A selectable price card. Uses [selectable] with [Role.RadioButton] so TalkBack
- * announces it as a radio option; the whole card carries a single merged
- * contentDescription (plan + price) so the badges/price don't get read out
- * piecemeal (audit M31).
- */
+/** Shared selection and price treatment for the full page and the contextual sheet. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlanCard(
+internal fun SubscriptionPlanCard(
     planLabel: String,
     priceText: String,
     bestValue: Boolean,
@@ -284,64 +283,81 @@ private fun PlanCard(
     onSelect: () -> Unit,
 ) {
     val cardCd = stringResource(R.string.paywall_plan_card_cd, planLabel, priceText)
-    val borderColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-    OutlinedCard(
+    val colors = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.medium
+    StandardCard(
         modifier = Modifier
-            .fillMaxWidth()
+            .clip(shape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
-            .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = borderColor,
-                shape = RoundedCornerShape(16.dp),
-            )
-            .semantics(mergeDescendants = true) {
-                this.selected = selected
-                contentDescription = cardCd
-            },
-        shape = RoundedCornerShape(16.dp),
+            .heightIn(min = AppSpacing.touchTarget)
+            .then(if (selected) Modifier.border(2.dp, colors.primary, shape) else Modifier)
+            .semantics(mergeDescendants = true) { contentDescription = cardCd },
+        containerColor = if (selected) colors.primaryContainer else colors.surface,
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
             ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
+                ) {
+                    Text(
+                        planLabel,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.clearAndSetSemantics {},
+                    )
+                    if (bestValue) {
+                        Text(
+                            stringResource(R.string.paywall_plan_best_value),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onTertiaryContainer,
+                            modifier = Modifier.background(colors.tertiaryContainer, PillShape)
+                                .padding(horizontal = AppSpacing.itemGap, vertical = 2.dp),
+                        )
+                    }
+                }
                 Text(
-                    planLabel,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
+                    priceText,
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.clearAndSetSemantics {},
                 )
-                if (bestValue) PlanChip(stringResource(R.string.paywall_plan_best_value))
+                if (freeTrial) {
+                    Text(
+                        stringResource(R.string.paywall_plan_free_trial),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.primary,
+                    )
+                }
             }
-            Text(priceText, style = MaterialTheme.typography.headlineSmall)
-            if (freeTrial) {
-                Text(
-                    stringResource(R.string.paywall_plan_free_trial),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
+            RadioButton(selected = selected, onClick = null)
         }
     }
 }
 
 @Composable
-private fun PlanChip(text: String) {
-    // The plan + price is already announced by the card's merged semantics, so
-    // the chip text is decorative for TalkBack (cleared).
-    Text(
-        text,
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onPrimaryContainer,
-        modifier = Modifier
-            .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(50))
-            .padding(horizontal = 10.dp, vertical = 2.dp)
-            .clearAndSetSemantics {},
+internal fun SubscriptionMessage(message: PaywallViewModel.PaywallMessage) {
+    val label = when (message) {
+        PaywallViewModel.PaywallMessage.RestoreFound -> R.string.paywall_restore_found
+        PaywallViewModel.PaywallMessage.RestoreNone -> R.string.paywall_restore_none
+        PaywallViewModel.PaywallMessage.Pending -> R.string.paywall_pending
+        PaywallViewModel.PaywallMessage.Unavailable -> R.string.paywall_unavailable
+    }
+    ReadingStatusLabel(
+        text = stringResource(label),
+        status = when (message) {
+            PaywallViewModel.PaywallMessage.RestoreFound -> ReadingStatus.Normal
+            PaywallViewModel.PaywallMessage.RestoreNone -> null
+            PaywallViewModel.PaywallMessage.Pending -> ReadingStatus.Caution
+            PaywallViewModel.PaywallMessage.Unavailable -> ReadingStatus.High
+        },
+        icon = if (message == PaywallViewModel.PaywallMessage.Pending) Icons.Filled.Schedule else null,
     )
 }
 

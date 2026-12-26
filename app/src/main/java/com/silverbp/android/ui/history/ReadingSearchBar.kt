@@ -1,5 +1,6 @@
 package com.silverbp.android.ui.history
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,9 +8,12 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Badge
@@ -21,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,15 +49,17 @@ import com.silverbp.android.R
 import com.silverbp.android.core.search.ReadingCriteria
 import com.silverbp.android.core.search.ReadingType
 import com.silverbp.android.ui.components.ExpressiveFilterChip
+import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.theme.AppSpacing
+import com.silverbp.android.ui.theme.PillShape
 
 /** The app bar keeps search reachable even after scrolling far down the timeline. */
 @Composable
 internal fun ReadingSearchAction(vm: UnifiedHistoryViewModel, onClick: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val keyword by vm.search.keyword.collectAsStateWithLifecycle()
-    IconButton(onClick = onClick) {
-        BadgedBox(badge = { if (state.hasFilters(keyword)) Badge() }) {
+    IconButton(onClick = onClick, modifier = Modifier.size(AppSpacing.touchTarget)) {
+        BadgedBox(badge = { if (state.hasFilters(keyword)) Badge(containerColor = MaterialTheme.colorScheme.primary) }) {
             Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.history_search_notes))
         }
     }
@@ -89,9 +96,16 @@ internal fun ReadingSearchBar(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.tight)) {
+    StandardCard(contentPadding = AppSpacing.sectionGap) {
         OutlinedTextField(
             value = keyword,
+            shape = MaterialTheme.shapes.small,
+            colors = OutlinedTextFieldDefaults.colors(
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+            ),
             onValueChange = search::setKeyword,
             modifier = Modifier.fillMaxWidth().focusRequester(requester),
             label = { Text(stringResource(R.string.history_search_notes)) },
@@ -107,7 +121,10 @@ internal fun ReadingSearchBar(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+        ) {
             Box {
                 ExpressiveFilterChip(
                     label = if (state.range == DateRange.All) stringResource(R.string.history_search_all_dates)
@@ -147,7 +164,9 @@ internal fun ReadingSearchBar(
                     Text(
                         pluralStringResource(R.plurals.history_search_filters, filters, filters),
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer, PillShape)
+                            .padding(horizontal = AppSpacing.itemGap, vertical = AppSpacing.tight),
                     )
                 }
                 if (!state.isLoading && !state.error) {
@@ -160,7 +179,10 @@ internal fun ReadingSearchBar(
             TextButton(
                 modifier = Modifier.heightIn(min = AppSpacing.touchTarget),
                 onClick = onCalendar,
-            ) { Text(stringResource(R.string.calendar_entry)) }
+            ) {
+                Icon(Icons.Filled.CalendarMonth, contentDescription = null)
+                Text(stringResource(R.string.calendar_entry), modifier = Modifier.padding(start = AppSpacing.tight))
+            }
             if (filters > 0) {
                 TextButton(
                     modifier = Modifier.heightIn(min = AppSpacing.touchTarget),
@@ -201,9 +223,14 @@ private fun TypeFilter(types: Set<ReadingType>, onChange: (Set<ReadingType>) -> 
                 expanded = true
             },
         )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            shape = MaterialTheme.shapes.medium,
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
             DropdownMenuItem(
-                modifier = Modifier.semantics { selected = all },
+                modifier = Modifier.heightIn(min = AppSpacing.touchTarget).semantics { selected = all },
                 text = { Text(allLabel) },
                 leadingIcon = { Checkbox(checked = all, onCheckedChange = null) },
                 onClick = {
@@ -214,7 +241,7 @@ private fun TypeFilter(types: Set<ReadingType>, onChange: (Set<ReadingType>) -> 
             for (type in ReadingType.entries) {
                 val checked = !all && type in types
                 DropdownMenuItem(
-                    modifier = Modifier.semantics { selected = checked },
+                    modifier = Modifier.heightIn(min = AppSpacing.touchTarget).semantics { selected = checked },
                     text = { Text(type.label()) },
                     leadingIcon = { Checkbox(checked = checked, onCheckedChange = null) },
                     onClick = {

@@ -35,8 +35,8 @@ import com.silverbp.android.ui.components.CheckCircle
 import com.silverbp.android.ui.components.ExpressiveSecondaryButton
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.theme.AppSpacing
-import com.silverbp.android.ui.theme.LocalSilverBpColors
 import com.silverbp.android.ui.theme.ForgePrimary
+import com.silverbp.android.ui.theme.LocalSilverBpColors
 
 /**
  * Today's medication module — an Apple Health-style "Medications" card surfaced
@@ -149,6 +149,12 @@ private fun MedDosesCard(
             )
         }
 
+        if (meds.size == 1) {
+            val dose = meds.single()
+            MedRow(dose, onToggle, period = stringResource(PartOfDay.of(dose.hour).labelRes))
+            return@StandardCard
+        }
+
         // meds arrive sorted by time; group into part-of-day buckets (groupBy
         // preserves encounter order, so each bucket stays time-sorted) and render
         // each non-empty bucket under its header, in PartOfDay declaration order.
@@ -167,14 +173,14 @@ private fun MedDosesCard(
 }
 
 @Composable
-private fun MedRow(dose: TodayMedDose, onToggle: (TodayMedDose, Boolean) -> Unit) {
+private fun MedRow(dose: TodayMedDose, onToggle: (TodayMedDose, Boolean) -> Unit, period: String? = null) {
     val time = "%02d:%02d".format(dose.hour, dose.minute)
     val kindLabel = if (dose.kind == MedicationKind.SUPPLEMENT) {
         stringResource(R.string.medication_kind_supplement)
     } else {
         null
     }
-    val subtitle = listOfNotNull(dose.dose.ifBlank { null }, time, kindLabel).joinToString(" · ")
+    val subtitle = listOfNotNull(dose.dose.ifBlank { null }, period, time, kindLabel).joinToString(" · ")
     val checkCd = if (dose.taken) {
         "${dose.name} ${stringResource(R.string.coach_log_medication_taken)}"
     } else {
@@ -184,7 +190,7 @@ private fun MedRow(dose: TodayMedDose, onToggle: (TodayMedDose, Boolean) -> Unit
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PillTile(size = 44.dp)
+        PillTile(size = 40.dp)
         Spacer(Modifier.size(AppSpacing.itemGap))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -245,7 +251,7 @@ private fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
     val clamped = fraction.coerceIn(0f, 1f)
     Box(
         modifier = modifier
-            .height(6.dp)
+            .height(8.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {

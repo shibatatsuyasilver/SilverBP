@@ -1,28 +1,27 @@
 package com.silverbp.android.ui.insights
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,7 +29,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -39,9 +37,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
 import com.silverbp.android.ui.components.ExpressiveFilterChip
+import com.silverbp.android.ui.components.ExpressiveSecondaryButton
 import com.silverbp.android.ui.components.SegmentedControl
 import com.silverbp.android.ui.components.StandardCard
-import com.silverbp.android.ui.history.DateRange
 import com.silverbp.android.ui.insights.charts.DaypartCategoryHeatmap
 import com.silverbp.android.ui.insights.charts.DistributionDonut
 import com.silverbp.android.ui.insights.charts.MultiMemberDistribution
@@ -67,7 +65,6 @@ fun InsightsScreen(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
     ) {
-        Spacer(Modifier.height(AppSpacing.itemGap))
         CompareToggleRow(state.compareMode, vm::setCompareMode)
         if (state.compareMode) {
             CompareMemberChips(state.activeMembers, state.selectedMemberIds, vm::toggleMember)
@@ -78,7 +75,7 @@ fun InsightsScreen(
             // Compare on but fewer than two selected — single hint replaces the charts.
             CompareHint()
         } else {
-            ChartCard(stringResource(R.string.trend_title)) {
+            ChartCard(stringResource(R.string.trend_title), unit = stringResource(R.string.mmhg)) {
                 if (compareReady) {
                     Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
                         CompareMetricToggle(state.compareMetric, vm::setCompareMetric)
@@ -115,14 +112,13 @@ fun InsightsScreen(
             }
         }
 
-        OutlinedButton(
+        ExpressiveSecondaryButton(
+            text = stringResource(R.string.report_screen_title),
             onClick = onOpenReport,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screenH),
-        ) {
-            Icon(Icons.Filled.Description, null)
-            Spacer(Modifier.size(AppSpacing.itemGap))
-            Text(stringResource(R.string.report_screen_title))
-        }
+            icon = Icons.Filled.Description,
+            modifier = Modifier.padding(horizontal = AppSpacing.screenH),
+            fillWidth = true,
+        )
         Spacer(Modifier.height(AppSpacing.fabClearance))
     }
 }
@@ -139,9 +135,11 @@ private fun CompareToggleRow(compareMode: Boolean, onChange: (Boolean) -> Unit) 
             .padding(horizontal = AppSpacing.screenH),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Icon(Icons.Filled.Group, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.size(AppSpacing.itemGap))
         Text(
             stringResource(R.string.compare_members_toggle),
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.weight(1f),
         )
         Switch(checked = compareMode, onCheckedChange = null)
@@ -154,12 +152,10 @@ private fun CompareMemberChips(
     selected: Set<java.util.UUID>,
     onToggle: (java.util.UUID) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = AppSpacing.screenH),
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screenH),
         horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
     ) {
         members.forEach { member ->
             val name = member.name.ifBlank { stringResource(R.string.member_me) }
@@ -212,26 +208,23 @@ private fun StatsCards(state: InsightsUiState) {
                 modifier = Modifier.padding(horizontal = AppSpacing.screenH),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
             ) {
-                state.series.forEach { member -> CompareStatRow(member) }
+                state.series.forEachIndexed { index, member ->
+                    if (index > 0) HorizontalDivider()
+                    CompareStatRow(member)
+                }
             }
         }
         return
     }
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screenH),
-        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-        verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-    ) {
-        val scale = LocalDensity.current.fontScale
-        val card = Modifier.weight(1f).widthIn(min = 88.dp * scale).fillMaxRowHeight()
-        StatChip(
-            stringResource(R.string.insights_stat_mean),
-            "${state.meanSystolic.toInt()}/${state.meanDiastolic.toInt()}",
-            Modifier.weight(1.55f).widthIn(min = 136.dp * scale).fillMaxRowHeight(),
-        )
-        StatChip(stringResource(R.string.sd), "%.1f".format(state.sdSystolic), card)
-        StatChip(stringResource(R.string.arv), "%.1f".format(state.arvSystolic), card)
-    }
+    InsightSummary(
+        InsightStat(
+            label = stringResource(R.string.insights_stat_mean),
+            value = "${state.meanSystolic.toInt()}/${state.meanDiastolic.toInt()}",
+            weight = 1.45f,
+        ),
+        InsightStat(stringResource(R.string.sd), "%.1f".format(state.sdSystolic)),
+        InsightStat(stringResource(R.string.arv), "%.1f".format(state.arvSystolic)),
+    )
     if (state.morningSurge != null) {
         val surgeColor = if (state.morningSurge >= 35) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
         StandardCard(
@@ -264,9 +257,8 @@ private fun CompareStatRow(member: MemberSeries) {
         ColorDot(member.color)
         Text(
             name,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f),
-            maxLines = 1,
         )
         Text(
             stringResource(
@@ -274,8 +266,8 @@ private fun CompareStatRow(member: MemberSeries) {
                 member.insights.meanSystolic.toInt(),
                 member.insights.meanDiastolic.toInt(),
             ),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
         )
     }
 }
@@ -284,35 +276,4 @@ private fun CompareStatRow(member: MemberSeries) {
 @Composable
 private fun ColorDot(color: Color) {
     Canvas(Modifier.size(10.dp)) { drawCircle(color) }
-}
-
-@Composable
-private fun StatChip(label: String, value: String, modifier: Modifier = Modifier) {
-    StandardCard(
-        modifier = modifier,
-        contentPadding = AppSpacing.compactCardPadding,
-        verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            value,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-        )
-    }
-}
-
-@Composable
-private fun ChartCard(title: String, content: @Composable () -> Unit) {
-    StandardCard(
-        modifier = Modifier.padding(horizontal = AppSpacing.screenH),
-        title = title,
-        verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-    ) {
-        content()
-    }
 }

@@ -8,17 +8,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,11 +31,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,8 +44,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -55,17 +58,19 @@ import com.silverbp.android.core.db.MedicationEntity
 import com.silverbp.android.core.db.MedicationKind
 import com.silverbp.android.core.db.MedicationScheduleEntity
 import com.silverbp.android.di.ServiceLocator
+import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressiveFilterChip
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
+import com.silverbp.android.ui.components.ExpressiveSecondaryButton
+import com.silverbp.android.ui.components.ReadingStatus
+import com.silverbp.android.ui.components.ReadingStatusLabel
 import com.silverbp.android.ui.components.SegmentedControl
 import com.silverbp.android.ui.components.StandardCard
-import com.silverbp.android.ui.exercise.colorForModule
 import com.silverbp.android.ui.theme.AppSpacing
-import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.format.TextStyle
-import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.launch
 
 private data class EditableSchedule(
     val rowKey: String = UUID.randomUUID().toString(),
@@ -152,16 +157,11 @@ fun MedicationEditScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        if (medicationId == null) {
-                            stringResource(R.string.medication_edit_title_new)
-                        } else {
-                            stringResource(R.string.medication_edit_title)
-                        }
-                    )
-                },
+            AppTopBar(
+                title = stringResource(
+                    if (medicationId == null) R.string.medication_edit_title_new
+                    else R.string.medication_edit_title,
+                ),
                 navigationIcon = {
                     IconButton(onClick = onCancel) {
                         Icon(
@@ -194,7 +194,7 @@ fun MedicationEditScreen(
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
             // Basic details — name, kind, dose grouped in one field section.
-            StandardCard(title = stringResource(R.string.medication_edit_title)) {
+            StandardCard(verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -231,46 +231,43 @@ fun MedicationEditScreen(
                 )
             }
 
-            // Schedules — each reminder slot is its own field card.
-            StandardCard(
-                title = stringResource(R.string.medication_schedules),
-                verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
-            ) {
-                if (schedules.isEmpty()) {
+            Text(stringResource(R.string.medication_schedules), style = MaterialTheme.typography.titleLarge)
+            if (schedules.isEmpty()) {
+                StandardCard {
                     Text(
                         stringResource(R.string.medication_no_schedules),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
 
-                schedules.forEachIndexed { index, row ->
+            schedules.forEachIndexed { index, row ->
+                key(row.rowKey) {
                     ScheduleEditCard(
                         row = row,
                         onChange = { updated -> schedules[index] = updated },
                         onRemove = { schedules.removeAt(index) },
                     )
                 }
-
-                OutlinedButton(
-                    onClick = {
-                        schedules.add(
-                            EditableSchedule(
-                                existingId = null,
-                                daysOfWeekMask = DayOfWeekMask.ALL,
-                                hour = 8,
-                                minute = 0,
-                                enabled = true,
-                            )
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = null)
-                    Spacer(Modifier.size(AppSpacing.itemGap))
-                    Text(stringResource(R.string.medication_add_schedule))
-                }
             }
+
+            ExpressiveSecondaryButton(
+                text = stringResource(R.string.medication_add_schedule),
+                icon = Icons.Filled.Add,
+                fillWidth = true,
+                onClick = {
+                    schedules.add(
+                        EditableSchedule(
+                            existingId = null,
+                            daysOfWeekMask = DayOfWeekMask.ALL,
+                            hour = 8,
+                            minute = 0,
+                            enabled = true,
+                        )
+                    )
+                },
+            )
 
             // Prominent primary save — the Expressive CTA mirrors the TopAppBar
             // save action (same onSave path), giving the senior user a big,
@@ -296,18 +293,36 @@ private fun ScheduleEditCard(
     onRemove: () -> Unit,
 ) {
     var showTimePicker by remember { mutableStateOf(false) }
-    // Medication is a coach MODULE — its identity tint comes from the module
-    // colour helper (NOT MetricAccent), surfaced as the card's leading stripe.
-    StandardCard(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        accent = colorForModule(ModuleKey.Medication),
-        verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-    ) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight)) {
+    val time = formatTime(row.hour, row.minute)
+    val locale = LocalConfiguration.current.locales[0]
+    StandardCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            OutlinedButton(
+                onClick = { showTimePicker = true },
+                modifier = Modifier.heightIn(min = AppSpacing.touchTarget),
+            ) {
+                Text(time, style = MaterialTheme.typography.titleLarge)
+            }
+            IconButton(onClick = onRemove, modifier = Modifier.size(AppSpacing.touchTarget)) {
+                Icon(
+                    Icons.Filled.Delete,
+                    contentDescription = "${stringResource(R.string.medication_remove_schedule)} · $time",
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
+        ) {
             DayOfWeek.values().forEach { dow ->
                 val selected = DayOfWeekMask.contains(row.daysOfWeekMask, dow)
                 ExpressiveFilterChip(
-                    label = dow.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
+                    label = dow.getDisplayName(TextStyle.SHORT, locale),
                     selected = selected,
                     onClick = {
                         onChange(
@@ -317,35 +332,29 @@ private fun ScheduleEditCard(
                 )
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = { showTimePicker = true }) {
-                Text(formatTime(row.hour, row.minute))
-            }
-            Spacer(Modifier.size(AppSpacing.itemGap))
+        if (DayOfWeekMask.isEmpty(row.daysOfWeekMask)) {
+            ReadingStatusLabel(
+                text = stringResource(R.string.medication_summary_no_days),
+                status = ReadingStatus.High,
+                pill = true,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .toggleable(
+                    value = row.enabled,
+                    role = Role.Switch,
+                    onValueChange = { onChange(row.copy(enabled = it)) },
+                )
+                .heightIn(min = AppSpacing.touchTarget),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 stringResource(R.string.medication_enabled),
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.size(AppSpacing.itemGap))
-            Switch(
-                checked = row.enabled,
-                onCheckedChange = { onChange(row.copy(enabled = it)) },
-            )
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = onRemove) {
-                Icon(
-                    Icons.Filled.Delete,
-                    contentDescription = stringResource(R.string.medication_remove_schedule),
-                    tint = MaterialTheme.colorScheme.error,
-                )
-            }
-        }
-        if (DayOfWeekMask.isEmpty(row.daysOfWeekMask)) {
-            Text(
-                stringResource(R.string.medication_summary_no_days),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
+            Switch(checked = row.enabled, onCheckedChange = null)
         }
     }
 
@@ -356,9 +365,9 @@ private fun ScheduleEditCard(
             is24Hour = true,
         )
         Dialog(onDismissRequest = { showTimePicker = false }) {
-            Card(modifier = Modifier.padding(16.dp)) {
+            StandardCard(contentPadding = AppSpacing.itemGap) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     TimePicker(state = state)

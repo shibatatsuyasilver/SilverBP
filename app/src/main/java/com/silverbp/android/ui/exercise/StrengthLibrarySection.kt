@@ -2,6 +2,8 @@ package com.silverbp.android.ui.exercise
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
@@ -14,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.silverbp.android.R
@@ -22,6 +25,7 @@ import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.strength.ExerciseCatalogItem
 import com.silverbp.android.ui.strength.LibraryScreen
 import com.silverbp.android.ui.strength.StrengthExerciseDetailScreen
+import com.silverbp.android.ui.theme.AppSpacing
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -137,10 +141,16 @@ private fun ResumeWorkoutDialog(
         text = { Text(stringResource(R.string.strength_resume_message)) },
         confirmButton = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onResume) {
+                Button(
+                    onClick = onResume,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = AppSpacing.buttonHeight),
+                ) {
                     Text(stringResource(R.string.strength_resume_continue))
                 }
-                OutlinedButton(onClick = onDiscardAndStart) {
+                OutlinedButton(
+                    onClick = onDiscardAndStart,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = AppSpacing.touchTarget),
+                ) {
                     Text(stringResource(R.string.strength_resume_discard))
                 }
             }

@@ -10,12 +10,12 @@ import android.net.Uri
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,29 +24,36 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.DirectionsRun
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -73,7 +80,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -89,16 +99,16 @@ import com.silverbp.android.recognition.ModelLoadPhase
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.decodeFileWithExif
 import com.silverbp.android.recognition.decodeUriWithExif
-import androidx.compose.ui.graphics.Color
-import com.silverbp.android.ui.components.ExpressiveAssistChip
+import com.silverbp.android.ui.components.HeroForeground
 import com.silverbp.android.ui.components.ModelLoadBanner
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.theme.AppSpacing
-import com.silverbp.android.ui.theme.ForgePrimary
-import com.silverbp.android.ui.theme.PillShape
-import kotlinx.coroutines.launch
+import com.silverbp.android.ui.theme.ForgeHeroFrom
+import com.silverbp.android.ui.theme.ForgeHeroTo
+import com.silverbp.android.ui.theme.LocalSilverBpColors
 import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -173,6 +183,7 @@ fun ChatScreen(
         ModalBottomSheet(
             onDismissRequest = { showAttachSheet = false },
             sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface,
         ) {
             Column(Modifier.padding(bottom = 16.dp)) {
                 ListItem(
@@ -237,7 +248,7 @@ fun ChatScreen(
         // every other tab. The TopAppBar's own windowInsets is zeroed below for
         // the same reason (it must not add a third inset).
         Column(
-            Modifier.fillMaxSize()
+            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
         ) {
             TopAppBar(
                 // As a tab (onBack == null) HomeWithTabs' Scaffold already padded
@@ -250,7 +261,9 @@ fun ChatScreen(
                 } else {
                     WindowInsets(0, 0, 0, 0)
                 },
-                title = { Text(stringResource(R.string.tab_chat)) },
+                title = { Text(stringResource(R.string.tab_chat), style = MaterialTheme.typography.headlineMedium) },
+                expandedHeight = 60.dp,
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 navigationIcon = {
                     if (onBack != null) {
                         IconButton(onClick = onBack) {
@@ -344,6 +357,7 @@ private fun ChatMessageList(
         Box(
             modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
             contentAlignment = Alignment.Center,
         ) {
@@ -394,29 +408,14 @@ private fun MessageBubble(
 ) {
     if (role == ChatMessage.Role.System) return
     val isUser = role == ChatMessage.Role.User
-    // M3 Expressive bubbles (design/mockups/07-chat.html .bubble.me / .bubble.bot):
-    // the user bubble keeps the filled brand-primary fill (clear "this is me")
-    // with a squared bottom-end corner; the assistant bubble adopts the card
-    // family look — a surfaceContainerHigh fill with a soft card shadow and a
-    // squared bottom-start corner — so the thread reads as rounded speech bubbles
-    // anchored to their sender.
-    val bubbleColor = if (isUser) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val textColor = if (isUser) {
-        MaterialTheme.colorScheme.onPrimary
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
+    val colors = MaterialTheme.colorScheme
+    val bubbleColor = if (isUser) colors.primaryContainer else colors.surfaceContainer
+    val textColor = if (isUser) colors.onPrimaryContainer else colors.onSurface
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
     ) {
         Surface(
-            // Fully-rounded bubble (22dp) with one squared corner pointing at the
-            // sender: bottom-end for me, bottom-start for the assistant.
             shape = RoundedCornerShape(
                 topStart = AppSpacing.cardCorner,
                 topEnd = AppSpacing.cardCorner,
@@ -424,10 +423,7 @@ private fun MessageBubble(
                 bottomEnd = if (isUser) AppSpacing.itemGap else AppSpacing.cardCorner,
             ),
             color = bubbleColor,
-            // Lift only the assistant card off the page; the filled user bubble
-            // already separates itself with colour.
-            tonalElevation = 0.dp,
-            shadowElevation = if (isUser) 0.dp else 2.dp,
+            border = if (isUser) null else BorderStroke(1.dp, colors.outlineVariant),
             modifier = Modifier.widthIn(max = 320.dp),
         ) {
             Column(
@@ -471,67 +467,94 @@ private fun MessageBubble(
 
 @Composable
 private fun EmptyChatHero(onSuggestion: (String) -> Unit) {
-    val suggestions = listOf(
-        stringResource(R.string.chat_suggestion_latest),
-        stringResource(R.string.chat_suggestion_weekly_avg),
-        stringResource(R.string.chat_suggestion_last_exercise),
-        stringResource(R.string.chat_suggestion_badges),
-    )
-    // The empty state now reads as one rounded content card (card-family look),
-    // led by a tinted chat-icon tile — the same idiom Today/UnifiedHistory use
-    // for their hero/metric tiles — with the suggestion chips grouped inside.
-    StandardCard(
-        cornerRadius = AppSpacing.heroCorner,
+    val colors = MaterialTheme.colorScheme
+    val semantic = LocalSilverBpColors.current
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        Box(
+            modifier = Modifier.size(124.dp).background(colors.primaryContainer, CircleShape),
+            contentAlignment = Alignment.Center,
         ) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(ForgePrimary.copy(alpha = 0.14f)),
+                    .size(84.dp, 66.dp)
+                    .background(
+                        Brush.linearGradient(listOf(ForgeHeroTo, ForgeHeroFrom)),
+                        RoundedCornerShape(22.dp, 22.dp, 22.dp, 4.dp),
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.Chat,
-                    contentDescription = null,
-                    modifier = Modifier.size(28.dp),
-                    tint = ForgePrimary,
-                )
+                Icon(Icons.Filled.Favorite, contentDescription = null, tint = HeroForeground, modifier = Modifier.size(38.dp))
             }
-            Text(
-                stringResource(R.string.chat_empty_title),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
+            Icon(
+                Icons.Filled.MoreHoriz,
+                contentDescription = null,
+                tint = semantic.glucose,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(bottom = AppSpacing.sectionGap)
+                    .background(semantic.glucoseContainer, RoundedCornerShape(14.dp, 14.dp, 4.dp, 14.dp))
+                    .padding(horizontal = AppSpacing.itemGap, vertical = AppSpacing.tight)
+                    .size(28.dp),
+            )
+        }
+        Text(
+            stringResource(R.string.chat_empty_title),
+            style = MaterialTheme.typography.headlineMedium,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            stringResource(R.string.chat_empty_subtitle),
+            modifier = Modifier.padding(bottom = AppSpacing.itemGap),
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+            color = colors.onSurfaceVariant,
+        )
+        PromptRow(stringResource(R.string.chat_suggestion_latest), Icons.Filled.Favorite,
+            semantic.danger, semantic.dangerContainer, onSuggestion)
+        PromptRow(stringResource(R.string.chat_suggestion_weekly_avg), Icons.Filled.BarChart,
+            colors.onPrimaryContainer, colors.primaryContainer, onSuggestion)
+        PromptRow(stringResource(R.string.chat_suggestion_last_exercise), Icons.AutoMirrored.Filled.DirectionsRun,
+            semantic.glucose, semantic.glucoseContainer, onSuggestion)
+        PromptRow(stringResource(R.string.chat_suggestion_badges), Icons.Filled.EmojiEvents,
+            semantic.caution, semantic.cautionContainer, onSuggestion)
+    }
+}
+
+@Composable
+private fun PromptRow(
+    prompt: String,
+    icon: ImageVector,
+    tint: Color,
+    background: Color,
+    onSuggestion: (String) -> Unit,
+) {
+    StandardCard(contentPadding = AppSpacing.compactCardPadding, onClick = { onSuggestion(prompt) }) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(38.dp).background(background, MaterialTheme.shapes.extraSmall)
+                    .padding(AppSpacing.itemGap),
             )
             Text(
-                stringResource(R.string.chat_empty_subtitle),
+                prompt,
                 style = MaterialTheme.typography.bodyLarge,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.height(AppSpacing.tight))
-            // Suggestion chips wrap like the mockup's `.row` (flex-wrap),
-            // rendered as M3 Expressive assist chips.
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(
-                    AppSpacing.itemGap,
-                    Alignment.CenterHorizontally,
-                ),
-                verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-            ) {
-                suggestions.forEach { s ->
-                    ExpressiveAssistChip(
-                        label = s,
-                        onClick = { onSuggestion(s) },
-                    )
-                }
-            }
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -549,54 +572,41 @@ private fun ChatInputBar(
     isGenerating: Boolean,
     onCancel: () -> Unit,
 ) {
-    // M3 Expressive composer (design/mockups/07-chat.html .inputbar): a
-    // surfaceContainerLow bar with a hairline top border, neutral +/mic icon
-    // buttons, a pill-rounded field, and a circular primary send button.
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        // imePadding lifts the input row above the keyboard. We deliberately
-        // do NOT declare windowSoftInputMode in the manifest — Vivo OriginOS's
-        // adjustResize collapses the visible content area to zero under
-        // edge-to-edge, and adjustPan pushes the TopAppBar off screen. Letting
-        // Compose absorb the IME inset here is the only path that works
-        // across OEMs. AppNavHost hides the outer NavigationBar when the IME
-        // is open in the Chat tab so this padding doesn't leave a NavBar-
-        // sized gap between the input row and the keyboard top.
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .imePadding()
-                .padding(horizontal = AppSpacing.itemGap, vertical = AppSpacing.itemGap)
-        ) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.itemGap),
+        color = colors.surfaceContainer,
+        shape = MaterialTheme.shapes.extraLarge,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(AppSpacing.itemGap)) {
             stagedImagePath?.let { path ->
                 StagedImageStrip(path = path, onClear = onClearImage)
                 Spacer(Modifier.height(AppSpacing.tight))
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = AppSpacing.itemGap),
+                Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
             ) {
-                IconButton(onClick = onAttach) {
-                    Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.a11y_attach))
+                IconButton(onClick = onAttach, modifier = Modifier.size(AppSpacing.touchTarget)) {
+                    Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.a11y_attach), tint = colors.primary)
                 }
-                IconButton(onClick = onMic) {
-                    Icon(Icons.Filled.Mic, contentDescription = stringResource(R.string.a11y_voice_input))
+                IconButton(onClick = onMic, modifier = Modifier.size(AppSpacing.touchTarget)) {
+                    Icon(Icons.Filled.Mic, contentDescription = stringResource(R.string.a11y_voice_input), tint = colors.primary)
                 }
                 OutlinedTextField(
                     value = input,
                     onValueChange = onInputChange,
                     placeholder = { Text(stringResource(R.string.chat_input_placeholder)) },
                     modifier = Modifier.weight(1f),
-                    // Pill-rounded field so the composer reads as part of the
-                    // rounded card family (mockup .inputbar .field uses a full pill).
-                    shape = PillShape,
+                    textStyle = MaterialTheme.typography.bodyLarge,
+                    shape = MaterialTheme.shapes.medium,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        focusedBorderColor = colors.primary,
                         unfocusedBorderColor = Color.Transparent,
                     ),
                     minLines = 1,
@@ -617,9 +627,6 @@ private fun ChatInputBar(
                         Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.a11y_cancel))
                     }
                 } else {
-                    // Send is the screen's primary action: a circular filled
-                    // brand-primary button (mockup .sendbtn) so it stands out from
-                    // the neutral attach/mic icons.
                     FilledIconButton(
                         onClick = onSend,
                         enabled = canSend,

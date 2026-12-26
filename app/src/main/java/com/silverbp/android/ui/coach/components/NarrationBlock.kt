@@ -39,7 +39,7 @@ fun NarrationBlock(
             IconButton(onClick = { expanded = !expanded }) {
                 Icon(
                     imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                    contentDescription = null,
+                    contentDescription = stringResource(R.string.coach_toggle_feedback),
                 )
             }
         },

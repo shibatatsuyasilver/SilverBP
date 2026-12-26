@@ -1,20 +1,36 @@
 package com.silverbp.android.ui.data
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.MonitorWeight
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -22,14 +38,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
 import com.silverbp.android.core.search.ReadingType
 import com.silverbp.android.di.ServiceLocator
-import com.silverbp.android.ui.components.ExpressiveFilterChip
+import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.SegmentedControl
 import com.silverbp.android.ui.history.ReadingSearchAction
 import com.silverbp.android.ui.history.UnifiedHistoryFilterAction
@@ -39,8 +59,8 @@ import com.silverbp.android.ui.insights.GlucoseInsightsScreen
 import com.silverbp.android.ui.insights.InsightsScreen
 import com.silverbp.android.ui.insights.WeightInsightsScreen
 import com.silverbp.android.ui.member.MemberSwitcherChip
-import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.theme.AppSpacing
+import com.silverbp.android.ui.theme.LocalSilverBpColors
 import com.silverbp.android.ui.theme.MetricAccent
 import java.time.LocalDate
 
@@ -59,6 +79,12 @@ private enum class MeasureType(val labelRes: Int) {
     Bp(R.string.measure_bp),
     Glucose(R.string.measure_glucose),
     Weight(R.string.measure_weight);
+
+    val icon get() = when (this) {
+        Bp -> Icons.Filled.Favorite
+        Glucose -> Icons.Filled.WaterDrop
+        Weight -> Icons.Filled.MonitorWeight
+    }
 
     val accent: androidx.compose.ui.graphics.Color
         @Composable get() = when (this) {
@@ -154,22 +180,7 @@ fun DataHubScreen(
 
             // 血壓 | 血糖 | 體重 type switch — only meaningful for 分析 (charts can't merge).
             if (active == DataSection.Insights) {
-                FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.itemGap),
-                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-                    verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-                ) {
-                    MeasureType.entries.forEachIndexed { idx, m ->
-                        ExpressiveFilterChip(
-                            label = stringResource(m.labelRes),
-                            selected = insightsMeasure == idx,
-                            onClick = { insightsMeasure = idx },
-                            leadingDotColor = m.accent,
-                        )
-                    }
-                }
+                MeasurementTabs(selectedIndex = insightsMeasure, onSelect = { insightsMeasure = it })
             }
 
             when (active) {
@@ -197,6 +208,41 @@ fun DataHubScreen(
                     MeasureType.Weight -> WeightInsightsScreen(
                         modifier = Modifier.weight(1f),
                     )
+                }
+            }
+        }
+    }
+}
+
+/** All three fit on short labels. Longer translations can scroll without crowding the plot. */
+@Composable
+private fun MeasurementTabs(selectedIndex: Int, onSelect: (Int) -> Unit) {
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxWidth()
+            .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.itemGap),
+    ) {
+        val minWidth = (maxWidth - AppSpacing.itemGap * 2) / MeasureType.entries.size
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+        ) {
+            MeasureType.entries.forEachIndexed { index, metric ->
+                val selected = selectedIndex == index
+                val accent = metric.accent
+                val shape = MaterialTheme.shapes.small
+                Row(
+                    modifier = Modifier.widthIn(min = maxOf(minWidth, AppSpacing.touchTarget))
+                        .clip(shape)
+                        .background(LocalSilverBpColors.current.metricContainer(accent))
+                        .then(if (selected) Modifier.border(2.dp, accent, shape) else Modifier)
+                        .selectable(selected, role = Role.Tab, onClick = { onSelect(index) })
+                        .heightIn(min = AppSpacing.touchTarget)
+                        .padding(AppSpacing.itemGap),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(metric.icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                    Text(stringResource(metric.labelRes), style = MaterialTheme.typography.labelLarge, color = accent)
                 }
             }
         }

@@ -100,6 +100,7 @@ private fun Modifier.heroBackground() = drawWithCache {
 fun HeroLabel(
     text: String,
     modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     FlowRow(
@@ -108,11 +109,14 @@ fun HeroLabel(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.titleLarge,
+        Row(
             modifier = Modifier.padding(end = AppSpacing.itemGap),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+        ) {
+            if (icon != null) Icon(icon, contentDescription = null)
+            Text(text = text, style = MaterialTheme.typography.titleLarge)
+        }
         trailing?.invoke()
     }
 }

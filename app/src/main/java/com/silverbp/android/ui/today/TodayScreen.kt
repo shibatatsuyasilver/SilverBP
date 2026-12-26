@@ -6,18 +6,24 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.MonitorWeight
+import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,7 +41,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -52,11 +57,9 @@ import com.silverbp.android.core.WeightGuideline
 import com.silverbp.android.core.WeightReading
 import com.silverbp.android.core.WeightUnit
 import com.silverbp.android.core.search.ReadingType
-import com.silverbp.android.ui.member.MemberSwitcherChip
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.BpReadingValue
 import com.silverbp.android.ui.components.ExpressiveSecondaryButton
-import com.silverbp.android.ui.components.statusFor
 import com.silverbp.android.ui.components.HeroCard
 import com.silverbp.android.ui.components.HeroForeground
 import com.silverbp.android.ui.components.HeroForegroundDim
@@ -72,27 +75,14 @@ import com.silverbp.android.ui.components.classify
 import com.silverbp.android.ui.components.formatGlucoseValue
 import com.silverbp.android.ui.components.glucoseCategoryLabel
 import com.silverbp.android.ui.components.glucoseUnitLabel
+import com.silverbp.android.ui.components.statusFor
 import com.silverbp.android.ui.components.weightCategoryLabel
+import com.silverbp.android.ui.member.MemberSwitcherChip
 import com.silverbp.android.ui.theme.AppSpacing
 import com.silverbp.android.ui.theme.MetricAccent
 import java.time.LocalTime
 
-/**
- * Today tab. Owner decision §1/§2: a single unified daily-record card titled with
- * today's date holds an equal-footing **blood-pressure** section and a **blood-
- * glucose** section, each showing today's latest reading (or an inline "今天還沒
- * 記錄 · 記一筆" prompt). Replaces the old latest-ever BP hero + separate glucose
- * card. Today-scoped via [TodayViewModel] (system-tz calendar day), member-scoped
- * exactly like the old cards.
- *
- * Adding a reading lives on each card: every section shows a "記一筆" affordance
- * in BOTH its empty state and its populated state ([onCaptureBp] opens BP capture,
- * [onCaptureGlucose] the meter-capture flow, [onLogWeight] weight logging) — there
- * is no longer a top-bar "+" chooser. Tapping a shown reading edits it via
- * [onEditBp] / [onEditGlucose] (the existing Confirm edit routes; id as a string).
- * The "今天 N 筆" affordance (a section with >1 reading today) opens that type's
- * history via [onViewBpHistory] / [onViewGlucoseHistory].
- */
+/** The selected member's latest readings today, followed by doses and weekly coverage. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TodayScreen(
@@ -118,10 +108,6 @@ fun TodayScreen(
     // track wires the unified-history routes (cross-track callback).
     onViewBpHistory: () -> Unit = {},
     onViewGlucoseHistory: () -> Unit = {},
-    // Weight section (Phase 2, manual entry only). onLogWeight opens manual
-    // logging (WEIGHT_CONFIRM_NEW); onEditWeight edits the shown reading via the
-    // Confirm flow; onViewWeightHistory opens the weight history list. Defaults
-    // are no-ops so AppNavHost compiles until the nav track wires these routes.
     onLogWeight: () -> Unit = {},
     onEditWeight: (String) -> Unit = {},
     onViewWeightHistory: () -> Unit = {},
@@ -171,18 +157,25 @@ fun TodayScreen(
         ) {
             ModelLoadBanner(phase = state.modelPhase)
 
-            val greeting = stringResource(greetingRes())
+            val period = greetingRes()
+            val greeting = stringResource(period)
             val headerText = if (state.userName.isNotBlank()) {
                 stringResource(R.string.today_greeting_named, greeting, state.userName)
             } else {
                 greeting
             }
-            Text(
-                text = headerText,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
+            Row(
                 modifier = Modifier.padding(horizontal = AppSpacing.screenH),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+            ) {
+                Icon(
+                    if (period == R.string.today_greeting_evening) Icons.Filled.NightsStay else Icons.Filled.WbSunny,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                )
+                Text(headerText, style = MaterialTheme.typography.headlineMedium)
+            }
 
             when {
                 state.isLoading -> Box(
@@ -241,16 +234,6 @@ fun TodayScreen(
                         )
                     }
 
-                    MeasurementCoverageCard(
-                        week = state.week,
-                        onOpenCalendar = onOpenCalendar,
-                        modifier = Modifier.padding(horizontal = AppSpacing.screenH),
-                    )
-
-                    // Medication module — Apple Health-style "用藥" card. First-run
-                    // shows an "add medication" CTA; once set up it lists today's
-                    // doses with check-circles. Placed below the daily readings so
-                    // it reads as the day's to-do after the numbers.
                     TodayMedicationCard(
                         meds = state.todayMeds,
                         hasMedications = state.hasMedications,
@@ -260,8 +243,14 @@ fun TodayScreen(
                         modifier = Modifier.padding(horizontal = AppSpacing.screenH),
                     )
 
+                    MeasurementCoverageCard(
+                        week = state.week,
+                        onOpenCalendar = onOpenCalendar,
+                        modifier = Modifier.padding(horizontal = AppSpacing.screenH),
+                    )
+
                     // Pro-tip is keyed off today's latest BP reading's classification,
-                    // placed below the unified card. Hidden when there's no BP today
+                    // hidden when there's no BP today
                     // (nothing to classify) — the inline prompt covers that case.
                     state.todayBp.maxByOrNull { it.timestamp }?.let { latestBp ->
                         StandardCard(
@@ -304,36 +293,39 @@ private fun BpHeroCard(
     val cat = classify(latest.systolic, latest.diastolic, guideline)
     val editCd = stringResource(R.string.today_edit_bp_a11y)
     val recordCd = stringResource(R.string.today_record_bp_a11y)
-    HeroCard(
-        modifier = modifier.clickable(onClickLabel = editCd) { onEdit(latest.id.toString()) },
-    ) {
-        // Label + category chip. Per-reading time is intentionally not shown on
-        // Today cards (owner decision) — the section is today-scoped, so the label
-        // is just the section name with the category chip trailing.
-        HeroLabel(
-            text = stringResource(R.string.today_section_bp),
-            trailing = {
-                HeroStatusPill(text = categoryShortLabel(cat), status = statusFor(cat))
-            },
-        )
-        FlowRow(
-            itemVerticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+    HeroCard(modifier = modifier) {
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .clickable(onClickLabel = editCd) { onEdit(latest.id.toString()) }
+                .heightIn(min = AppSpacing.touchTarget),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
         ) {
-            BpReadingValue(
-                systolic = latest.systolic,
-                diastolic = latest.diastolic,
-                sbpColor = HeroForeground,
-                dbpColor = HeroForeground,
-                separatorColor = HeroForegroundDim,
+            HeroLabel(
+                text = stringResource(R.string.today_section_bp),
+                icon = Icons.Filled.Favorite,
+                trailing = {
+                    HeroStatusPill(text = categoryShortLabel(cat), status = statusFor(cat))
+                },
             )
-            Text(
-                stringResource(R.string.mmhg),
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = HeroForeground,
-                modifier = Modifier.padding(bottom = AppSpacing.itemGap),
-            )
+            FlowRow(
+                itemVerticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+            ) {
+                BpReadingValue(
+                    systolic = latest.systolic,
+                    diastolic = latest.diastolic,
+                    sbpColor = HeroForeground,
+                    dbpColor = HeroForeground,
+                    separatorColor = HeroForegroundDim,
+                )
+                Text(
+                    stringResource(R.string.mmhg),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = HeroForeground,
+                    modifier = Modifier.padding(bottom = AppSpacing.itemGap),
+                )
+            }
         }
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
@@ -342,7 +334,7 @@ private fun BpHeroCard(
             verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
         ) {
             if (latest.pulse != null) {
-                HeroPulsePill(text = "${latest.pulse} ${stringResource(R.string.bpm)}")
+                HeroPulsePill(text = "${latest.pulse} ${stringResource(R.string.bpm)}", icon = Icons.Filled.MonitorHeart)
             } else {
                 Spacer(Modifier)
             }
@@ -358,7 +350,7 @@ private fun BpHeroEmptyCard(
     modifier: Modifier = Modifier,
 ) {
     HeroCard(modifier = modifier) {
-        HeroLabel(text = stringResource(R.string.today_section_bp))
+        HeroLabel(text = stringResource(R.string.today_section_bp), icon = Icons.Filled.Favorite)
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             itemVerticalAlignment = Alignment.CenterVertically,
@@ -438,7 +430,8 @@ private fun GlucoseMiniCard(
         onAddAnother = onRecord,
         addLabel = addLabel,
         addCd = addCd,
-        modifier = modifier.semantics { onClick(label = editCd, action = null) },
+        modifier = modifier,
+        editLabel = editCd,
     )
 }
 
@@ -501,7 +494,8 @@ private fun WeightMiniCard(
         onAddAnother = onRecord,
         addLabel = addLabel,
         addCd = addCd,
-        modifier = modifier.semantics { onClick(label = editCd, action = null) },
+        modifier = modifier,
+        editLabel = editCd,
     )
 }
 

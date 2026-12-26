@@ -2,33 +2,28 @@ package com.silverbp.android.ui.member
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SheetState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -48,13 +43,18 @@ import androidx.compose.ui.unit.dp
 import com.silverbp.android.R
 import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.core.Member
-import com.silverbp.android.ui.components.GuidelineStandard
-import com.silverbp.android.ui.components.HeightPickerField
-import com.silverbp.android.ui.components.WeightPickerField
-import com.silverbp.android.ui.components.YearPickerField
-import com.silverbp.android.core.WeightReading
 import com.silverbp.android.core.WeightUnit
 import com.silverbp.android.di.ServiceLocator
+import com.silverbp.android.ui.components.ExpressivePrimaryButton
+import com.silverbp.android.ui.components.GuidelineStandard
+import com.silverbp.android.ui.components.HeightPickerField
+import com.silverbp.android.ui.components.RadioListRow
+import com.silverbp.android.ui.components.StandardCard
+import com.silverbp.android.ui.components.SwitchListRow
+import com.silverbp.android.ui.components.WeightPickerField
+import com.silverbp.android.ui.components.YearPickerField
+import com.silverbp.android.ui.settings.GuidelineOptions
+import com.silverbp.android.ui.theme.AppSpacing
 import kotlinx.coroutines.launch
 
 /**
@@ -105,15 +105,20 @@ fun MemberEditorSheet(
     // new members and other non-owners must enter a name.
     val canSave = !saving && (member?.isOwner == true || displayName.isNotBlank())
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.background,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = AppSpacing.screenH)
                 .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
             Text(
                 stringResource(
@@ -123,191 +128,146 @@ fun MemberEditorSheet(
                         else -> R.string.member_edit                 // edit a family member
                     },
                 ),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.headlineSmall,
             )
 
-            // Name (empty allowed: owner falls back to localized "Me").
-            OutlinedTextField(
-                value = displayName,
-                onValueChange = { displayName = it },
-                label = { Text(stringResource(R.string.member_name_label)) },
-                placeholder = { Text(stringResource(R.string.member_name_placeholder)) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-            )
-
-            // Birth year (optional). Wheel picker 1900..now; Clear restores "not set".
-            YearPickerField(
-                value = birthYear,
-                onChange = { birthYear = it },
-                label = stringResource(R.string.member_birth_year),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            // Weight profile (per-member): height, biological sex, target weight.
-            // Drives BMI classification and the weight insights summary.
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    stringResource(R.string.weight_profile_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium,
+            StandardCard {
+                // Name (empty allowed: owner falls back to localized "Me").
+                OutlinedTextField(
+                    value = displayName,
+                    onValueChange = { displayName = it },
+                    label = { Text(stringResource(R.string.member_name_label)) },
+                    placeholder = { Text(stringResource(R.string.member_name_placeholder)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
                 )
-                Text(
-                    stringResource(R.string.weight_profile_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
 
-            // Height in cm (optional). Wheel picker 50..250 cm; Clear restores "not set".
-            HeightPickerField(
-                value = heightCm,
-                onChange = { heightCm = it },
-                label = stringResource(R.string.weight_height_label),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            // Biological sex (optional): M / F / Other. Tapping the selected
-            // option again clears it back to "none" so the field stays nullable.
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    stringResource(R.string.weight_sex_label),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium,
-                )
-                val sexOptions = listOf(
-                    "M" to R.string.weight_sex_male,
-                    "F" to R.string.weight_sex_female,
-                    "Other" to R.string.weight_sex_other,
-                )
-                sexOptions.forEach { (raw, labelRes) ->
-                    val selected = biologicalSex == raw
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .selectable(
-                                selected = selected,
-                                role = Role.RadioButton,
-                                onClick = { biologicalSex = if (selected) null else raw },
-                            )
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                // Identity colour (0..7 fixed palette swatches).
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(R.string.member_color),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                        verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
                     ) {
-                        RadioButton(
-                            selected = selected,
-                            onClick = { biologicalSex = if (selected) null else raw },
-                        )
-                        Spacer(Modifier.size(8.dp))
-                        Text(stringResource(labelRes))
-                    }
-                }
-            }
-
-            // Target weight (optional), wheel in the app-wide display unit; stores
-            // canonical kg. Clear restores "not set".
-            WeightPickerField(
-                valueKg = targetWeightKg,
-                unit = weightUnit,
-                onChange = { targetWeightKg = it },
-                label = stringResource(R.string.weight_target_weight_label),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            // Identity colour (0..7 fixed palette swatches).
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    stringResource(R.string.member_color),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium,
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MemberPalette.colors.forEachIndexed { index, color ->
-                        val selected = index == colorIndex
-                        // selectable gives TalkBack the radio role + selected state;
-                        // contentDescription names each swatch so all 8 are announced.
-                        val swatchCd = stringResource(R.string.member_color_swatch, index + 1)
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .background(color, CircleShape)
-                                .then(
-                                    if (selected) {
-                                        Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                    } else Modifier
-                                )
-                                .selectable(
-                                    selected = selected,
-                                    role = Role.RadioButton,
-                                    onClick = { colorIndex = index },
-                                )
-                                .semantics { contentDescription = swatchCd },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (selected) {
-                                Icon(
-                                    Icons.Filled.Check,
-                                    contentDescription = null,
-                                    tint = MemberPalette.onColor,
-                                )
+                        MemberPalette.colors.forEachIndexed { index, color ->
+                            val selected = index == colorIndex
+                            // selectable gives TalkBack the radio role + selected state;
+                            // contentDescription names each swatch so all 8 are announced.
+                            val swatchCd = stringResource(R.string.member_color_swatch, index + 1)
+                            Box(
+                                modifier = Modifier
+                                    .size(AppSpacing.touchTarget)
+                                    .background(color, CircleShape)
+                                    .then(
+                                        if (selected) {
+                                            Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                        } else Modifier
+                                    )
+                                    .selectable(
+                                        selected = selected,
+                                        role = Role.RadioButton,
+                                        onClick = { colorIndex = index },
+                                    )
+                                    .semantics { contentDescription = swatchCd },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = null,
+                                        tint = MemberPalette.onColor,
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Hypertension guideline (per-member). Radio list, mirrors Settings.
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    stringResource(R.string.member_guideline),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium,
+            StandardCard(title = stringResource(R.string.weight_profile_title)) {
+                // Birth year (optional). Wheel picker 1900..now; Clear restores "not set".
+                YearPickerField(
+                    value = birthYear,
+                    onChange = { birthYear = it },
+                    label = stringResource(R.string.member_birth_year),
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                // The four guidelines collapse into two equivalent standards; show
-                // two options. The member's stored guideline maps to its standard,
-                // and tapping the other standard writes that standard's
-                // representative — an in-group value is left untouched.
-                val currentStandard = GuidelineStandard.of(guideline)
-                GuidelineStandard.entries.forEach { std ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { if (std != currentStandard) guideline = std.representative }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
-                            selected = std == currentStandard,
-                            onClick = { if (std != currentStandard) guideline = std.representative },
+
+                Text(
+                    stringResource(R.string.weight_profile_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                // Height in cm (optional). Wheel picker 50..250 cm; Clear restores "not set".
+                HeightPickerField(
+                    value = heightCm,
+                    onChange = { heightCm = it },
+                    label = stringResource(R.string.weight_height_label),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                // Biological sex (optional): M / F / Other. Tapping the selected
+                // option again clears it back to "none" so the field stays nullable.
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        stringResource(R.string.weight_sex_label),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    val sexOptions = listOf(
+                        "M" to R.string.weight_sex_male,
+                        "F" to R.string.weight_sex_female,
+                        "Other" to R.string.weight_sex_other,
+                    )
+                    sexOptions.forEach { (raw, labelRes) ->
+                        val selected = biologicalSex == raw
+                        RadioListRow(
+                            title = stringResource(labelRes),
+                            selected = selected,
+                            onClick = { biologicalSex = if (selected) null else raw },
                         )
-                        Spacer(Modifier.size(8.dp))
-                        Text(stringResource(std.labelRes))
                     }
                 }
+
+                // Target weight (optional), wheel in the app-wide display unit; stores
+                // canonical kg. Clear restores "not set".
+                WeightPickerField(
+                    valueKg = targetWeightKg,
+                    unit = weightUnit,
+                    onChange = { targetWeightKg = it },
+                    label = stringResource(R.string.weight_target_weight_label),
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
-            // Conditions affecting interpretation.
-            Column {
-                MemberToggleRow(
-                    label = stringResource(R.string.member_has_diabetes),
+            StandardCard(title = stringResource(R.string.member_guideline)) {
+                GuidelineOptions(GuidelineStandard.of(guideline)) { guideline = it.representative }
+                SwitchListRow(
+                    title = stringResource(R.string.member_has_diabetes),
                     checked = hasDiabetes,
-                    onChange = { hasDiabetes = it },
+                    onCheckedChange = { hasDiabetes = it },
                 )
-                MemberToggleRow(
-                    label = stringResource(R.string.member_has_ckd),
+                SwitchListRow(
+                    title = stringResource(R.string.member_has_ckd),
                     checked = hasCKD,
-                    onChange = { hasCKD = it },
+                    onCheckedChange = { hasCKD = it },
                 )
-                MemberToggleRow(
-                    label = stringResource(R.string.member_has_ascvd),
+                SwitchListRow(
+                    title = stringResource(R.string.member_has_ascvd),
                     checked = hasASCVD,
-                    onChange = { hasASCVD = it },
+                    onCheckedChange = { hasASCVD = it },
                 )
             }
 
-            Button(
+            ExpressivePrimaryButton(
+                text = stringResource(R.string.member_save),
                 onClick = {
-                    if (!canSave) return@Button
+                    if (!canSave) return@ExpressivePrimaryButton
                     saving = true
                     scope.launch {
                         val existing = member
@@ -350,22 +310,7 @@ fun MemberEditorSheet(
                 },
                 enabled = canSave,
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.member_save))
-            }
+            )
         }
-    }
-}
-
-@Composable
-private fun MemberToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        Switch(checked = checked, onCheckedChange = onChange)
     }
 }

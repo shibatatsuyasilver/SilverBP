@@ -892,4 +892,10 @@
     <string name="bp_crisis_warning_body">This reading is very high. Rest quietly and re-measure in a few minutes. If it stays high or you feel unwell, seek medical care. This app is not a medical device.</string>
     <string name="weight_reading_not_found_title">Weight record not found</string>
     <string name="weight_reading_not_found_body">This weight record may have been deleted or is no longer available.</string>
+    <string name="strength_session_rest_timer">Rest since last set · %1$s</string>
+    <string name="confirm_view_monitor_photo">View monitor photo</string>
+    <string name="coach_regenerate_report">Regenerate weekly report</string>
+    <string name="coach_toggle_feedback">Show or hide coach feedback</string>
+    <string name="coach_task_options">Task options</string>
+    <string name="nutrition_sodium_day">%1$s · %2$d mg</string>
 </resources>
