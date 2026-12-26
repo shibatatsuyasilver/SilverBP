@@ -2,8 +2,11 @@ package com.silverbp.android.ui.insights
 
 import com.silverbp.android.core.BpCategory
 import com.silverbp.android.core.BpReading
+import com.silverbp.android.core.GlucoseReading
 import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.core.Member
+import com.silverbp.android.core.WeightReading
+import com.silverbp.android.core.time.HealthDateRange
 import com.silverbp.android.ui.history.DateRange
 import com.silverbp.android.ui.member.MemberPalette
 import org.junit.Assert.assertEquals
@@ -11,6 +14,8 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
@@ -31,6 +36,34 @@ class InsightsViewModelTest {
             Instant.now().minus(hoursAgo, ChronoUnit.HOURS)
         }
         return BpReading(systolic = sys, diastolic = dia, timestamp = ts)
+    }
+
+    @Test
+    fun `all three analyses use the same local custom date boundaries`() {
+        val selected = LocalDate.of(2024, 2, 29)
+        val range = HealthDateRange.Custom(selected, selected)
+        val zone = ZoneId.of("Asia/Taipei")
+        val today = selected.plusMonths(2)
+        val start = Instant.parse("2024-02-28T16:00:00Z")
+        val end = Instant.parse("2024-02-29T16:00:00Z")
+        val times = listOf(end, end.minusMillis(1), start, start.minusMillis(1))
+        val expected = listOf(start, end.minusMillis(1))
+
+        val bp = computeMemberInsights(
+            times.map { BpReading(systolic = 120, diastolic = 80, timestamp = it) },
+            range, HypertensionGuideline.Taiwan2022, today, zone,
+        )
+        val glucose = computeGlucoseInsights(
+            times.map { GlucoseReading(valueMgdl = 100.0, timestamp = it) },
+            range, today, zone,
+        )
+        val weight = computeWeightInsights(
+            times.map { WeightReading(valueKg = 60.0, timestamp = it) },
+            range, null, today, zone,
+        )
+        assertEquals(expected, bp.readings.map { it.timestamp })
+        assertEquals(expected, glucose.readings.map { it.timestamp })
+        assertEquals(expected, weight.readings.map { it.timestamp })
     }
 
     @Test

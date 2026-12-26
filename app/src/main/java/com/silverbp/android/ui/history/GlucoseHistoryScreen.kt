@@ -23,13 +23,10 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
@@ -182,9 +179,7 @@ fun GlucoseHistoryFilterAction(vm: GlucoseHistoryViewModel) {
                 contentDescription = stringResource(R.string.a11y_filter_readings),
             )
         }
-        // Same range/sort options as the BP history filter; a local copy because
-        // the BP FilterMenu is file-private to HistoryScreen.kt.
-        GlucoseFilterMenu(
+        HistoryFilterMenu(
             expanded = showFilterMenu,
             onDismiss = { showFilterMenu = false },
             currentRange = state.range,
@@ -192,61 +187,6 @@ fun GlucoseHistoryFilterAction(vm: GlucoseHistoryViewModel) {
             onRange = vm::setRange,
             onSort = vm::setSort,
         )
-    }
-}
-
-@Composable
-private fun GlucoseFilterMenu(
-    expanded: Boolean,
-    onDismiss: () -> Unit,
-    currentRange: DateRange,
-    currentSort: SortOrder,
-    onRange: (DateRange) -> Unit,
-    onSort: (SortOrder) -> Unit,
-) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.history_filter_date), style = MaterialTheme.typography.labelSmall) },
-            onClick = {},
-            enabled = false,
-        )
-        val ranges = listOf(
-            DateRange.All to R.string.range_all,
-            DateRange.Today to R.string.range_today,
-            DateRange.ThisWeek to R.string.range_this_week,
-            DateRange.ThisMonth to R.string.range_this_month,
-            DateRange.Last30 to R.string.range_last_30,
-            DateRange.Last90 to R.string.range_last_90,
-        )
-        ranges.forEach { (range, labelRes) ->
-            DropdownMenuItem(
-                text = { Text(stringResource(labelRes)) },
-                leadingIcon = { RadioButton(selected = currentRange == range, onClick = null) },
-                onClick = {
-                    onRange(range)
-                    onDismiss()
-                },
-            )
-        }
-        HorizontalDivider()
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.history_filter_sort), style = MaterialTheme.typography.labelSmall) },
-            onClick = {},
-            enabled = false,
-        )
-        listOf(
-            SortOrder.Newest to R.string.sort_newest,
-            SortOrder.Oldest to R.string.sort_oldest,
-        ).forEach { (sort, labelRes) ->
-            DropdownMenuItem(
-                text = { Text(stringResource(labelRes)) },
-                leadingIcon = { RadioButton(selected = currentSort == sort, onClick = null) },
-                onClick = {
-                    onSort(sort)
-                    onDismiss()
-                },
-            )
-        }
     }
 }
 

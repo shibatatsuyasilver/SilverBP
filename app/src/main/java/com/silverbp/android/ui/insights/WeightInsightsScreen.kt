@@ -45,11 +45,11 @@ import com.silverbp.android.core.WeightRepository
 import com.silverbp.android.core.WeightUnit
 import com.silverbp.android.core.member.CurrentMemberStore
 import com.silverbp.android.core.member.MemberRepository
+import com.silverbp.android.core.time.localDayFlow
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.settings.UserSettingsRepository
 import com.silverbp.android.ui.history.DataRangeFilterStore
 import com.silverbp.android.ui.history.DateRange
-import com.silverbp.android.ui.history.matchesWeight
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.components.smoothLinePath
 import com.silverbp.android.ui.components.weightCategoryLabel
@@ -385,8 +385,9 @@ class WeightInsightsViewModel(
         memberWeightFlow,
         rangeStore.range,
         unitFlow,
-    ) { (all, heightCm, targetKg), range, unit ->
-        val summary = computeWeightInsights(all, range, heightCm)
+        localDayFlow(),
+    ) { (all, heightCm, targetKg), range, unit, today ->
+        val summary = computeWeightInsights(all, range, heightCm, today)
         WeightInsightsUiState(
             range = range,
             readings = summary.readings,
@@ -419,7 +420,8 @@ fun computeWeightInsights(
     today: LocalDate = LocalDate.now(),
     zone: ZoneId = ZoneId.systemDefault(),
 ): WeightSummary {
-    val filtered = all.filter { range.matchesWeight(it, today, zone) }
+    val window = range.window(today, zone)
+    val filtered = all.filter { it.timestamp in window }
         .sortedBy { it.timestamp }
     val first = filtered.firstOrNull()?.valueKg
     val latest = filtered.lastOrNull()?.valueKg

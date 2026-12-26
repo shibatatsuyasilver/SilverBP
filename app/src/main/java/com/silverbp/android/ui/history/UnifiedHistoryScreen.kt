@@ -12,9 +12,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -25,13 +28,9 @@ import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
@@ -53,6 +52,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -79,57 +79,74 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/**
- * Unified, member-scoped history (紀錄 segment of the Data hub). One card per
- * calendar day lists BOTH the blood-pressure and the blood-glucose entries logged
- * that day (owner decision §4), each row coloured by its own category classifier
- * and tappable to its type's confirm-edit screen. The visual idiom mirrors the
- * per-type [HistoryScreen]/[GlucoseHistoryScreen] (LazyColumn, date-header day
- * cards, divider-separated rows, long-press delete with Snackbar undo); the row
- * composables are kept local here so each type's edit/delete callbacks thread
- * straight through. Range/sort live in the shared [UnifiedHistoryViewModel] and
- * are driven from the DataHub TopAppBar via [UnifiedHistoryFilterAction].
- */
+/** Shared search header and daily timeline. Keep the input mounted during reloads and empty results. */
 @Composable
 fun UnifiedHistoryScreen(
     onEditBp: (String) -> Unit,
     onEditGlucose: (String) -> Unit,
     onEditWeight: (String) -> Unit,
     snackbarHostState: SnackbarHostState,
+    selectedMemberId: String,
     modifier: Modifier = Modifier,
     vm: UnifiedHistoryViewModel = viewModel(),
+    listState: LazyListState = rememberLazyListState(),
+    focusSearch: Boolean = false,
+    onSearchFocused: () -> Unit = {},
 ) {
-    val state by vm.state.collectAsStateWithLifecycle()
-    var deleteBpTarget by remember { mutableStateOf<BpReading?>(null) }
-    var deleteGlucoseTarget by remember { mutableStateOf<GlucoseReading?>(null) }
-    var deleteWeightTarget by remember { mutableStateOf<WeightReading?>(null) }
+    val result by vm.state.collectAsStateWithLifecycle()
+    val state = result.forMember(selectedMemberId)
+    val keyword by vm.search.keyword.collectAsStateWithLifecycle()
+    var deleteBpTarget by remember(state.memberId) { mutableStateOf<BpReading?>(null) }
+    var deleteGlucoseTarget by remember(state.memberId) { mutableStateOf<GlucoseReading?>(null) }
+    var deleteWeightTarget by remember(state.memberId) { mutableStateOf<WeightReading?>(null) }
     val scope = rememberCoroutineScope()
     val deletedMsg = stringResource(R.string.reading_deleted)
     val undoLabel = stringResource(R.string.delete_reading_undo)
 
-    val contentModifier = modifier.fillMaxSize()
-    when {
-        state.isLoading -> Box(contentModifier, contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
+    val filtered = state.hasFilters(keyword)
+    // Compare results in the unit used to enter the bounds. Otherwise retain the captured unit.
+    val weightFilterUnit = state.weightUnit.takeIf { state.criteria.weightKg.isActive }
+    LazyColumn(
+        modifier = modifier.fillMaxSize().imePadding(),
+        state = listState,
+        contentPadding = PaddingValues(
+            horizontal = AppSpacing.screenH,
+            vertical = AppSpacing.screenV,
+        ),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
+    ) {
+        item(key = "search") {
+            ReadingSearchBar(state, keyword, vm.search, focusSearch, onSearchFocused)
         }
-        state.error -> Box(contentModifier, contentAlignment = Alignment.Center) {
-            Text(
-                stringResource(R.string.error_load_failed),
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-        state.grouped.isEmpty() -> Box(contentModifier, contentAlignment = Alignment.Center) {
-            Text(stringResource(R.string.combined_history_empty))
-        }
-        else -> LazyColumn(
-            modifier = contentModifier,
-            contentPadding = PaddingValues(
-                horizontal = AppSpacing.screenH,
-                vertical = AppSpacing.screenV,
-            ),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
-        ) {
-            items(
+        when {
+            state.isLoading -> item {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            }
+            state.error -> item {
+                Text(stringResource(R.string.error_load_failed), color = MaterialTheme.colorScheme.error)
+            }
+            state.grouped.isEmpty() -> item {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                ) {
+                    if (filtered) {
+                        Text(stringResource(R.string.history_search_empty))
+                        TextButton(onClick = vm.search::relax) {
+                            Text(stringResource(R.string.history_search_relax))
+                        }
+                        TextButton(onClick = vm.search::clearAll) {
+                            Text(stringResource(R.string.history_search_clear_filters))
+                        }
+                    } else {
+                        Text(stringResource(R.string.combined_history_empty))
+                    }
+                }
+            }
+            else -> items(
                 count = state.grouped.size,
                 key = { idx -> "combined-group-${state.grouped[idx].date}" },
             ) { groupIdx ->
@@ -138,6 +155,9 @@ fun UnifiedHistoryScreen(
                     group = group,
                     guideline = state.guideline,
                     glucoseUnit = state.glucoseUnit,
+                    weightFilterUnit = weightFilterUnit,
+                    showDetails = filtered,
+                    showNotes = keyword.isNotBlank(),
                     onEditBp = { reading -> onEditBp(reading.id.toString()) },
                     onLongPressBp = { reading -> deleteBpTarget = reading },
                     onEditGlucose = { reading -> onEditGlucose(reading.id.toString()) },
@@ -235,7 +255,8 @@ fun UnifiedHistoryScreen(
             DateTimeFormatter.ofPattern("HH:mm", Locale.TAIWAN)
                 .withZone(java.time.ZoneId.systemDefault())
         }
-        val valueLabel = "${formatWeightValue(target.valueIn(target.displayUnit))} ${weightUnitLabel(target.displayUnit)}"
+        val unit = weightFilterUnit ?: target.displayUnit
+        val valueLabel = "${formatWeightValue(target.valueIn(unit))} ${unit.label()}"
         AlertDialog(
             onDismissRequest = { deleteWeightTarget = null },
             title = { Text(stringResource(R.string.delete_reading_confirm_title)) },
@@ -272,13 +293,7 @@ fun UnifiedHistoryScreen(
     }
 }
 
-/**
- * Filter (date range + sort) trigger for the unified history list. Rendered in the
- * DataHub TopAppBar while the 紀錄 segment is active; shares the same
- * [UnifiedHistoryViewModel] instance as [UnifiedHistoryScreen] so changes apply to
- * both BP and glucose entries at once. A local DropdownMenu copy because the BP
- * FilterMenu is file-private to HistoryScreen.kt.
- */
+/** Keep the existing app-bar date and sort shortcuts. */
 @Composable
 fun UnifiedHistoryFilterAction(vm: UnifiedHistoryViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -290,83 +305,13 @@ fun UnifiedHistoryFilterAction(vm: UnifiedHistoryViewModel) {
                 contentDescription = stringResource(R.string.a11y_filter_readings),
             )
         }
-        UnifiedFilterMenu(
+        HistoryFilterMenu(
             expanded = showFilterMenu,
             onDismiss = { showFilterMenu = false },
             currentRange = state.range,
             currentSort = state.sort,
-            onRange = vm::setRange,
-            onSort = vm::setSort,
-        )
-    }
-}
-
-@Composable
-private fun UnifiedFilterMenu(
-    expanded: Boolean,
-    onDismiss: () -> Unit,
-    currentRange: DateRange,
-    currentSort: SortOrder,
-    onRange: (DateRange) -> Unit,
-    onSort: (SortOrder) -> Unit,
-) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        DateRangeMenuItems(currentRange = currentRange, onRange = onRange, onDismiss = onDismiss)
-        HorizontalDivider()
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.history_filter_sort), style = MaterialTheme.typography.labelSmall) },
-            onClick = {},
-            enabled = false,
-        )
-        listOf(
-            SortOrder.Newest to R.string.sort_newest,
-            SortOrder.Oldest to R.string.sort_oldest,
-        ).forEach { (sort, labelRes) ->
-            DropdownMenuItem(
-                text = { Text(stringResource(labelRes)) },
-                leadingIcon = { RadioButton(selected = currentSort == sort, onClick = null) },
-                onClick = {
-                    onSort(sort)
-                    onDismiss()
-                },
-            )
-        }
-    }
-}
-
-/**
- * Shared date-range section for the Data hub filter menus. Both the 紀錄 funnel
- * ([UnifiedFilterMenu], which appends a sort section) and the 分析 funnel
- * ([com.silverbp.android.ui.data.DataRangeFilterAction], range-only) render the
- * SAME options from here so the two segments stay identical. Emitted inside a
- * [DropdownMenu] content scope.
- */
-@Composable
-internal fun DateRangeMenuItems(
-    currentRange: DateRange,
-    onRange: (DateRange) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    DropdownMenuItem(
-        text = { Text(stringResource(R.string.history_filter_date), style = MaterialTheme.typography.labelSmall) },
-        onClick = {},
-        enabled = false,
-    )
-    listOf(
-        DateRange.All to R.string.range_all,
-        DateRange.Today to R.string.range_today,
-        DateRange.ThisWeek to R.string.range_this_week,
-        DateRange.ThisMonth to R.string.range_this_month,
-        DateRange.Last30 to R.string.range_last_30,
-        DateRange.Last90 to R.string.range_last_90,
-    ).forEach { (range, labelRes) ->
-        DropdownMenuItem(
-            text = { Text(stringResource(labelRes)) },
-            leadingIcon = { RadioButton(selected = currentRange == range, onClick = null) },
-            onClick = {
-                onRange(range)
-                onDismiss()
-            },
+            onRange = vm.search::setRange,
+            onSort = vm.search::setSort,
         )
     }
 }
@@ -376,6 +321,9 @@ private fun CombinedDaySectionCard(
     group: CombinedDayGroup,
     guideline: HypertensionGuideline,
     glucoseUnit: GlucoseUnit,
+    weightFilterUnit: WeightUnit?,
+    showDetails: Boolean,
+    showNotes: Boolean,
     onEditBp: (BpReading) -> Unit,
     onLongPressBp: (BpReading) -> Unit,
     onEditGlucose: (GlucoseReading) -> Unit,
@@ -387,7 +335,7 @@ private fun CombinedDaySectionCard(
     // RecordDaySectionHeader. Relative-day resolution is presentation-only (compares
     // the group's date to today); the grouping/merge itself is untouched.
     val dateFmt = DateTimeFormatter.ofPattern(stringResource(R.string.history_date_format), Locale.getDefault())
-    val today = remember { LocalDate.now() }
+    val today = LocalDate.now()
     val dateLabel = when (group.date) {
         today -> stringResource(R.string.range_today)
         today.minusDays(1) -> stringResource(R.string.combined_history_yesterday)
@@ -403,7 +351,9 @@ private fun CombinedDaySectionCard(
         group.bpReadings.forEach { reading ->
             BpReadingRow(
                 reading = reading,
+                showNote = showNotes,
                 guideline = guideline,
+                showDetails = showDetails,
                 onClick = { onEditBp(reading) },
                 onLongClick = { onLongPressBp(reading) },
             )
@@ -413,6 +363,7 @@ private fun CombinedDaySectionCard(
         group.glucoseReadings.forEach { reading ->
             GlucoseReadingRow(
                 reading = reading,
+                showNote = showNotes,
                 unit = glucoseUnit,
                 unitLabel = unitLabel,
                 onClick = { onEditGlucose(reading) },
@@ -424,6 +375,8 @@ private fun CombinedDaySectionCard(
         group.weightReadings.forEach { reading ->
             WeightReadingRow(
                 reading = reading,
+                unit = weightFilterUnit ?: reading.displayUnit,
+                showNote = showNotes,
                 onClick = { onEditWeight(reading) },
                 onLongClick = { onLongPressWeight(reading) },
             )
@@ -473,6 +426,8 @@ private fun TimelineRecordRow(
     categoryColor: Color? = null,
     contextText: String?,
     timeText: String,
+    details: String? = null,
+    note: String? = null,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -557,6 +512,17 @@ private fun TimelineRecordRow(
                         }
                     }
                 }
+                if (details != null) {
+                    Text(details, style = MaterialTheme.typography.bodyMedium)
+                }
+                if (!note.isNullOrBlank()) {
+                    Text(
+                        note,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
             Spacer(Modifier.size(AppSpacing.itemGap))
@@ -580,6 +546,8 @@ private fun TimelineRecordRow(
 @Composable
 private fun BpReadingRow(
     reading: BpReading,
+    showDetails: Boolean,
+    showNote: Boolean,
     guideline: HypertensionGuideline,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {},
@@ -600,7 +568,16 @@ private fun BpReadingRow(
         categoryText = categoryLabel(cat),
         categoryColor = color,
         contextText = pulseText,
+        details = if (showDetails) {
+            listOfNotNull(
+                reading.arm.label(),
+                reading.posture.label(),
+                medicationLabel(reading.beforeMedication),
+                if (reading.irregularHeartbeat) stringResource(R.string.irregular_heartbeat) else null,
+            ).joinToString(" · ")
+        } else null,
         timeText = fmt.format(reading.timestamp),
+        note = if (showNote) reading.note else null,
         onClick = onClick,
         onLongClick = onLongClick,
     )
@@ -609,6 +586,7 @@ private fun BpReadingRow(
 @Composable
 private fun GlucoseReadingRow(
     reading: GlucoseReading,
+    showNote: Boolean,
     unit: GlucoseUnit,
     unitLabel: String,
     onClick: () -> Unit,
@@ -631,6 +609,7 @@ private fun GlucoseReadingRow(
         categoryColor = color,
         contextText = measureContextLabel(reading.measureContext),
         timeText = fmt.format(reading.timestamp),
+        note = if (showNote) reading.note else null,
         onClick = onClick,
         onLongClick = onLongClick,
     )
@@ -639,12 +618,13 @@ private fun GlucoseReadingRow(
 @Composable
 private fun WeightReadingRow(
     reading: WeightReading,
+    unit: WeightUnit,
+    showNote: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {},
 ) {
     // Weight rows show no BMI band (owner decision): BMI needs the member's height
     // and the standalone weight history never showed it either — just value + time.
-    val unit = reading.displayUnit
     val fmt = remember {
         DateTimeFormatter.ofPattern("HH:mm", Locale.TAIWAN)
             .withZone(java.time.ZoneId.systemDefault())
@@ -654,11 +634,12 @@ private fun WeightReadingRow(
         tint = MetricAccent.Weight,
         typeLabel = stringResource(R.string.combined_section_weight),
         valueText = formatWeightValue(reading.valueIn(unit)),
-        unitText = weightUnitLabel(unit),
+        unitText = unit.label(),
         categoryText = null,
         categoryColor = null,
         contextText = null,
         timeText = fmt.format(reading.timestamp),
+        note = if (showNote) reading.note else null,
         onClick = onClick,
         onLongClick = onLongClick,
     )
@@ -666,12 +647,3 @@ private fun WeightReadingRow(
 
 /** Weight value to one decimal (already in the reading's display unit). */
 private fun formatWeightValue(value: Double): String = "%.1f".format(value)
-
-/** Localized unit label (公斤 / 磅) for a [WeightUnit]. */
-@Composable
-private fun weightUnitLabel(unit: WeightUnit): String = stringResource(
-    when (unit) {
-        WeightUnit.Kg -> R.string.weight_unit_kg
-        WeightUnit.Lb -> R.string.weight_unit_lb
-    },
-)

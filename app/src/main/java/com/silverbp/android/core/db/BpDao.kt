@@ -27,6 +27,45 @@ interface BpDao {
     @Query("SELECT * FROM bp_reading WHERE memberId = :memberId ORDER BY timestamp DESC")
     fun observeAll(memberId: String): Flow<List<BpReadingEntity>>
 
+    // instr treats %, _ and backslashes literally. The member/time predicates
+    // stay directly indexable even when every other condition is disabled.
+    @Query(
+        """
+        SELECT * FROM bp_reading
+        WHERE memberId = :memberId AND timestamp >= :startInclusive AND timestamp < :endExclusive
+          AND (:keyword = '' OR instr(lower(note), lower(:keyword)) > 0)
+          AND (:anyArm OR arm IN (:arms))
+          AND (:anyPosture OR posture IN (:postures))
+          AND (:beforeMedication IS NULL OR beforeMedication = :beforeMedication)
+          AND (:irregularHeartbeat IS NULL OR irregularHeartbeat = :irregularHeartbeat)
+          AND (:minSystolic IS NULL OR systolic >= :minSystolic)
+          AND (:maxSystolic IS NULL OR systolic <= :maxSystolic)
+          AND (:minDiastolic IS NULL OR diastolic >= :minDiastolic)
+          AND (:maxDiastolic IS NULL OR diastolic <= :maxDiastolic)
+          AND (:minPulse IS NULL OR pulse >= :minPulse)
+          AND (:maxPulse IS NULL OR pulse <= :maxPulse)
+        ORDER BY timestamp DESC
+        """,
+    )
+    fun observeFiltered(
+        memberId: String,
+        startInclusive: Long,
+        endExclusive: Long,
+        keyword: String,
+        anyArm: Boolean,
+        arms: List<String>,
+        anyPosture: Boolean,
+        postures: List<String>,
+        beforeMedication: Boolean?,
+        irregularHeartbeat: Boolean?,
+        minSystolic: Double?,
+        maxSystolic: Double?,
+        minDiastolic: Double?,
+        maxDiastolic: Double?,
+        minPulse: Double?,
+        maxPulse: Double?,
+    ): Flow<List<BpReadingEntity>>
+
     @Query(
         "SELECT * FROM bp_reading WHERE memberId = :memberId AND timestamp BETWEEN :from AND :to " +
             "ORDER BY timestamp ASC",

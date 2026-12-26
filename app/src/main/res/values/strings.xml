@@ -663,6 +663,43 @@
     <string name="loading_readings">Loading readings…</string>
     <string name="error_load_failed">Failed to load readings</string>
     <!-- History screen -->
+    <!-- Health record search -->
+    <string name="range_custom">Custom dates</string>
+    <string name="range_start">Start date</string>
+    <string name="range_end">End date</string>
+    <string name="range_invalid">Start date must be on or before the end date.</string>
+    <string name="range_custom_label">%1$s – %2$s</string>
+    <string name="history_search_notes">Search notes</string>
+    <string name="history_search_clear_keyword">Clear search text</string>
+    <string name="history_search_more">More filters</string>
+    <string name="history_search_advanced">Advanced filters</string>
+    <string name="history_search_types">Measurement types</string>
+    <string name="history_search_select_type">Select at least one measurement type.</string>
+    <string name="history_search_scope">Only readings that match a filter below will appear. For example, After meal shows only glucose readings.</string>
+    <string name="history_search_any">Any</string>
+    <string name="history_search_medication_timing">Medication timing</string>
+    <string name="history_search_after_medication">After medication</string>
+    <string name="history_search_flagged">Flagged</string>
+    <string name="history_search_unflagged">Unflagged</string>
+    <string name="history_search_min">Min</string>
+    <string name="history_search_max">Max</string>
+    <string name="history_search_invalid_range">Enter zero or a positive number. The minimum cannot exceed the maximum.</string>
+    <string name="history_search_invalid_integer_range">Enter a whole number of zero or more. The minimum cannot exceed the maximum.</string>
+    <string name="history_search_apply">Apply</string>
+    <string name="history_search_all_dates">All dates</string>
+    <string name="history_search_all_types">All types</string>
+    <plurals name="history_search_filters">
+        <item quantity="one">%1$d filter applied</item>
+        <item quantity="other">%1$d filters applied</item>
+    </plurals>
+    <plurals name="history_search_count">
+        <item quantity="one">%1$d reading found</item>
+        <item quantity="other">%1$d readings found</item>
+    </plurals>
+    <string name="history_search_clear_all">Clear all</string>
+    <string name="history_search_empty">No readings match these filters.</string>
+    <string name="history_search_relax">Broaden search</string>
+    <string name="history_search_clear_filters">Clear filters</string>
     <string name="history_filter_date">Date</string>
     <string name="history_filter_sort">Sort</string>
     <string name="history_readings_count">%1$d readings</string>

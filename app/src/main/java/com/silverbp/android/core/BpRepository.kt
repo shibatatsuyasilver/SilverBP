@@ -4,6 +4,8 @@ import com.silverbp.android.core.db.BpDao
 import com.silverbp.android.core.db.toDomain
 import com.silverbp.android.core.db.toEntity
 import com.silverbp.android.core.member.MemberRepository
+import com.silverbp.android.core.search.ReadingSearchFilter
+import com.silverbp.android.core.time.HealthDateWindow
 import com.silverbp.android.health.HealthConnectBpBridge
 import com.silverbp.android.sync.LocalSyncWriter
 import com.silverbp.android.sync.engine.SyncEntityType
@@ -30,6 +32,28 @@ class BpRepository(
 
     fun observeAll(memberId: String): Flow<List<BpReading>> =
         dao.observeAll(memberId).map { list -> list.map { it.toDomain() } }
+
+    fun observeFiltered(filter: ReadingSearchFilter, window: HealthDateWindow): Flow<List<BpReading>> {
+        val criteria = filter.criteria
+        return dao.observeFiltered(
+            memberId = filter.memberId,
+            startInclusive = window.startInclusive,
+            endExclusive = window.endExclusive,
+            keyword = filter.keyword.trim(),
+            anyArm = criteria.arms.isEmpty(),
+            arms = criteria.arms.map { it.raw },
+            anyPosture = criteria.postures.isEmpty(),
+            postures = criteria.postures.map { it.raw },
+            beforeMedication = criteria.beforeMedication,
+            irregularHeartbeat = criteria.irregularHeartbeat,
+            minSystolic = criteria.systolic.min,
+            maxSystolic = criteria.systolic.max,
+            minDiastolic = criteria.diastolic.min,
+            maxDiastolic = criteria.diastolic.max,
+            minPulse = criteria.pulse.min,
+            maxPulse = criteria.pulse.max,
+        ).map { rows -> rows.map { it.toDomain() } }
+    }
 
     fun observeRange(memberId: String, from: Instant, to: Instant): Flow<List<BpReading>> =
         dao.observeRange(memberId, from.toEpochMilli(), to.toEpochMilli())

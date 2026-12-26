@@ -21,6 +21,25 @@ interface WeightDao {
     fun observeAll(memberId: String): Flow<List<WeightLogEntity>>
 
     @Query(
+        """
+        SELECT * FROM weight_log
+        WHERE memberId = :memberId AND timestamp >= :startInclusive AND timestamp < :endExclusive
+          AND (:keyword = '' OR instr(lower(note), lower(:keyword)) > 0)
+          AND (:minKg IS NULL OR valueKg >= :minKg)
+          AND (:maxKg IS NULL OR valueKg <= :maxKg)
+        ORDER BY timestamp DESC
+        """,
+    )
+    fun observeFiltered(
+        memberId: String,
+        startInclusive: Long,
+        endExclusive: Long,
+        keyword: String,
+        minKg: Double?,
+        maxKg: Double?,
+    ): Flow<List<WeightLogEntity>>
+
+    @Query(
         "SELECT * FROM weight_log WHERE memberId = :memberId AND timestamp BETWEEN :from AND :to " +
             "ORDER BY timestamp ASC",
     )

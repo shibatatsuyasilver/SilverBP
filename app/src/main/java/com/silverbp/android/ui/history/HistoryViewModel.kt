@@ -7,6 +7,7 @@ import com.silverbp.android.core.BpRepository
 import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.core.member.CurrentMemberStore
 import com.silverbp.android.core.member.MemberRepository
+import com.silverbp.android.core.time.localDayFlow
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.settings.UserSettingsRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -22,26 +23,6 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
-
-enum class DateRange {
-    All, Today, ThisWeek, ThisMonth, Last30, Last90;
-
-    fun matches(reading: BpReading, today: LocalDate, zone: ZoneId): Boolean {
-        if (this == All) return true
-        val readingDate = reading.timestamp.atZone(zone).toLocalDate()
-        return when (this) {
-            All -> true
-            Today -> readingDate == today
-            ThisWeek -> {
-                val start = today.minusDays((today.dayOfWeek.value - 1).toLong())
-                !readingDate.isBefore(start) && !readingDate.isAfter(today)
-            }
-            ThisMonth -> readingDate.year == today.year && readingDate.month == today.month
-            Last30 -> !readingDate.isBefore(today.minusDays(30)) && !readingDate.isAfter(today)
-            Last90 -> !readingDate.isBefore(today.minusDays(90)) && !readingDate.isAfter(today)
-        }
-    }
-}
 
 enum class SortOrder { Newest, Oldest }
 
@@ -87,10 +68,11 @@ class HistoryViewModel(
         rangeFlow,
         sortFlow,
         guidelineFlow,
-    ) { all, range, sort, guideline ->
-        val today = LocalDate.now()
+        localDayFlow(),
+    ) { all, range, sort, guideline, today ->
         val zone = ZoneId.systemDefault()
-        val filtered = all.filter { range.matches(it, today, zone) }
+        val window = range.window(today, zone)
+        val filtered = all.filter { it.timestamp in window }
         val sorted = if (sort == SortOrder.Newest) filtered else filtered.reversed()
         val groups = sorted
             .groupBy { it.timestamp.atZone(zone).toLocalDate() }

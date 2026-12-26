@@ -46,6 +46,10 @@ class WeightReadingHcUpdateTest {
             flowOf(rows.values.filter { it.memberId == memberId }.maxByOrNull { it.timestamp })
         override fun observeAll(memberId: String): Flow<List<WeightLogEntity>> =
             flowOf(rows.values.filter { it.memberId == memberId }.sortedByDescending { it.timestamp })
+        override fun observeFiltered(
+            memberId: String, startInclusive: Long, endExclusive: Long, keyword: String,
+            minKg: Double?, maxKg: Double?,
+        ): Flow<List<WeightLogEntity>> = error("unused")
         override fun observeRange(memberId: String, from: Long, to: Long): Flow<List<WeightLogEntity>> =
             flowOf(rows.values.filter { it.memberId == memberId && it.timestamp in from..to }.sortedBy { it.timestamp })
         override suspend fun count(memberId: String): Int = rows.values.count { it.memberId == memberId }

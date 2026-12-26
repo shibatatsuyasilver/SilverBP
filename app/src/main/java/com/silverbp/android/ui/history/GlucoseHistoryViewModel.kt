@@ -6,6 +6,7 @@ import com.silverbp.android.core.GlucoseReading
 import com.silverbp.android.core.GlucoseRepository
 import com.silverbp.android.core.GlucoseUnit
 import com.silverbp.android.core.member.CurrentMemberStore
+import com.silverbp.android.core.time.localDayFlow
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.settings.UserSettingsRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -68,10 +69,11 @@ class GlucoseHistoryViewModel(
         rangeFlow,
         sortFlow,
         unitFlow,
-    ) { all, range, sort, unit ->
-        val today = LocalDate.now()
+        localDayFlow(),
+    ) { all, range, sort, unit, today ->
         val zone = ZoneId.systemDefault()
-        val filtered = all.filter { range.matchesGlucose(it, today, zone) }
+        val window = range.window(today, zone)
+        val filtered = all.filter { it.timestamp in window }
         val sorted = if (sort == SortOrder.Newest) filtered else filtered.reversed()
         val groups = sorted
             .groupBy { it.timestamp.atZone(zone).toLocalDate() }
@@ -94,25 +96,5 @@ class GlucoseHistoryViewModel(
     /** Re-insert a just-deleted reading (Snackbar undo). Same id → restores in place. */
     fun restore(reading: GlucoseReading) {
         viewModelScope.launch { repo.upsert(reading) }
-    }
-}
-
-/**
- * [DateRange] applied to a glucose reading's timestamp (the BP variant takes a BpReading).
- * Package-internal so [UnifiedHistoryViewModel] can reuse the same range predicate.
- */
-internal fun DateRange.matchesGlucose(reading: GlucoseReading, today: LocalDate, zone: ZoneId): Boolean {
-    if (this == DateRange.All) return true
-    val d = reading.timestamp.atZone(zone).toLocalDate()
-    return when (this) {
-        DateRange.All -> true
-        DateRange.Today -> d == today
-        DateRange.ThisWeek -> {
-            val start = today.minusDays((today.dayOfWeek.value - 1).toLong())
-            !d.isBefore(start) && !d.isAfter(today)
-        }
-        DateRange.ThisMonth -> d.year == today.year && d.month == today.month
-        DateRange.Last30 -> !d.isBefore(today.minusDays(30)) && !d.isAfter(today)
-        DateRange.Last90 -> !d.isBefore(today.minusDays(90)) && !d.isAfter(today)
     }
 }

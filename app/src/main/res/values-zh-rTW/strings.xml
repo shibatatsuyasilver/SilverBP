@@ -663,6 +663,41 @@
     <string name="loading_readings">讀取中…</string>
     <string name="error_load_failed">讀數載入失敗</string>
     <!-- History screen -->
+    <!-- Health record search -->
+    <string name="range_custom">自訂日期</string>
+    <string name="range_start">開始日期</string>
+    <string name="range_end">結束日期</string>
+    <string name="range_invalid">開始日期不得晚於結束日期。</string>
+    <string name="range_custom_label">%1$s 至 %2$s</string>
+    <string name="history_search_notes">搜尋備註</string>
+    <string name="history_search_clear_keyword">清除搜尋文字</string>
+    <string name="history_search_more">更多條件</string>
+    <string name="history_search_advanced">進階篩選</string>
+    <string name="history_search_types">量測類型</string>
+    <string name="history_search_select_type">請至少選擇一種量測類型。</string>
+    <string name="history_search_scope">設定下方條件後，只顯示符合條件的量測類型。例如選取「餐後」時，只會顯示餐後血糖紀錄。</string>
+    <string name="history_search_any">不限</string>
+    <string name="history_search_medication_timing">服藥時間</string>
+    <string name="history_search_after_medication">服藥後</string>
+    <string name="history_search_flagged">有標記</string>
+    <string name="history_search_unflagged">無標記</string>
+    <string name="history_search_min">最小值</string>
+    <string name="history_search_max">最大值</string>
+    <string name="history_search_invalid_range">請輸入零或正數，且最小值不得大於最大值。</string>
+    <string name="history_search_invalid_integer_range">請輸入非負整數，且最小值不得大於最大值。</string>
+    <string name="history_search_apply">套用</string>
+    <string name="history_search_all_dates">所有日期</string>
+    <string name="history_search_all_types">所有類型</string>
+    <plurals name="history_search_filters">
+        <item quantity="other">已套用 %1$d 項條件</item>
+    </plurals>
+    <plurals name="history_search_count">
+        <item quantity="other">共找到 %1$d 筆</item>
+    </plurals>
+    <string name="history_search_clear_all">清除全部</string>
+    <string name="history_search_empty">沒有符合條件的紀錄。</string>
+    <string name="history_search_relax">放寬條件</string>
+    <string name="history_search_clear_filters">清除條件</string>
     <string name="history_filter_date">日期</string>
     <string name="history_filter_sort">排序</string>
     <string name="history_readings_count">%1$d 筆</string>

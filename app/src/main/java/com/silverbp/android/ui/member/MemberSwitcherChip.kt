@@ -52,17 +52,20 @@ import kotlinx.coroutines.launch
  * own state straight off [ServiceLocator] — it's a self-contained app-bar widget,
  * not tied to any screen ViewModel.
  *
+ * @param currentId can be hoisted so the chip and timeline use the same selection.
  * @param onManageMembers navigates to [com.silverbp.android.ui.nav.Routes.MEMBER_MANAGE].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MemberSwitcherChip(onManageMembers: () -> Unit) {
+fun MemberSwitcherChip(
+    currentId: String = ServiceLocator.currentMemberStore.flow.collectAsStateWithLifecycle(initialValue = "").value,
+    onManageMembers: () -> Unit,
+) {
     val repo = remember { ServiceLocator.memberRepository }
     val store = remember { ServiceLocator.currentMemberStore }
     val scope = rememberCoroutineScope()
 
     val members by repo.observeActive().collectAsStateWithLifecycle(initialValue = emptyList())
-    val currentId by store.flow.collectAsStateWithLifecycle(initialValue = "")
 
     // 只有一位成員時完全隱藏 — 現有單人使用者無感.
     if (members.size <= 1) return

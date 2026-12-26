@@ -9,11 +9,11 @@ import com.silverbp.android.core.GlucoseRepository
 import com.silverbp.android.core.GlucoseUnit
 import com.silverbp.android.core.MeasureContext
 import com.silverbp.android.core.member.CurrentMemberStore
+import com.silverbp.android.core.time.localDayFlow
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.settings.UserSettingsRepository
 import com.silverbp.android.ui.history.DataRangeFilterStore
 import com.silverbp.android.ui.history.DateRange
-import com.silverbp.android.ui.history.matchesGlucose
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -77,8 +77,9 @@ class GlucoseInsightsViewModel(
         currentMember.flow.flatMapLatest { repo.observeAll(it) },
         rangeStore.range,
         unitFlow,
-    ) { all, range, unit ->
-        val summary = computeGlucoseInsights(all, range)
+        localDayFlow(),
+    ) { all, range, unit, today ->
+        val summary = computeGlucoseInsights(all, range, today)
         GlucoseInsightsUiState(
             range = range,
             readings = summary.readings,
@@ -112,7 +113,8 @@ fun computeGlucoseInsights(
     today: LocalDate = LocalDate.now(),
     zone: ZoneId = ZoneId.systemDefault(),
 ): GlucoseSummary {
-    val filtered = all.filter { range.matchesGlucose(it, today, zone) }
+    val window = range.window(today, zone)
+    val filtered = all.filter { it.timestamp in window }
     val classifier = GlucoseClassifier()
 
     val fasting = filtered.filter {

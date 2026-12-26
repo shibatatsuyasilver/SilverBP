@@ -198,6 +198,13 @@ class BpReadingSyncMapperTest {
             flowOf(rows.values.filter { it.memberId == memberId }.maxByOrNull { it.timestamp })
         override fun observeAll(memberId: String): Flow<List<BpReadingEntity>> =
             flowOf(rows.values.filter { it.memberId == memberId }.sortedByDescending { it.timestamp })
+        override fun observeFiltered(
+            memberId: String, startInclusive: Long, endExclusive: Long, keyword: String,
+            anyArm: Boolean, arms: List<String>, anyPosture: Boolean, postures: List<String>,
+            beforeMedication: Boolean?, irregularHeartbeat: Boolean?,
+            minSystolic: Double?, maxSystolic: Double?, minDiastolic: Double?, maxDiastolic: Double?,
+            minPulse: Double?, maxPulse: Double?,
+        ): Flow<List<BpReadingEntity>> = error("unused")
         override fun observeRange(memberId: String, from: Long, to: Long): Flow<List<BpReadingEntity>> =
             flowOf(
                 rows.values.filter { it.memberId == memberId && it.timestamp in from..to }

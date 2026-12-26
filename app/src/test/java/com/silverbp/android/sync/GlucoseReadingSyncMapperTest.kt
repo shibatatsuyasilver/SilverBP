@@ -255,6 +255,10 @@ class GlucoseReadingSyncMapperTest {
             flowOf(rows.values.filter { it.memberId == memberId }.maxByOrNull { it.timestamp })
         override fun observeAll(memberId: String): Flow<List<GlucoseReadingEntity>> =
             flowOf(rows.values.filter { it.memberId == memberId }.sortedByDescending { it.timestamp })
+        override fun observeFiltered(
+            memberId: String, startInclusive: Long, endExclusive: Long, keyword: String,
+            anyContext: Boolean, contexts: List<String>, minMgdl: Double?, maxMgdl: Double?,
+        ): Flow<List<GlucoseReadingEntity>> = error("unused")
         override fun observeRange(memberId: String, from: Long, to: Long): Flow<List<GlucoseReadingEntity>> =
             flowOf(rows.values.filter { it.memberId == memberId && it.timestamp in from..to }.sortedBy { it.timestamp })
         override suspend fun count(memberId: String): Int = rows.values.count { it.memberId == memberId }

@@ -187,6 +187,13 @@ class LwwGateIntegrationTest {
         override fun observeRange(from: Long, to: Long): Flow<List<BpReadingEntity>> = flowOf(emptyList())
         override fun observeLatest(memberId: String): Flow<BpReadingEntity?> = flowOf(null)
         override fun observeAll(memberId: String): Flow<List<BpReadingEntity>> = flowOf(emptyList())
+        override fun observeFiltered(
+            memberId: String, startInclusive: Long, endExclusive: Long, keyword: String,
+            anyArm: Boolean, arms: List<String>, anyPosture: Boolean, postures: List<String>,
+            beforeMedication: Boolean?, irregularHeartbeat: Boolean?,
+            minSystolic: Double?, maxSystolic: Double?, minDiastolic: Double?, maxDiastolic: Double?,
+            minPulse: Double?, maxPulse: Double?,
+        ): Flow<List<BpReadingEntity>> = error("unused")
         override fun observeRange(memberId: String, from: Long, to: Long): Flow<List<BpReadingEntity>> =
             flowOf(emptyList())
         override suspend fun count(memberId: String): Int = 0

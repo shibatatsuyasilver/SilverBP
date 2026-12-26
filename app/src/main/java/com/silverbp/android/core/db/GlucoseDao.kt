@@ -21,6 +21,28 @@ interface GlucoseDao {
     fun observeAll(memberId: String): Flow<List<GlucoseReadingEntity>>
 
     @Query(
+        """
+        SELECT * FROM glucose_reading
+        WHERE memberId = :memberId AND timestamp >= :startInclusive AND timestamp < :endExclusive
+          AND (:keyword = '' OR instr(lower(note), lower(:keyword)) > 0)
+          AND (:anyContext OR measureContext IN (:contexts))
+          AND (:minMgdl IS NULL OR valueMgdl >= :minMgdl)
+          AND (:maxMgdl IS NULL OR valueMgdl <= :maxMgdl)
+        ORDER BY timestamp DESC
+        """,
+    )
+    fun observeFiltered(
+        memberId: String,
+        startInclusive: Long,
+        endExclusive: Long,
+        keyword: String,
+        anyContext: Boolean,
+        contexts: List<String>,
+        minMgdl: Double?,
+        maxMgdl: Double?,
+    ): Flow<List<GlucoseReadingEntity>>
+
+    @Query(
         "SELECT * FROM glucose_reading WHERE memberId = :memberId AND timestamp BETWEEN :from AND :to " +
             "ORDER BY timestamp ASC",
     )

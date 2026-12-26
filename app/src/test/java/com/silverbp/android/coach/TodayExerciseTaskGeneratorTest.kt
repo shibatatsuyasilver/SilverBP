@@ -351,6 +351,13 @@ class TodayExerciseTaskGeneratorTest {
             object : BpDao {
                 // bpGateHint() now reads the owner-scoped overload (it resolves
                 // the owner via BpRepository.ownerId()), so the filter lives here.
+                override fun observeFiltered(
+                    memberId: String, startInclusive: Long, endExclusive: Long, keyword: String,
+                    anyArm: Boolean, arms: List<String>, anyPosture: Boolean, postures: List<String>,
+                    beforeMedication: Boolean?, irregularHeartbeat: Boolean?,
+                    minSystolic: Double?, maxSystolic: Double?, minDiastolic: Double?, maxDiastolic: Double?,
+                    minPulse: Double?, maxPulse: Double?,
+                ): Flow<List<BpReadingEntity>> = error("unused")
                 override fun observeRange(memberId: String, from: Long, to: Long): Flow<List<BpReadingEntity>> =
                     flowOf(
                         readings

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.automirrored.filled.List
@@ -19,6 +20,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -31,6 +33,7 @@ import com.silverbp.android.R
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.ui.components.ExpressiveFilterChip
 import com.silverbp.android.ui.components.SegmentedControl
+import com.silverbp.android.ui.history.ReadingSearchAction
 import com.silverbp.android.ui.history.UnifiedHistoryFilterAction
 import com.silverbp.android.ui.history.UnifiedHistoryScreen
 import com.silverbp.android.ui.history.UnifiedHistoryViewModel
@@ -43,13 +46,13 @@ import com.silverbp.android.ui.theme.MetricAccent
 
 /** Segments of the Data (數據) tab, mirroring iOS DataHubView's [紀錄][分析] picker. */
 private enum class DataSection(val labelRes: Int) {
-    Records(R.string.tab_history),   // 紀錄 — unified reading list (both BP + glucose)
+    Records(R.string.tab_history),   // 紀錄 — unified BP, glucose and weight list
     Insights(R.string.tab_insights), // 分析 — charts (per-type; charts can't merge)
 }
 
 /**
  * Measurement type for the 分析 (Insights) segment only. The 紀錄 list is unified
- * across both types (owner decision §4), so this switch lives inside 分析 — where
+ * across all three types (owner decision §4), so this switch lives inside 分析 — where
  * the BP and glucose charts genuinely can't merge — rather than at the top level.
  */
 private enum class MeasureType(val labelRes: Int, val accent: androidx.compose.ui.graphics.Color) {
@@ -60,8 +63,8 @@ private enum class MeasureType(val labelRes: Int, val accent: androidx.compose.u
 
 /**
  * The "數據" (Data) tab — mirrors iOS `DataHubView`. A 紀錄|分析 segmented control
- * toggles between the unified history list (紀錄, default — one day shows BOTH blood
- * pressure and blood glucose) and the analytics charts (分析). Because the BP and
+ * toggles between the unified history list (紀錄, default — one day shows all three
+ * measurement types) and the analytics charts (分析). Because the BP and
  * glucose charts can't be merged, the 血壓|血糖 measurement-type switch is shown only
  * inside the 分析 segment, picking between the BP [InsightsScreen] (incl. the
  * multi-member compare mode, unchanged) and the [GlucoseInsightsScreen]. The member
@@ -86,6 +89,10 @@ fun DataHubScreen(
     // Hoisted here (cheap when not displayed — it only collects while its screen
     // is composed via WhileSubscribed).
     val unifiedHistoryVm: UnifiedHistoryViewModel = viewModel()
+    // One selection snapshot drives both the chip and the rows it identifies.
+    val memberId by ServiceLocator.currentMemberStore.flow.collectAsStateWithLifecycle(initialValue = "")
+    val historyList = rememberLazyListState()
+    var focusSearch by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     var section by rememberSaveable { mutableIntStateOf(DataSection.Records.ordinal) }
     // Insights-only measurement type; default BP (compare mode lives on the BP side).
@@ -100,10 +107,14 @@ fun DataHubScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.tab_data), fontWeight = FontWeight.SemiBold) },
                 actions = {
-                    MemberSwitcherChip(onManageMembers = onManageMembers)
+                    MemberSwitcherChip(currentId = memberId, onManageMembers = onManageMembers)
                     // 紀錄 gets the range+sort funnel; 分析 gets the same funnel but
                     // range-only (charts have no sort). Both write the shared range.
                     if (active == DataSection.Records) {
+                        ReadingSearchAction(unifiedHistoryVm) {
+                            historyList.requestScrollToItem(0)
+                            focusSearch = true
+                        }
                         UnifiedHistoryFilterAction(unifiedHistoryVm)
                     } else {
                         DataRangeFilterAction(sharedRange) {
@@ -161,6 +172,10 @@ fun DataHubScreen(
                     snackbarHostState = snackbarHostState,
                     modifier = Modifier.weight(1f),
                     vm = unifiedHistoryVm,
+                    selectedMemberId = memberId,
+                    listState = historyList,
+                    focusSearch = focusSearch,
+                    onSearchFocused = { focusSearch = false },
                 )
                 DataSection.Insights -> when (activeInsightsMeasure) {
                     MeasureType.Bp -> InsightsScreen(

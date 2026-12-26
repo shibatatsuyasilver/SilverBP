@@ -4,6 +4,8 @@ import com.silverbp.android.core.db.WeightDao
 import com.silverbp.android.core.db.toDomain
 import com.silverbp.android.core.db.toEntity
 import com.silverbp.android.core.member.MemberRepository
+import com.silverbp.android.core.search.ReadingSearchFilter
+import com.silverbp.android.core.time.HealthDateWindow
 import com.silverbp.android.sync.LocalSyncWriter
 import com.silverbp.android.sync.engine.SyncEntityType
 import kotlinx.coroutines.flow.Flow
@@ -52,6 +54,16 @@ class WeightRepository(
 
     fun observeAll(memberId: String): Flow<List<WeightReading>> =
         dao.observeAll(memberId).map { list -> list.map { it.toDomain() } }
+
+    fun observeFiltered(filter: ReadingSearchFilter, window: HealthDateWindow): Flow<List<WeightReading>> =
+        dao.observeFiltered(
+            memberId = filter.memberId,
+            startInclusive = window.startInclusive,
+            endExclusive = window.endExclusive,
+            keyword = filter.keyword.trim(),
+            minKg = filter.criteria.weightKg.min,
+            maxKg = filter.criteria.weightKg.max,
+        ).map { rows -> rows.map { it.toDomain() } }
 
     fun observeRange(memberId: String, from: Instant, to: Instant): Flow<List<WeightReading>> =
         dao.observeRange(memberId, from.toEpochMilli(), to.toEpochMilli())

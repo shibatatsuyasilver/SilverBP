@@ -13,21 +13,19 @@ import com.silverbp.android.core.Member
 import com.silverbp.android.core.PartOfDay
 import com.silverbp.android.core.member.CurrentMemberStore
 import com.silverbp.android.core.member.MemberRepository
+import com.silverbp.android.core.time.localDayFlow
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.settings.UserSettingsRepository
 import com.silverbp.android.ui.history.DataRangeFilterStore
 import com.silverbp.android.ui.history.DateRange
 import com.silverbp.android.ui.member.MemberPalette
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -138,27 +136,12 @@ class InsightsViewModel(
         }
     }
 
-    // Emits the current local date and re-emits at each local midnight, so an open
-    // Insights screen recomputes its date range (e.g. DateRange.Today) when the day
-    // rolls over without waiting for a reading change. Cold — runs only while a
-    // subscribed stateIn flow combines it (WhileSubscribed below), so it is
-    // lifecycle-friendly.
-    private val todayFlow: Flow<LocalDate> = flow {
-        while (true) {
-            val zone = ZoneId.systemDefault()
-            val now = LocalDate.now(zone)
-            emit(now)
-            val nextMidnight = now.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-            delay((nextMidnight - System.currentTimeMillis()).coerceAtLeast(1L))
-        }
-    }
-
     // --- single-member state (compare OFF). Behaviour identical to pre-compare. ---
     private val singleState: StateFlow<InsightsUiState> = combine(
         currentMember.flow.flatMapLatest { repo.observeAll(it) },
         rangeStore.range,
         guidelineFlow,
-        todayFlow,
+        localDayFlow(),
     ) { all, range, guideline, today ->
         val insights = computeMemberInsights(all, range, guideline, today)
         InsightsUiState(
@@ -182,7 +165,7 @@ class InsightsViewModel(
         members.observeActive(),
         selectedMemberIdsFlow,
         rangeStore.range,
-        todayFlow,
+        localDayFlow(),
     ) { active, selected, range, today ->
         // Selected members in stable active order; ignore ids that have left the
         // active set (archived/deleted) so a stale selection never shows a ghost.
@@ -294,7 +277,8 @@ fun computeMemberInsights(
     today: LocalDate = LocalDate.now(),
     zone: ZoneId = ZoneId.systemDefault(),
 ): MemberInsights {
-    val filtered = all.filter { range.matches(it, today, zone) }
+    val window = range.window(today, zone)
+    val filtered = all.filter { it.timestamp in window }
     val sys = filtered.map { it.systolic.toDouble() }
     val dia = filtered.map { it.diastolic.toDouble() }
     // Bucket morning/evening by the reading's actual local time, not the

@@ -1,8 +1,11 @@
 package com.silverbp.android.ui.history
 
+import com.silverbp.android.core.time.HealthDateRange
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+typealias DateRange = HealthDateRange
 
 /**
  * Process-scoped, in-memory holder for the date-range filter SHARED between the
