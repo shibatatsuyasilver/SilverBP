@@ -56,9 +56,14 @@ internal class RestoreFixture : Closeable {
     private val routes = RoutePointSyncMapper(db.exerciseDao())
     private val medication = MedicationSyncMapper(
         db.medicationDao(), db.syncDao(), db.medicationScheduleDao(), members::ownerId,
+        erase = { tombstone ->
+            db.medicationRevisionDao().deleteMedication(tombstone.pk)
+            db.syncDao().upsertTombstone(tombstone)
+        },
     )
+    private val revisions = MedicationRevisionSyncMapper(db.medicationRevisionDao(), db.medicationDao(), db.syncDao())
     private val schedules = MedicationScheduleSyncMapper(db.medicationScheduleDao(), db.syncDao(), db.medicationDao())
-    private val doses = MedicationDoseSyncMapper(db.medicationDoseDao())
+    private val doses = MedicationDoseSyncMapper(db.medicationDoseDao(), db.medicationDao(), db.syncDao())
     private val steps = DailyStepLogSyncMapper(db.achievementDao())
     private val medals = AchievementSyncMapper(db.achievementDao())
     private val plans = CoachPlanSyncMapper(db.coachPlanDao())
@@ -74,12 +79,14 @@ internal class RestoreFixture : Closeable {
                 db.medicationDoseDao(), db.achievementDao(), db.coachPlanDao(), db.sleepDao(), db.dietDao(),
                 bp, exercise, routes, medication, schedules, doses, steps, medals, plans, tasks, sleep, diet,
                 clock, syncDao = db.syncDao(), memberDao = db.memberDao(), memberMapper = member,
+                medicationRevisionDao = db.medicationRevisionDao(), medicationRevisionMapper = revisions,
             )
         },
         sinkFactory = {
             CombinedRoomSyncSink(
                 bp, exercise, routes, medication, schedules, doses, steps, medals, plans, tasks, sleep, diet,
                 syncDao = db.syncDao(), memberMapper = member, settingsKvMapper = mapper,
+                medicationRevisionMapper = revisions,
             )
         },
         settingsKvMapper = mapper,
@@ -154,6 +161,10 @@ internal class RestoreFixture : Closeable {
         db.bpDao().insert(reading("deleted-here", "source", 20))
         db.syncDao().upsertTombstone(TombstoneEntity("bp_reading", "removed", stamp(20), 20))
         settings["app_theme_mode"] = KvValue.T("light")
+        return exportData()
+    }
+
+    suspend fun exportData(): ByteArray {
         val out = ByteArrayOutputStream()
         manager.export(out, code, BackupManager.ExportOptions(includeChat = false, includeKeystoreWrap = false))
         return out.toByteArray()

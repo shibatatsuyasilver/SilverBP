@@ -10,6 +10,7 @@ import com.silverbp.android.core.db.MedicationScheduleEntity
 import com.silverbp.android.core.db.TombstoneEntity
 import com.silverbp.android.reporting.VisitSummary
 import com.silverbp.android.sync.LocalSyncWriter
+import com.silverbp.android.sync.MedicationDoseSyncMapperTest.FakeDoseDao
 import com.silverbp.android.sync.engine.Hlc
 import com.silverbp.android.sync.engine.SyncEntityType
 import kotlinx.coroutines.flow.Flow
@@ -143,7 +144,7 @@ class MedicationRepositoryTest {
         repo.delete(med.id)
 
         assertEquals(1, transactions)
-        assertEquals(med.copy(discontinuedAt = 123L, hlcUpdatedAt = hlc), medicationDao.findById(med.id))
+        assertEquals(med.copy(discontinuedAt = 123L, hlcUpdatedAt = hlc), medicationDao.findById(med.id)?.copy(currentRevisionId = null))
         assertEquals(active.copy(enabled = false, endedAt = 123L, hlcUpdatedAt = hlc), scheduleDao.findById(active.id))
         assertEquals(disabled.copy(hlcUpdatedAt = hlc), scheduleDao.findById(disabled.id))
         assertEquals(listOf(active.id, disabled.id), cancelled)
@@ -176,11 +177,13 @@ class MedicationRepositoryTest {
         val edit = med.copy(name = "Edited", dose = "2")
         val moved = morning.copy(hour = 9, minute = 30)
         assertTrue(repo.saveForCurrentMember(edit, listOf(moved)))
-        assertEquals(MedicationEditData(edit, listOf(moved)), repo.findForCurrentMember(med.id))
+        val saved = requireNotNull(repo.findForCurrentMember(med.id))
+        assertEquals(edit, saved.medication.copy(currentRevisionId = null))
+        assertEquals(listOf(moved), saved.schedules)
         assertEquals(history, reportedDoses())
 
         repo.delete(med.id)
-        assertEquals(edit.copy(discontinuedAt = 123L), medicationDao.findById(med.id))
+        assertEquals(edit.copy(discontinuedAt = 123L), medicationDao.findById(med.id)?.copy(currentRevisionId = null))
         assertEquals(moved.copy(enabled = false, endedAt = 123L), scheduleDao.findById(moved.id))
         assertEquals(history, reportedDoses())
         assertTrue(repo.observeHistoryForMember(otherMemberId).first().isEmpty())
@@ -199,7 +202,7 @@ class MedicationRepositoryTest {
         repo.delete(med.id)
         assertFalse(repo.saveForCurrentMember(med.copy(name = "Stale"), listOf(row)))
 
-        assertEquals(med.copy(discontinuedAt = 123L, hlcUpdatedAt = "only-once"), medications.findById(med.id))
+        assertEquals(med.copy(discontinuedAt = 123L, hlcUpdatedAt = "only-once"), medications.findById(med.id)?.copy(currentRevisionId = null))
         assertTrue(schedules.allEnabled().isEmpty())
         assertEquals(listOf(row.id), cancelled)
     }
@@ -243,7 +246,8 @@ class MedicationRepositoryTest {
         val medications = FakeMedicationDao().apply { upsert(med) }
         val repo = repo(medications, FakeScheduleDao(medications), cancelReminder = { error("unexpected") })
         repo.delete(med.id)
-        assertEquals(listOf(med.copy(discontinuedAt = 123L)), repo.observeHistoryForMember(memberId).first())
+        assertEquals(med.copy(discontinuedAt = 123L),
+            repo.observeHistoryForMember(memberId).first().single().copy(currentRevisionId = null))
         assertTrue(repo.observeForMember(memberId).first().isEmpty())
     }
 
@@ -286,9 +290,11 @@ class MedicationRepositoryTest {
         tombstones: MutableList<TombstoneEntity> = mutableListOf(),
         inTransaction: suspend (suspend () -> Unit) -> Unit = { block -> block() },
         cancelReminder: (String) -> Unit = {},
-    ) = MedicationRepository(
+    ) = MedicationHistoryRepository(
         medications = medicationDao,
         schedules = scheduleDao,
+        revisions = FakeMedicationRevisionDao(medicationDao, scheduleDao),
+        doses = FakeDoseDao(),
         currentMemberId = { current },
         ownerMemberId = { ownerId },
         localSync = sync,
@@ -342,10 +348,10 @@ class MedicationRepositoryTest {
             flowOf(rows.values.sortedBy { it.name })
 
         override fun observeByKind(kind: String): Flow<List<MedicationEntity>> =
-            flowOf(rows.values.filter { it.kind == kind && it.discontinuedAt == null }.sortedBy { it.name })
+            flowOf(rows.values.filter { it.kind == kind && it.discontinuedAt == null && it.pausedAt == null }.sortedBy { it.name })
 
         override fun observeForMember(memberId: String): Flow<List<MedicationEntity>> =
-            flowOf(rows.values.filter { it.memberId == memberId && it.discontinuedAt == null }.sortedBy { it.name })
+            flowOf(rows.values.filter { it.memberId == memberId && it.discontinuedAt == null && it.pausedAt == null }.sortedBy { it.name })
 
         override fun observeHistoryForMember(memberId: String): Flow<List<MedicationEntity>> =
             flowOf(rows.values.filter { it.memberId == memberId }.sortedBy { it.name })
@@ -422,7 +428,7 @@ class MedicationRepositoryTest {
             sorted(rows.values)
 
         override suspend fun allEnabled(): List<MedicationScheduleEntity> =
-            sorted(activeRows().filter { it.enabled })
+            sorted(activeRows().filter { it.enabled && medications.rows[it.medicationId]?.pausedAt == null })
 
         override suspend fun forAdherence(memberId: String, from: Long): List<MedicationScheduleEntity> =
             rows.values.filter { row ->

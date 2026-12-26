@@ -123,6 +123,7 @@ open class MainActivity : FragmentActivity() {
         val dose = MedicationActionReceiver.markTakenDose(
             medicationId = intent.getStringExtra(MedicationActionReceiver.EXTRA_MEDICATION_ID),
             scheduleId = intent.getStringExtra(MedicationActionReceiver.EXTRA_SCHEDULE_ID),
+            revisionId = intent.getStringExtra(MedicationActionReceiver.EXTRA_REVISION_ID),
             dayStart = intent.getLongExtra(MedicationActionReceiver.EXTRA_DAY_START, -1L),
             scheduledHour = intent.getIntExtra(MedicationActionReceiver.EXTRA_SCHEDULED_HOUR, -1),
             scheduledMinute = intent.getIntExtra(MedicationActionReceiver.EXTRA_SCHEDULED_MINUTE, 0),
@@ -130,6 +131,7 @@ open class MainActivity : FragmentActivity() {
         ) ?: return
         intent.removeExtra(MedicationActionReceiver.EXTRA_MEDICATION_ID)
         intent.removeExtra(MedicationActionReceiver.EXTRA_SCHEDULE_ID)
+        intent.removeExtra(MedicationActionReceiver.EXTRA_REVISION_ID)
         intent.removeExtra(MedicationActionReceiver.EXTRA_DAY_START)
         intent.removeExtra(MedicationActionReceiver.EXTRA_SCHEDULED_HOUR)
         intent.removeExtra(MedicationActionReceiver.EXTRA_SCHEDULED_MINUTE)

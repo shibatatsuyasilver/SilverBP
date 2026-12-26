@@ -10,8 +10,25 @@
     <string name="bp_quality_body">This reading differs from the previous reading within 10 minutes by more than 10 mmHg. Check your posture and cuff, wait at least 1 minute, and measure again. This is a consistency reminder, not a diagnosis. You can still save this reading.</string>
     <string name="bp_quality_remeasure">Back to remeasure</string>
     <string name="bp_quality_save_anyway">Save this reading</string>
-    <string name="visit_summary_pdf">Share one-page PDF</string>
+    <string name="visit_summary_pdf">Share PDF</string>
     <string name="visit_summary_share_error">Could not share the summary. Please retry.</string>
     <string name="bp_quality_comparison">Previous: %1$d/%2$d mmHg. Difference (SYS/DIA): %3$d/%4$d mmHg.</string>
     <string name="bp_quality_too_soon">These readings are less than 1 minute apart. Rest before measuring again. You can still save this reading.</string>
+    <string name="visit_med_changes">Prescription changes</string>
+    <string name="visit_med_start">Started</string>
+    <string name="visit_med_dose">Dose changed</string>
+    <string name="visit_med_schedule">Schedule changed</string>
+    <string name="visit_med_both">Dose and schedule changed</string>
+    <string name="visit_med_pause">Paused</string>
+    <string name="visit_med_resume">Resumed</string>
+    <string name="visit_med_stop">Discontinued</string>
+    <string name="visit_med_edit">Prescription edited</string>
+    <string name="visit_med_daily">Daily</string>
+    <string name="visit_med_off">(off)</string>
+    <string name="visit_med_no_schedule">No reminders</string>
+    <string name="visit_med_logs">Medications and dose logs</string>
+    <string name="visit_med_legacy">Legacy data · historical dose unknown</string>
+    <string name="report_med_records">Prescription changes %1$d · dose logs %2$d</string>
+    <string name="visit_med_after_stop">After reported stop date</string>
+    <string name="visit_med_current">Current dose</string>
 </resources>

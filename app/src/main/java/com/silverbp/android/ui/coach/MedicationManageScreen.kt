@@ -9,25 +9,30 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Medication
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,14 +49,16 @@ import com.silverbp.android.core.db.MedicationKind
 import com.silverbp.android.core.db.MedicationScheduleEntity
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.ui.components.AppTopBar
+import com.silverbp.android.ui.components.ExpressiveAssistChip
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.SettingsDivider
 import com.silverbp.android.ui.components.SettingsGroup
 import com.silverbp.android.ui.theme.AppSpacing
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
- * Lists active medications and supplements grouped by [MedicationKind].
+ * Keep stopped prescriptions accessible for their history, separately from ongoing treatment.
  * Entry point from [CoachLogMedicationScreen]'s top-bar Manage action.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -60,6 +67,7 @@ fun MedicationManageScreen(
     onClose: () -> Unit,
     onAddNew: () -> Unit,
     onEdit: (medicationId: String) -> Unit,
+    onTimeline: (medicationId: String) -> Unit,
 ) {
     val medicationRepo = remember { ServiceLocator.medicationRepository }
     val currentMemberStore = remember { ServiceLocator.currentMemberStore }
@@ -67,16 +75,19 @@ fun MedicationManageScreen(
 
     val currentMemberId by currentMemberStore.flow.collectAsStateWithLifecycle(initialValue = "")
     val meds by remember(medicationRepo, currentMemberId) {
-        medicationRepo.observeForMember(currentMemberId)
+        medicationRepo.observeHistoryForMember(currentMemberId)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
     val schedules by remember(medicationRepo, currentMemberId) {
         medicationRepo.observeSchedulesForMember(currentMemberId)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
     val schedulesByMed = remember(schedules) { schedules.groupBy { it.medicationId } }
 
-    var pendingDelete by remember(currentMemberId) { mutableStateOf<MedicationEntity?>(null) }
+    var pending by remember(currentMemberId) { mutableStateOf<Pair<MedicationEntity, MedicationAction>?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val saveError = stringResource(R.string.medication_save_failed)
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             AppTopBar(
                 title = stringResource(R.string.medication_manage_title),
@@ -84,7 +95,7 @@ fun MedicationManageScreen(
                     IconButton(onClick = onClose) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.cancel),
+                            contentDescription = stringResource(R.string.a11y_back),
                         )
                     }
                 },
@@ -96,7 +107,18 @@ fun MedicationManageScreen(
             return@Scaffold
         }
 
-        val medsByKind = remember(meds) { meds.groupBy { it.kind } }
+        val sections = remember(meds, currentMemberId) {
+            meds.filter { it.memberId == currentMemberId }
+                .groupBy { if (it.discontinuedAt == null) it.kind else null }
+                .entries.sortedBy {
+                    when (it.key) {
+                        MedicationKind.MEDICATION -> 0
+                        MedicationKind.SUPPLEMENT -> 1
+                        null -> 3
+                        else -> 2
+                    }
+                }
+        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -115,53 +137,26 @@ fun MedicationManageScreen(
                 )
             }
 
-            val medsList = medsByKind[MedicationKind.MEDICATION].orEmpty()
-            if (medsList.isNotEmpty()) {
-                item(key = "section-medications") {
-                    SettingsGroup(stringResource(R.string.medication_section_medications)) {
-                        medsList.forEachIndexed { index, med ->
-                            if (index > 0) SettingsDivider()
-                            MedicationRow(
-                                med = med,
-                                schedules = schedulesByMed[med.id].orEmpty(),
-                                onEdit = { onEdit(med.id) },
-                                onDelete = { pendingDelete = med },
-                            )
-                        }
+            sections.forEach { (kind, rows) ->
+                item(key = if (kind == null) "stopped" else "section-$kind") {
+                    val title = when (kind) {
+                        MedicationKind.MEDICATION -> stringResource(R.string.medication_section_medications)
+                        MedicationKind.SUPPLEMENT -> stringResource(R.string.medication_section_supplements)
+                        null -> stringResource(R.string.medication_discontinued)
+                        else -> kind
                     }
-                }
-            }
-            val supplementsList = medsByKind[MedicationKind.SUPPLEMENT].orEmpty()
-            if (supplementsList.isNotEmpty()) {
-                item(key = "section-supplements") {
-                    SettingsGroup(stringResource(R.string.medication_section_supplements)) {
-                        supplementsList.forEachIndexed { index, med ->
+                    SettingsGroup(title) {
+                        rows.forEachIndexed { index, med ->
                             if (index > 0) SettingsDivider()
-                            MedicationRow(
-                                med = med,
-                                schedules = schedulesByMed[med.id].orEmpty(),
-                                onEdit = { onEdit(med.id) },
-                                onDelete = { pendingDelete = med },
-                            )
-                        }
-                    }
-                }
-            }
-            // Catch-all for unknown kinds (forward-compat).
-            val otherKinds = medsByKind.filterKeys {
-                it != MedicationKind.MEDICATION && it != MedicationKind.SUPPLEMENT
-            }
-            otherKinds.forEach { (kind, list) ->
-                item(key = "section-$kind") {
-                    SettingsGroup(kind) {
-                        list.forEachIndexed { index, med ->
-                            if (index > 0) SettingsDivider()
-                            MedicationRow(
-                                med = med,
-                                schedules = schedulesByMed[med.id].orEmpty(),
-                                onEdit = { onEdit(med.id) },
-                                onDelete = { pendingDelete = med },
-                            )
+                            key(med.id) {
+                                MedicationRow(
+                                    med = med,
+                                    schedules = schedulesByMed[med.id].orEmpty(),
+                                    onEdit = { onEdit(med.id) },
+                                    onTimeline = { onTimeline(med.id) },
+                                    onAction = { pending = med to it },
+                                )
+                            }
                         }
                     }
                 }
@@ -169,20 +164,30 @@ fun MedicationManageScreen(
         }
     }
 
-    pendingDelete?.let { target ->
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text(stringResource(R.string.medication_delete_confirm_title)) },
-            text = { Text(stringResource(R.string.medication_delete_confirm_msg)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    pendingDelete = null
-                    scope.launch { medicationRepo.delete(target.id) }
-                }) { Text(stringResource(R.string.medication_remove), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) {
-                    Text(stringResource(R.string.cancel))
+    pending?.let { (target, action) ->
+        MedicationLifecycleDialog(
+            medication = target,
+            action = action,
+            onDismiss = { pending = null },
+            onConfirm = { day, reason ->
+                pending = null
+                scope.launch {
+                    val saved = try {
+                        when (action) {
+                            MedicationAction.Pause -> medicationRepo.pause(target.id, reason)
+                            MedicationAction.Resume -> medicationRepo.resume(target.id, reason)
+                            MedicationAction.Discontinue -> {
+                                val at = discontinuationTime(day, target.startedAt, System.currentTimeMillis())
+                                at != null && medicationRepo.discontinue(target.id, at, reason)
+                            }
+                            MedicationAction.PermanentDelete -> medicationRepo.permanentlyDelete(target.id, confirmed = true)
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (!saved) snackbar.showSnackbar(saveError)
                 }
             },
         )
@@ -219,9 +224,10 @@ private fun MedicationRow(
     med: MedicationEntity,
     schedules: List<MedicationScheduleEntity>,
     onEdit: () -> Unit,
-    onDelete: () -> Unit,
+    onTimeline: () -> Unit,
+    onAction: (MedicationAction) -> Unit,
 ) {
-    val summary = formatScheduleSummary(schedules, LocalConfiguration.current.locales[0])
+    var menuOpen by remember(med) { mutableStateOf(false) }
     Column(
         modifier = Modifier.fillMaxWidth().padding(AppSpacing.itemGap),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
@@ -244,7 +250,7 @@ private fun MedicationRow(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(med.name, style = MaterialTheme.typography.titleMedium)
-                if (med.dose.isNotBlank()) {
+                if (med.discontinuedAt == null && med.dose.isNotBlank()) {
                     Text(
                         med.dose,
                         style = MaterialTheme.typography.bodyMedium,
@@ -252,25 +258,51 @@ private fun MedicationRow(
                     )
                 }
             }
-            IconButton(onClick = onEdit, modifier = Modifier.size(AppSpacing.touchTarget)) {
-                Icon(
-                    Icons.Filled.Edit,
-                    contentDescription = "${stringResource(R.string.medication_edit_title)} · ${med.name}",
-                    tint = MaterialTheme.colorScheme.primary,
-                )
+            if (med.discontinuedAt == null) {
+                IconButton(onClick = onEdit, modifier = Modifier.size(AppSpacing.touchTarget)) {
+                    Icon(
+                        Icons.Filled.Edit,
+                        contentDescription = "${stringResource(R.string.medication_edit_title)} · ${med.name}",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
-            IconButton(onClick = onDelete, modifier = Modifier.size(AppSpacing.touchTarget)) {
-                Icon(
-                    Icons.Filled.Delete,
-                    contentDescription = "${stringResource(R.string.medication_remove)} · ${med.name}",
-                    tint = MaterialTheme.colorScheme.error,
-                )
+            Box {
+                IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(AppSpacing.touchTarget)) {
+                    Icon(Icons.Filled.MoreVert, stringResource(R.string.medication_actions, med.name))
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    med.availableActions().forEach { action ->
+                        val deleting = action == MedicationAction.PermanentDelete
+                        if (deleting && med.discontinuedAt == null) HorizontalDivider()
+                        DropdownMenuItem(
+                            modifier = Modifier.heightIn(min = AppSpacing.touchTarget),
+                            text = {
+                                if (deleting) Text(stringResource(action.label), color = MaterialTheme.colorScheme.error)
+                                else Text(stringResource(action.label))
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onAction(action)
+                            },
+                        )
+                    }
+                }
             }
         }
-        Text(
-            summary.ifBlank { stringResource(R.string.medication_no_schedules) },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        MedicationStatusLabel(med)
+        if (med.discontinuedAt == null) {
+            val summary = formatScheduleSummary(schedules, LocalConfiguration.current.locales[0])
+            Text(
+                when {
+                    schedules.isEmpty() -> stringResource(R.string.medication_no_schedules)
+                    summary.isBlank() -> stringResource(R.string.medication_reminders_disabled)
+                    else -> summary
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        ExpressiveAssistChip(label = stringResource(R.string.medication_history), onClick = onTimeline)
     }
 }

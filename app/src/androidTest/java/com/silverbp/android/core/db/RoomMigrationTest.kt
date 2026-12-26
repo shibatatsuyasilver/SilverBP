@@ -7,7 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.silverbp.android.coach.CoachRepository
-import com.silverbp.android.coach.MedicationRepository
+import com.silverbp.android.coach.MedicationHistoryRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -64,6 +64,7 @@ class RoomMigrationTest {
         MigrationEdge(22, 23, arrayOf(MIGRATION_22_23)),
         MigrationEdge(23, 24, arrayOf(MIGRATION_23_24)),
         MigrationEdge(24, 25, arrayOf(MIGRATION_24_25)),
+        MigrationEdge(25, 26, arrayOf(MIGRATION_25_26)),
     )
 
     @get:Rule
@@ -176,9 +177,11 @@ class RoomMigrationTest {
             val meds = db.medicationDao()
             val schedules = db.medicationScheduleDao()
             val doses = db.medicationDoseDao()
-            val repository = MedicationRepository(
+            val repository = MedicationHistoryRepository(
                 medications = meds,
                 schedules = schedules,
+                revisions = db.medicationRevisionDao(),
+                doses = doses,
                 currentMemberId = { "owner" },
                 ownerMemberId = { "owner" },
                 inTransaction = { block -> db.withGatedTransaction { block() } },
@@ -195,7 +198,8 @@ class RoomMigrationTest {
             }
 
             // Check the parent write before a repository save can reinsert the schedule.
-            val edited = med.copy(name = "Edited", dose = "2")
+            val started = requireNotNull(meds.findById(med.id))
+            val edited = started.copy(name = "Edited", dose = "2")
             meds.upsert(edited)
             assertEquals(edited, meds.findById(med.id))
             assertEquals(listOf(schedule), schedules.forMedication(med.id))
@@ -207,7 +211,10 @@ class RoomMigrationTest {
             assertEquals(listOf(dose), doses.all())
 
             repository.delete(med.id)
-            val discontinued = edited.copy(discontinuedAt = 3000L)
+            val history = db.medicationRevisionDao().all()
+            assertEquals(3, history.size)
+            val removal = history.single { it.changeType == MedicationChange.DISCONTINUE }
+            val discontinued = edited.copy(discontinuedAt = 3000L, currentRevisionId = removal.id)
             assertEquals(discontinued, meds.findById(med.id))
             val ended = moved.copy(enabled = false, endedAt = 3000L)
             assertEquals(ended, schedules.findById(schedule.id))
@@ -222,6 +229,15 @@ class RoomMigrationTest {
             assertEquals(listOf(ended), schedules.forAdherence("owner", 1000L))
             assertTrue(schedules.forAdherence("other", 1000L).isEmpty())
             assertTrue(schedules.forAdherence("owner", 3000L).isEmpty())
+            val timeline = requireNotNull(repository.observeTimeline("owner", med.id).first())
+            assertEquals(3, timeline.revisions.size)
+            assertEquals(listOf(dose), timeline.doses)
+            assertTrue(repository.observeTimeline("other", med.id).first() == null)
+            assertTrue(repository.permanentlyDelete(med.id, confirmed = true))
+            assertTrue(meds.findById(med.id) == null)
+            assertTrue(schedules.all().isEmpty())
+            assertTrue(doses.all().isEmpty())
+            assertTrue(db.medicationRevisionDao().all().isEmpty())
         } finally {
             db.close()
         }

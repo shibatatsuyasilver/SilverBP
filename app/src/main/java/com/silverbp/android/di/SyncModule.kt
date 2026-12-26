@@ -24,6 +24,7 @@ import com.silverbp.android.sync.SettingsKvSyncMapper
 import com.silverbp.android.sync.SleepLogSyncMapper
 import com.silverbp.android.sync.ExerciseSessionSyncMapper
 import com.silverbp.android.sync.MedicationDoseSyncMapper
+import com.silverbp.android.sync.MedicationRevisionSyncMapper
 import com.silverbp.android.sync.MedicationScheduleSyncMapper
 import com.silverbp.android.sync.MedicationSyncMapper
 import com.silverbp.android.sync.MemberSyncMapper
@@ -99,12 +100,23 @@ internal class SyncModule(private val services: ServiceLocator) {
 
     val medicationSyncMapper: MedicationSyncMapper by SilverBpDatabase.generationLazy {
         val members = memberRepository
+        val db = database
         MedicationSyncMapper(
-            database.medicationDao(),
-            database.syncDao(),
-            schedules = database.medicationScheduleDao(),
+            db.medicationDao(),
+            db.syncDao(),
+            schedules = db.medicationScheduleDao(),
             ownerIdProvider = { members.ownerId() },
+            erase = { tombstone ->
+                db.withGatedTransaction {
+                    db.medicationRevisionDao().deleteMedication(tombstone.pk)
+                    db.syncDao().upsertTombstone(tombstone)
+                }
+            },
         )
+    }
+
+    val medicationRevisionSyncMapper: MedicationRevisionSyncMapper by SilverBpDatabase.generationLazy {
+        MedicationRevisionSyncMapper(database.medicationRevisionDao(), database.medicationDao(), database.syncDao())
     }
 
     val medicationScheduleSyncMapper: MedicationScheduleSyncMapper by SilverBpDatabase.generationLazy {
@@ -116,7 +128,7 @@ internal class SyncModule(private val services: ServiceLocator) {
     }
 
     val medicationDoseSyncMapper: MedicationDoseSyncMapper by SilverBpDatabase.generationLazy {
-        MedicationDoseSyncMapper(database.medicationDoseDao())
+        MedicationDoseSyncMapper(database.medicationDoseDao(), database.medicationDao(), database.syncDao())
     }
 
     val dailyStepLogSyncMapper: DailyStepLogSyncMapper by SilverBpDatabase.generationLazy {

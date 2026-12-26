@@ -69,6 +69,10 @@ import com.silverbp.android.sync.mapping.SyncRecordMapper
  *   3: kindRaw               (string, "medication"|"supplement")
  *   4: memberId              (string, v18 owning member; absent on pre-v18 peers)
  *   5: discontinuedAtMs      (int?, v24; null or absent for active medications)
+ *   6: startedAtMs           (int?, v26; unknown for legacy medications)
+ *   7: pausedAtMs            (int?, v26)
+ *   8: currentRevisionId     (string?, v26)
+ *   9: permanentDelete       (bool, v26 tombstones only)
  *
  * ### medication_schedule payload
  *   1: medicationId          (string UUID)
@@ -86,6 +90,7 @@ import com.silverbp.android.sync.mapping.SyncRecordMapper
  *   5: updatedAtMs           (int)
  *   6: scheduledMinute       (int, appended v21; absent => 0)
  *   7: scheduleId            (string?, appended v21)
+ *   8: revisionId            (string?, appended v26; null = legacy)
  *
  * ### daily_step_log payload
  *   1: steps                 (int)
@@ -248,6 +253,7 @@ class MedicationSyncMapper(
      * [com.silverbp.android.core.member.MemberRepository.ownerId].
      */
     private val ownerIdProvider: suspend () -> String = { "" },
+    private val erase: suspend (TombstoneEntity) -> Unit = { error("Missing medication erasure handler") },
 ) : SyncRecordMapper<MedicationEntity> {
 
     override fun encode(entity: MedicationEntity, hlc: Hlc): SyncRecord {
@@ -257,6 +263,9 @@ class MedicationSyncMapper(
             3 to SyncValue.Text(entity.kind),
             4 to SyncValue.Text(entity.memberId),
             5 to (entity.discontinuedAt?.let { SyncValue.Int64(it) } ?: SyncValue.Null),
+            6 to (entity.startedAt?.let { SyncValue.Int64(it) } ?: SyncValue.Null),
+            7 to (entity.pausedAt?.let { SyncValue.Int64(it) } ?: SyncValue.Null),
+            8 to (entity.currentRevisionId?.let { SyncValue.Text(it) } ?: SyncValue.Null),
         )
         return SyncRecord(
             type = SyncEntityType.MEDICATION,
@@ -271,6 +280,13 @@ class MedicationSyncMapper(
         require(record.type == SyncEntityType.MEDICATION)
         val existing = dao.findById(record.pk)
         if (record.isTombstone) {
+            if (record.erasesMedication) {
+                erase(TombstoneEntity(
+                    SyncEntityType.MEDICATION.tableName, record.pk, record.hlc.packed,
+                    requireNotNull(record.deletedAt), permanentDelete = true,
+                ))
+                return
+            }
             // A v23 delete must never cascade through doses already on this device.
             // A retained parent carries the incoming HLC and is exported as a
             // discontinued medication. Only an unknown ID still needs a tombstone.
@@ -278,6 +294,7 @@ class MedicationSyncMapper(
                 save(
                     existing.copy(
                         discontinuedAt = existing.discontinuedAt ?: requireNotNull(record.deletedAt),
+                        pausedAt = null,
                         hlcUpdatedAt = record.hlc.packed,
                     ),
                 )
@@ -294,6 +311,7 @@ class MedicationSyncMapper(
             return
         }
         val p = record.payload
+        val discontinuedAt = if (5 in p) (p[5] as? SyncValue.Int64)?.value else existing?.discontinuedAt
         val entity = MedicationEntity(
             id = record.pk,
             name = (p[1] as? SyncValue.Text)?.value ?: "",
@@ -305,7 +323,15 @@ class MedicationSyncMapper(
                 ?: ownerIdProvider(),
             // A v23 backup defaults to active on a fresh restore. During Merge
             // it has no information that could undo a local discontinuation.
-            discontinuedAt = if (5 in p) (p[5] as? SyncValue.Int64)?.value else existing?.discontinuedAt,
+            discontinuedAt = discontinuedAt,
+            startedAt = if (6 in p) (p[6] as? SyncValue.Int64)?.value else existing?.startedAt,
+            pausedAt = when {
+                discontinuedAt != null -> null
+                7 !in p -> existing?.pausedAt
+                else -> (p[7] as? SyncValue.Int64)?.value
+            },
+            // An older editor cannot identify the updated prescription.
+            currentRevisionId = (p[8] as? SyncValue.Text)?.value?.takeIf { it.isNotBlank() },
         )
         save(entity)
     }
@@ -372,8 +398,7 @@ class MedicationScheduleSyncMapper(
         }
         val p = record.payload
         val medicationId = (p[1] as? SyncValue.Text)?.value ?: return
-        val parent = medications.findById(medicationId)
-            ?: throw OrphanRecordException("Missing medication for schedule")
+        val parent = medications.parentForSync(medicationId, syncDao) ?: return
         val endedAt = if (6 !in p && parent.discontinuedAt != null) {
             // An older peer cannot tell whether this disabled slot once ran.
             dao.findById(record.pk)?.takeIf { it.medicationId == medicationId }?.endedAt
@@ -493,6 +518,8 @@ internal fun SyncRecord.doseIdentity(): DoseIdentity? {
 
 class MedicationDoseSyncMapper(
     private val dao: MedicationDoseDao,
+    private val medications: MedicationDao? = null,
+    private val syncDao: SyncDao? = null,
 ) : SyncRecordMapper<MedicationDoseEntity> {
 
     override fun encode(entity: MedicationDoseEntity, hlc: Hlc): SyncRecord {
@@ -504,6 +531,7 @@ class MedicationDoseSyncMapper(
             5 to SyncValue.Int64(entity.updatedAt),
             6 to SyncValue.Int64(entity.scheduledMinute.toLong()),
             7 to (entity.scheduleId?.let { SyncValue.Text(it) } ?: SyncValue.Null),
+            8 to (entity.revisionId?.let { SyncValue.Text(it) } ?: SyncValue.Null),
         )
         return SyncRecord(
             type = SyncEntityType.MEDICATION_DOSE,
@@ -520,6 +548,9 @@ class MedicationDoseSyncMapper(
         if (record.isTombstone) return
         val key = record.doseIdentity() ?: return
         val (dayStart, medicationId, scheduledHour, scheduledMinute, scheduleId) = key
+        if (medications != null && syncDao != null) {
+            medications.parentForSync(medicationId, syncDao) ?: return
+        }
         // An exact ID wins even for a legacy record: two schedules can share a time.
         // Cross-platform IDs can differ, so then match schedule or the legacy tuple.
         val existing = dao.findById(record.pk) ?: if (scheduleId != null) {
@@ -528,15 +559,16 @@ class MedicationDoseSyncMapper(
         } else {
             dao.findByContent(dayStart, medicationId, scheduledHour, scheduledMinute)
         }
+        if (existing != null && existing.medicationId != medicationId) return
         // B6 LWW gate (in-mapper because dose is content-keyed, not pk-keyed, so
         // the sink-level pk lookup can't find the local row). Drop stale/equal
         // records: a pre-sync local row ("0") always loses to a real inbound HLC.
         if (LwwTables.preserved(record.hlc, existing?.hlcUpdatedAt, null) != null) return
-        save(record, existing?.id ?: record.pk)
+        save(record, existing?.id ?: record.pk, existing?.revisionId)
     }
 
     /** Restore resolves the same identity and version from its transaction-local batch. */
-    internal suspend fun save(record: SyncRecord, id: String) {
+    internal suspend fun save(record: SyncRecord, id: String, existingRevisionId: String? = null) {
         val p = record.payload
         val (dayStart, medicationId, scheduledHour, scheduledMinute, scheduleId) = requireNotNull(record.doseIdentity())
         val entity = MedicationDoseEntity(
@@ -546,6 +578,9 @@ class MedicationDoseSyncMapper(
             scheduledHour = scheduledHour,
             scheduledMinute = scheduledMinute,
             scheduleId = scheduleId,
+            // An old peer changing taken/skipped must not erase a known
+            // snapshot. Never look up the parent's *current* dose here.
+            revisionId = existingRevisionId ?: (p[8] as? SyncValue.Text)?.value?.takeIf { it.isNotBlank() },
             taken = (p[4] as? SyncValue.Bool)?.value ?: false,
             updatedAt = (p[5] as? SyncValue.Int64)?.value ?: 0L,
             hlcUpdatedAt = record.hlc.packed,

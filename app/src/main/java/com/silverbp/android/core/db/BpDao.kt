@@ -148,10 +148,10 @@ interface MedicationDao {
     @Query("SELECT * FROM medication ORDER BY name ASC")
     fun observeAll(): Flow<List<MedicationEntity>>
 
-    @Query("SELECT * FROM medication WHERE kind = :kind AND discontinuedAt IS NULL ORDER BY name ASC")
+    @Query("SELECT * FROM medication WHERE kind = :kind AND discontinuedAt IS NULL AND pausedAt IS NULL ORDER BY name ASC")
     fun observeByKind(kind: String): Flow<List<MedicationEntity>>
 
-    @Query("SELECT * FROM medication WHERE memberId = :memberId AND discontinuedAt IS NULL ORDER BY name ASC")
+    @Query("SELECT * FROM medication WHERE memberId = :memberId AND discontinuedAt IS NULL AND pausedAt IS NULL ORDER BY name ASC")
     fun observeForMember(memberId: String): Flow<List<MedicationEntity>>
 
     @Query("SELECT * FROM medication WHERE memberId = :memberId ORDER BY name ASC")
@@ -225,14 +225,15 @@ interface MedicationScheduleDao {
 
     @Query(
         "SELECT s.* FROM medication_schedule s JOIN medication m ON m.id = s.medicationId " +
-            "WHERE s.enabled = 1 AND m.discontinuedAt IS NULL ORDER BY s.medicationId, s.hour, s.minute"
+            "WHERE s.enabled = 1 AND s.endedAt IS NULL AND m.discontinuedAt IS NULL AND m.pausedAt IS NULL " +
+            "ORDER BY s.medicationId, s.hour, s.minute"
     )
     suspend fun allEnabled(): List<MedicationScheduleEntity>
 
     /** Include schedules that were still in effect during the reporting period. */
     @Query(
         "SELECT s.* FROM medication_schedule s JOIN medication m ON m.id = s.medicationId " +
-            "WHERE m.memberId = :memberId AND ((m.discontinuedAt IS NULL AND s.enabled = 1) " +
+            "WHERE m.memberId = :memberId AND ((m.discontinuedAt IS NULL AND m.pausedAt IS NULL AND s.enabled = 1) " +
             "OR (m.discontinuedAt IS NOT NULL AND s.endedAt > :from))"
     )
     suspend fun forAdherence(memberId: String, from: Long): List<MedicationScheduleEntity>

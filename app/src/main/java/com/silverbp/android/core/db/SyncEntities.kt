@@ -1,5 +1,6 @@
 package com.silverbp.android.core.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -24,6 +25,8 @@ data class TombstoneEntity(
     val pk: String,
     val hlc: String,
     val deletedAt: Long,
+    /** Legacy medication tombstones mean discontinue. Only explicit erasure cascades to history. */
+    @ColumnInfo(defaultValue = "0") val permanentDelete: Boolean = false,
 )
 
 /**

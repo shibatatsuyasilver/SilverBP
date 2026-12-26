@@ -16,6 +16,9 @@ import com.silverbp.android.sync.transport.NoiseTransport
  */
 fun interface SyncRecordSource {
     suspend fun recordsSince(peerLastHlcSeen: Hlc, limit: Int): List<SyncRecord>
+
+    suspend fun recordsForPeer(peer: ProtocolMessage.Hello, limit: Int): List<SyncRecord> =
+        recordsSince(peer.lastHlcSeen, limit)
 }
 
 /**
@@ -92,13 +95,13 @@ class SyncSession(
      */
     suspend fun run(): Hlc {
         // 1. HELLO exchange
-        val ourHello = ProtocolMessage.Hello(localDeviceId, getLocalLastHlcSeen())
+        val ourHello = ProtocolMessage.Hello(localDeviceId, getLocalLastHlcSeen(), supportsPrescriptionHistory = true)
         transport.sendFrame(ProtocolCodec.encode(ourHello))
         val peerHelloBytes = transport.receiveFrame() ?: error("EOF before peer HELLO")
         val peerHello = decodeExpected<ProtocolMessage.Hello>(peerHelloBytes, "HELLO")
 
         // 2. RECORDS exchange — ship everything since peer's last seen
-        val outgoing = source.recordsSince(peerHello.lastHlcSeen, recordsBatchLimit)
+        val outgoing = source.recordsForPeer(peerHello, recordsBatchLimit)
         transport.sendFrame(ProtocolCodec.encode(ProtocolMessage.Records(outgoing)))
         val peerRecordsBytes = transport.receiveFrame() ?: error("EOF before peer RECORDS")
         val peerRecords = decodeExpected<ProtocolMessage.Records>(peerRecordsBytes, "RECORDS")

@@ -236,6 +236,7 @@ class LwwGateIntegrationTest {
         exerciseSessionMapper = ExerciseSessionSyncMapper(unusedDao(), sync),
         routePointMapper = RoutePointSyncMapper(unusedDao()),
         medicationMapper = MedicationSyncMapper(unusedDao(), sync, unusedDao()),
+        medicationRevisionMapper = MedicationRevisionSyncMapper(unusedDao(), unusedDao(), sync),
         medicationScheduleMapper = MedicationScheduleSyncMapper(unusedDao(), sync, unusedDao()),
         medicationDoseMapper = MedicationDoseSyncMapper(unusedDao()),
         dailyStepLogMapper = DailyStepLogSyncMapper(unusedDao()),

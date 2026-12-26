@@ -6,6 +6,7 @@ import com.silverbp.android.core.GuidelineClassifier
 import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.core.db.MedicationDoseEntity
 import com.silverbp.android.core.db.MedicationEntity
+import com.silverbp.android.core.db.MedicationRevisionEntity
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -19,9 +20,12 @@ data class VisitSummary private constructor(
     val until: Instant,
     val guideline: HypertensionGuideline,
     val readings: List<BpReading>,
-    val medications: List<MedicationEntity>,
-    val doses: List<MedicationDoseEntity>,
+    val medicationReport: MedicationReport,
 ) {
+    val medications get() = medicationReport.medications
+    val doses get() = medicationReport.doses
+    val medicationChanges get() = medicationReport.changes
+
     val events: List<BpReading> = readings.filter {
         it.irregularHeartbeat || GuidelineClassifier(guideline).classify(it.systolic, it.diastolic) in
             setOf(BpCategory.Stage1, BpCategory.Stage2, BpCategory.HypertensiveCrisis, BpCategory.Hypotension)
@@ -32,20 +36,15 @@ data class VisitSummary private constructor(
     val earlier: List<BpReading> = readings.filter { it.timestamp < midpoint }
     val later: List<BpReading> = readings.filter { it.timestamp >= midpoint }
 
-    fun text(english: Boolean, zone: ZoneId): String {
+    fun text(english: Boolean, zone: ZoneId, strings: ((Int) -> String)? = null): String {
         fun label(en: String, zh: String) = if (english) en else zh
         fun mean(rows: List<BpReading>): String = if (rows.isEmpty()) "—" else
             "${rows.map { it.systolic }.average().roundToInt()}/${rows.map { it.diastolic }.average().roundToInt()}"
-        fun compact(value: String, limit: Int = 48): String {
-            val line = value.replace(Regex("[\\s\\p{Z}\\p{Cc}]+"), " ").trim()
-            return if (line.codePointCount(0, line.length) > limit)
-                line.substring(0, line.offsetByCodePoints(0, limit - 1)) + "…" else line
-        }
         val date = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(zone)
         val time = DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(zone)
         return buildString {
             appendLine(label("Visit summary", "看診摘要"))
-            appendLine(compact(memberName))
+            appendLine(singleLine(memberName, 48))
             appendLine("${date.format(from)} ~ ${date.format(until.minusNanos(1))}")
             appendLine()
             appendLine(label("Blood pressure", "血壓趨勢") + " · ${guideline.displayName}")
@@ -57,17 +56,7 @@ data class VisitSummary private constructor(
             }
             appendLine(label("First / second half mean: ", "前／後半期平均：") + "${mean(earlier)} → ${mean(later)} mmHg")
             appendLine()
-            appendLine(label("Medications and dose logs (not prescription history)", "用藥與服藥紀錄（非歷史處方）"))
-            if (medications.isEmpty()) appendLine(label("No medication records", "無用藥資料"))
-            medications.take(6).forEach { medication ->
-                val logs = doses.filter { it.medicationId == medication.id }
-                val detail = if (medication.discontinuedAt == null) compact(medication.dose, 24)
-                    else label("(removed)", "（已移除）")
-                appendLine("${compact(medication.name, 24)} $detail · " +
-                    label("taken ${logs.count { it.taken }}/${logs.size} logged", "已服 ${logs.count { it.taken }}/${logs.size} 筆紀錄"))
-            }
-            if (medications.size > 6) appendLine(label("+${medications.size - 6} more medications", "另有 ${medications.size - 6} 項用藥"))
-            appendLine(label("Counts cover logged doses only; unlogged doses are unknown.", "僅統計期間內服藥紀錄；未記錄不代表漏服。"))
+            appendLine(medicationReport.text(english, zone, strings, includeCurrent = true))
             appendLine()
             appendLine(label("Flagged readings: ${events.size} (latest 3)", "異常讀數：${events.size} 筆（最近 3 筆）"))
             events.sortedByDescending { it.timestamp }.take(3).forEach {
@@ -90,24 +79,14 @@ data class VisitSummary private constructor(
             readings: List<BpReading>,
             medications: List<MedicationEntity>,
             doses: List<MedicationDoseEntity>,
+            revisions: List<MedicationRevisionEntity> = emptyList(),
         ): VisitSummary {
             require(memberId.isNotBlank() && from < until)
-            val owned = medications.filter { it.memberId == memberId }
-            val ids = owned.map { it.id }.toSet()
-            val logs = doses.filter {
-                it.medicationId in ids && it.dayStart >= from.toEpochMilli() && it.dayStart < until.toEpochMilli()
-            }
-            val loggedIds = logs.map { it.medicationId }.toSet()
-            // Show current medications first. A removed item belongs only in
-            // reports covering one of its logs, without implying a past dose.
-            val relevant = owned.filter { it.discontinuedAt == null || it.id in loggedIds }
-                .sortedWith(compareBy({ it.discontinuedAt != null }, { it.name }))
             return VisitSummary(
                 memberName, from, until, guideline,
                 readings.filter { it.memberId == memberId && it.timestamp >= from && it.timestamp < until }
                     .sortedBy { it.timestamp },
-                relevant,
-                logs,
+                MedicationReport.build(memberId, from, until, medications, doses, revisions),
             )
         }
     }

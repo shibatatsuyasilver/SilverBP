@@ -75,6 +75,9 @@ interface LocalSyncMutationDao {
     @Query("UPDATE medication SET hlcUpdatedAt = :hlc WHERE id = :id")
     suspend fun stampMedicationHlc(id: String, hlc: String)
 
+    @Query("UPDATE medication_revision SET hlcUpdatedAt = :hlc WHERE id = :id")
+    suspend fun stampMedicationRevisionHlc(id: String, hlc: String)
+
     @Query("UPDATE medication_schedule SET hlcUpdatedAt = :hlc WHERE id = :id")
     suspend fun stampMedicationScheduleHlc(id: String, hlc: String)
 

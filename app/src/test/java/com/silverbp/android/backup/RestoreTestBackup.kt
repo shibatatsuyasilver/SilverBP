@@ -12,13 +12,13 @@ internal class RestoreTestBackup(
     includesChat: Boolean = false,
     declaredCount: Int = records.size,
     manifestChat: Boolean = includesChat,
+    schema: Int = if (version == 1) 17 else 25,
 ) {
     val code = RecoveryCode.generate()
     val bytes: ByteArray
     val clock = HlcClock(7, now = { 1_000_000L }, persist = { error("Inspection advanced sync clock") })
 
     init {
-        val schema = if (version == 1) 17 else 25
         val manifest = BackupCodec.Manifest(version, "android", schema, "0000000000000001", manifestChat)
         val payload = BackupCodec.encodePayload(manifest, records)
         val dek = BackupCrypto.newDek()

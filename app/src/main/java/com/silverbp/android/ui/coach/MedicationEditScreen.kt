@@ -45,15 +45,12 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.silverbp.android.R
 import com.silverbp.android.coach.DayOfWeekMask
-import com.silverbp.android.coach.MedicationReminderScheduler
 import com.silverbp.android.core.db.MedicationEntity
 import com.silverbp.android.core.db.MedicationKind
 import com.silverbp.android.core.db.MedicationScheduleEntity
@@ -68,8 +65,11 @@ import com.silverbp.android.ui.components.SegmentedControl
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.theme.AppSpacing
 import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private data class EditableSchedule(
@@ -89,7 +89,6 @@ fun MedicationEditScreen(
     onCancel: () -> Unit,
 ) {
     val medicationRepo = remember { ServiceLocator.medicationRepository }
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var name by remember { mutableStateOf("") }
@@ -97,13 +96,19 @@ fun MedicationEditScreen(
     var kind by remember { mutableStateOf(MedicationKind.MEDICATION) }
     val schedules: SnapshotStateList<EditableSchedule> =
         remember { mutableStateListOf<EditableSchedule>() }
-    var loaded by remember { mutableStateOf(medicationId == null) }
+    var original by remember { mutableStateOf<MedicationEntity?>(null) }
+    var startDay by remember { mutableStateOf(LocalDate.now()) }
+    var reason by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val loaded = medicationId == null || original != null
 
     LaunchedEffect(medicationId) {
         if (medicationId != null) {
             val editData = medicationRepo.findForCurrentMember(medicationId)
                 ?: return@LaunchedEffect onCancel()
             val med = editData.medication
+            original = med
             name = med.name
             dose = med.dose
             kind = med.kind
@@ -119,40 +124,53 @@ fun MedicationEditScreen(
                     )
                 }
             )
-            loaded = true
         }
     }
 
-    val canSave = name.isNotBlank()
+    val startValid = medicationId != null || startDay <= LocalDate.now()
+    val canSave = name.isNotBlank() && startValid && loaded && !saving
 
-    // Shared save action — invoked by both the TopAppBar action and the
-    // prominent Expressive CTA at the foot of the form (same persistence path).
+    // Keep the loaded revision ID. A stale editor must not reactivate a paused or removed prescription.
     val onSave: () -> Unit = {
-        scope.launch {
-            val medId = medicationId ?: UUID.randomUUID().toString()
-            val saved = medicationRepo.saveForCurrentMember(
-                MedicationEntity(
-                    id = medId,
-                    name = name.trim(),
-                    dose = dose.trim(),
-                    kind = kind,
-                ),
-                schedules.map {
-                    MedicationScheduleEntity(
-                        id = it.existingId ?: UUID.randomUUID().toString(),
-                        medicationId = medId,
-                        daysOfWeekMask = it.daysOfWeekMask,
-                        hour = it.hour,
-                        minute = it.minute,
-                        enabled = it.enabled,
-                    )
-                }
+        if (canSave && !saving) {
+            saving = true
+            failed = false
+            val med = original ?: MedicationEntity(
+                id = UUID.randomUUID().toString(),
+                name = "",
+                dose = "",
+                startedAt = startDay.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
             )
-            if (!saved) return@launch onCancel()
-            MedicationReminderScheduler.rescheduleForMedication(context, medId)
-            onSaved()
+            val rows = schedules.map {
+                MedicationScheduleEntity(
+                    id = it.existingId ?: UUID.randomUUID().toString(),
+                    medicationId = med.id,
+                    daysOfWeekMask = it.daysOfWeekMask,
+                    hour = it.hour,
+                    minute = it.minute,
+                    enabled = it.enabled,
+                )
+            }
+            scope.launch {
+                val saved = try {
+                    medicationRepo.saveForCurrentMember(
+                        med.copy(name = name.trim(), dose = dose.trim(), kind = kind),
+                        rows,
+                        reason = reason.trim().ifBlank { null },
+                        editing = medicationId != null,
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    false
+                }
+                if (saved) onSaved()
+                else {
+                    failed = true
+                    saving = false
+                }
+            }
         }
-        Unit
     }
 
     Scaffold(
@@ -172,7 +190,8 @@ fun MedicationEditScreen(
                 },
                 actions = {
                     TextButton(
-                        enabled = canSave && loaded,
+                        modifier = Modifier.heightIn(min = AppSpacing.touchTarget),
+                        enabled = canSave,
                         onClick = onSave,
                     ) {
                         Text(
@@ -193,6 +212,9 @@ fun MedicationEditScreen(
                 .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
+            if (failed) {
+                Text(stringResource(R.string.medication_save_failed), color = MaterialTheme.colorScheme.error)
+            }
             // Basic details — name, kind, dose grouped in one field section.
             StandardCard(verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap)) {
                 OutlinedTextField(
@@ -229,6 +251,28 @@ fun MedicationEditScreen(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                 )
+
+                if (medicationId == null) {
+                    MedicationDateField(stringResource(R.string.medication_start_date), startDay) { startDay = it }
+                    if (!startValid) {
+                        Text(stringResource(R.string.medication_start_date_invalid), color = MaterialTheme.colorScheme.error)
+                    }
+                } else if (loaded) {
+                    Text(
+                        original?.startedAt?.let {
+                            stringResource(R.string.medication_started_on, it.medicationDate().medicationDateText())
+                        } ?: stringResource(R.string.medication_start_unknown),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (original?.pausedAt != null) {
+                        Text(
+                            stringResource(R.string.medication_edit_paused),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                MedicationReasonField(reason) { reason = it }
             }
 
             Text(stringResource(R.string.medication_schedules), style = MaterialTheme.typography.titleLarge)
@@ -275,7 +319,7 @@ fun MedicationEditScreen(
             ExpressivePrimaryButton(
                 text = stringResource(R.string.medication_save),
                 onClick = onSave,
-                enabled = canSave && loaded,
+                enabled = canSave,
                 icon = Icons.Filled.Check,
                 fillWidth = true,
             )
@@ -374,13 +418,13 @@ private fun ScheduleEditCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 8.dp),
+                            .padding(top = AppSpacing.itemGap),
                         horizontalArrangement = Arrangement.End,
                     ) {
-                        TextButton(onClick = { showTimePicker = false }) {
+                        TextButton(modifier = Modifier.heightIn(min = AppSpacing.touchTarget), onClick = { showTimePicker = false }) {
                             Text(stringResource(R.string.cancel))
                         }
-                        TextButton(onClick = {
+                        TextButton(modifier = Modifier.heightIn(min = AppSpacing.touchTarget), onClick = {
                             onChange(row.copy(hour = state.hour, minute = state.minute))
                             showTimePicker = false
                         }) { Text(stringResource(R.string.save)) }

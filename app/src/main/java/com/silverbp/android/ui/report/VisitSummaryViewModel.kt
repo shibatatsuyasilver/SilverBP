@@ -3,9 +3,10 @@ package com.silverbp.android.ui.report
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.silverbp.android.R
-import com.silverbp.android.coach.MedicationRepository
+import com.silverbp.android.coach.MedicationHistoryRepository
 import com.silverbp.android.core.BpRepository
 import com.silverbp.android.core.db.MedicationDoseDao
+import com.silverbp.android.core.db.MedicationRevisionDao
 import com.silverbp.android.core.member.CurrentMemberStore
 import com.silverbp.android.core.member.MemberRepository
 import com.silverbp.android.di.ServiceLocator
@@ -36,10 +37,11 @@ data class VisitSummaryUiState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class VisitSummaryViewModel(
     private val bp: BpRepository = ServiceLocator.bpRepository,
-    private val medications: MedicationRepository = ServiceLocator.medicationRepository,
+    private val medications: MedicationHistoryRepository = ServiceLocator.medicationHistoryRepository,
     private val doses: MedicationDoseDao = ServiceLocator.database.medicationDoseDao(),
     private val currentMember: CurrentMemberStore = ServiceLocator.currentMemberStore,
     private val members: MemberRepository = ServiceLocator.memberRepository,
+    private val revisions: MedicationRevisionDao = ServiceLocator.database.medicationRevisionDao(),
 ) : ViewModel() {
     private val days = MutableStateFlow(30)
     private val refresh = MutableStateFlow(0)
@@ -62,9 +64,10 @@ class VisitSummaryViewModel(
                     bp.observeRange(memberId, from, until),
                     medications.observeHistoryForMember(memberId),
                     doses.observeForRange(from.toEpochMilli(), until.toEpochMilli()),
-                ) { readings, meds, logs ->
+                    revisions.observeForMember(memberId),
+                ) { readings, meds, logs, history ->
                     VisitSummaryUiState(range, VisitSummary.build(
-                        memberId, name, from, until, guideline, readings, meds, logs,
+                        memberId, name, from, until, guideline, readings, meds, logs, history,
                     ), loading = false)
                 })
             }.catch { error ->

@@ -83,8 +83,13 @@ data class MedicationEntity(
      * / dose rows inherit ownership via FK rather than storing it redundantly.
      */
     val memberId: String = "",
-    /** Removal time in epoch milliseconds. Null while active. Keep the row for dose history. */
+    /** Removal time in epoch milliseconds. Null while active or paused. Keep the row for dose history. */
     val discontinuedAt: Long? = null,
+    /** Unknown for medications added before v26. */
+    val startedAt: Long? = null,
+    val pausedAt: Long? = null,
+    /** May be absent on older peers or while an incremental sync is in flight. */
+    val currentRevisionId: String? = null,
 )
 
 object MedicationKind {

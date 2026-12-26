@@ -56,6 +56,8 @@ internal class BackupInspection private constructor(
             groups[size++] = when {
                 record.type == SyncEntityType.SETTINGS_KV -> SETTINGS
                 record.type == SyncEntityType.MEMBER -> MEMBER
+                record.type == SyncEntityType.MEDICATION -> MEDICATION
+                record.type == SyncEntityType.MEDICATION_REVISION -> REVISION
                 record.type == SyncEntityType.MEDICATION_SCHEDULE && record.isTombstone -> SCHEDULE_DELETE
                 else -> ROOM
             }
@@ -73,8 +75,9 @@ internal class BackupInspection private constructor(
     fun settings() = records(SETTINGS)
     fun members() = records(MEMBER)
 
-    // v23 paired medication/schedule tombstones can arrive in either order.
-    fun roomRecords() = members() + records(ROOM) + records(SCHEDULE_DELETE)
+    // Resolve prescriptions before their doses even if a peer interleaved
+    // records. Apply v23 schedule tombstones after the paired parent delete.
+    fun roomRecords() = members() + records(MEDICATION) + records(REVISION) + records(ROOM) + records(SCHEDULE_DELETE)
 
     override fun close() = buffer.fill(0)
 
@@ -83,6 +86,8 @@ internal class BackupInspection private constructor(
         private const val ROOM: Byte = 1
         private const val SCHEDULE_DELETE: Byte = 2
         private const val SETTINGS: Byte = 3
+        private const val MEDICATION: Byte = 4
+        private const val REVISION: Byte = 5
 
         suspend fun read(
             input: InputStream,

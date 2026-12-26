@@ -32,6 +32,7 @@ class MedicationActionReceiver : BroadcastReceiver() {
         val dose = markTakenDose(
             medicationId = intent.getStringExtra(EXTRA_MEDICATION_ID),
             scheduleId = intent.getStringExtra(EXTRA_SCHEDULE_ID),
+            revisionId = intent.getStringExtra(EXTRA_REVISION_ID),
             dayStart = intent.getLongExtra(EXTRA_DAY_START, -1L),
             scheduledHour = intent.getIntExtra(EXTRA_SCHEDULED_HOUR, -1),
             scheduledMinute = intent.getIntExtra(EXTRA_SCHEDULED_MINUTE, 0),
@@ -58,6 +59,7 @@ class MedicationActionReceiver : BroadcastReceiver() {
         private const val TAG = "MedActionReceiver"
         const val ACTION_MARK_TAKEN = "com.silverbp.android.coach.action.MARK_TAKEN"
         const val EXTRA_MEDICATION_ID = "medicationId"
+        const val EXTRA_REVISION_ID = "revisionId"
         const val EXTRA_SCHEDULE_ID = "scheduleId"
         const val EXTRA_DAY_START = "dayStart"
         const val EXTRA_SCHEDULED_HOUR = "scheduledHour"
@@ -83,9 +85,11 @@ class MedicationActionReceiver : BroadcastReceiver() {
             scheduledHour: Int,
             scheduledMinute: Int,
             nowMs: Long,
+            revisionId: String? = null,
         ): MedicationDoseEntity? {
             if (medicationId.isNullOrBlank() || scheduleId.isNullOrBlank()) return null
             if (medicationId.length > 128 || scheduleId.length > 128) return null
+            if (revisionId != null && (revisionId.isBlank() || revisionId.length > 128)) return null
             if (dayStart < 0 || scheduledHour !in 0..23 || scheduledMinute !in 0..59) return null
             return MedicationDoseEntity(
                 id = doseId(dayStart, scheduleId),
@@ -96,6 +100,7 @@ class MedicationActionReceiver : BroadcastReceiver() {
                 scheduleId = scheduleId,
                 taken = true,
                 updatedAt = nowMs,
+                revisionId = revisionId,
             )
         }
 

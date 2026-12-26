@@ -220,6 +220,7 @@ object CoachNotifier {
             data = uniqueData
             putExtra(MedicationActionReceiver.EXTRA_MEDICATION_ID, med.id)
             putExtra(MedicationActionReceiver.EXTRA_SCHEDULE_ID, schedule.id)
+            putExtra(MedicationActionReceiver.EXTRA_REVISION_ID, med.currentRevisionId)
             putExtra(MedicationActionReceiver.EXTRA_DAY_START, dayStart)
             putExtra(MedicationActionReceiver.EXTRA_SCHEDULED_HOUR, schedule.hour)
             putExtra(MedicationActionReceiver.EXTRA_SCHEDULED_MINUTE, schedule.minute)
@@ -240,6 +241,7 @@ object CoachNotifier {
             putExtra(EXTRA_COACH_ROUTE, Routes.COACH_LOG_MEDICATION)
             putExtra(MedicationActionReceiver.EXTRA_MEDICATION_ID, med.id)
             putExtra(MedicationActionReceiver.EXTRA_SCHEDULE_ID, schedule.id)
+            putExtra(MedicationActionReceiver.EXTRA_REVISION_ID, med.currentRevisionId)
             putExtra(MedicationActionReceiver.EXTRA_DAY_START, dayStart)
             putExtra(MedicationActionReceiver.EXTRA_SCHEDULED_HOUR, schedule.hour)
             putExtra(MedicationActionReceiver.EXTRA_SCHEDULED_MINUTE, schedule.minute)

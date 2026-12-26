@@ -38,6 +38,23 @@ class CarePolicyTest {
         assertEquals(mapOf("systolic" to "120"), shared.values)
     }
 
+    @Test fun `consented prescription summaries exclude reasons and older peers receive the original projection`() {
+        val medication = grant.copy(dataTypes = CareDataType.Medication.bit)
+        val dose = row.copy(type = CareDataType.Medication,
+            values = mapOf("name" to "Example", "snapshot" to "0", "taken" to "1"))
+        val revision = dose.copy(id = "revision", values = mapOf(
+            "name" to "Example", "changeType" to "PAUSE", "reason" to "private", "schedulesJson" to "private",
+        ))
+        val rows = listOf(dose, revision, revision.copy(memberId = "other"), revision.copy(timestamp = 200))
+        assertTrue(CarePolicy.filter(grant, rows, 20).isEmpty())
+        val shared = CarePolicy.filter(medication, rows, 20)
+        assertEquals(2, shared.size)
+        assertEquals(dose, shared.first())
+        assertEquals(setOf("name", "changeType"), shared.last().values.keys)
+        val legacy = CarePolicy.filter(medication, rows, 20, supportsPrescriptionHistory = false)
+        assertEquals(dose.copy(values = dose.values - "snapshot"), legacy.single())
+    }
+
     @Test fun `expiry and revocation stop both historical and new data`() {
         for (scope in listOf(grant.copy(revokedAt = 20, revision = 2), grant.copy(expiresAt = 20), grant.copy(createdAt = 21))) {
             assertTrue(CarePolicy.filter(scope, listOf(row), 20).isEmpty())

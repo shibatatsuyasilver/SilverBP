@@ -10,40 +10,14 @@ import android.text.TextPaint
 import java.io.File
 import java.time.ZoneId
 
-/** A4, one page. StaticLayout wraps both Chinese and Latin text without clipping. */
 object VisitSummaryPdf {
     fun render(context: Context, summary: VisitSummary, english: Boolean, zone: ZoneId): File {
-        val text = summary.text(english, zone)
-        val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(25, 35, 45)
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-        }
-        fun layout(size: Float): StaticLayout {
-            paint.textSize = size
-            return StaticLayout.Builder.obtain(text, 0, text.length, paint, 515)
-                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                .setIncludePad(true)
-                .setLineSpacing(3f, 1f)
-                .build()
-        }
-        var size = 12f
-        var content = layout(size)
-        while (content.height > 746 && size > 8f) {
-            size -= 0.5f
-            content = layout(size)
-        }
-        check(content.height <= 746) { "Visit summary exceeds one page" }
+        val text = summary.text(english, zone, context::getString)
         val file = ReportFiles.create(context.cacheDir, "pdf")
         try {
             val pdf = PdfDocument()
             try {
-                val page = pdf.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
-                page.canvas.drawColor(Color.WHITE)
-                page.canvas.save()
-                page.canvas.translate(40f, 40f)
-                content.draw(page.canvas)
-                page.canvas.restore()
-                pdf.finishPage(page)
+                pdf.appendReportText(text)
                 file.outputStream().use(pdf::writeTo)
             } finally {
                 pdf.close()
@@ -53,5 +27,45 @@ object VisitSummaryPdf {
             file.delete()
             throw error
         }
+    }
+}
+
+/** Keep short summaries on one A4 page. Never clip a long prescription history. */
+internal fun PdfDocument.appendReportText(text: String) {
+    val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(25, 35, 45)
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    }
+    fun layout(size: Float): StaticLayout {
+        paint.textSize = size
+        return StaticLayout.Builder.obtain(text, 0, text.length, paint, 515)
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setIncludePad(true)
+            .setLineSpacing(3f, 1f)
+            .build()
+    }
+    val pageHeight = 746
+    var content = layout(12f)
+    if (content.height > pageHeight && content.height < 2 * pageHeight) {
+        val compact = layout(10f)
+        content = if (compact.height <= pageHeight) compact else layout(12f)
+    }
+    var first = 0
+    while (first < content.lineCount) {
+        val top = content.getLineTop(first)
+        var end = first + 1
+        while (end < content.lineCount && content.getLineBottom(end) <= top + pageHeight) end++
+        val page = startPage(PdfDocument.PageInfo.Builder(595, 842, pages.size + 1).create())
+        try {
+            page.canvas.drawColor(Color.WHITE)
+            page.canvas.save()
+            page.canvas.translate(40f, 40f - top)
+            page.canvas.clipRect(0, top, content.width, content.getLineBottom(end - 1))
+            content.draw(page.canvas)
+            page.canvas.restore()
+        } finally {
+            finishPage(page)
+        }
+        first = end
     }
 }

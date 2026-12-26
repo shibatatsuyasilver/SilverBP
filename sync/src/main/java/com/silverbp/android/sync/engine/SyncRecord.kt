@@ -48,6 +48,8 @@ enum class SyncEntityType(val tag: Int, val tableName: String) {
     WEIGHT_LOG(25, "weight_log"),
     /** Versioned, read-only care envelope. Older peers must upgrade before sharing. */
     CARE_SHARE(26, "care_share"),
+    /** Append-only prescription snapshots. Parent and dose field tags stay compatible. */
+    MEDICATION_REVISION(27, "medication_revision"),
     SETTINGS_KV(64, "settings_kv"),
     BLOB_META(65, "blob_meta");
 
@@ -88,7 +90,8 @@ sealed class SyncValue {
  * boundary.
  *
  * `payload` is an entity-specific map keyed by integer tag. When [deletedAt]
- * is non-null the record is a tombstone and [payload] is empty.
+ * is non-null the record is a tombstone. A v26 medication tombstone can
+ * carry a permanent-delete flag to distinguish it from a legacy removal.
  */
 data class SyncRecord(
     val type: SyncEntityType,

@@ -34,9 +34,14 @@ object MedicationReminderScheduler {
     fun uniqueNameFor(scheduleId: String): String = "$UNIQUE_PREFIX$scheduleId"
 
     // A queued worker or a legacy sync payload can outlive the active prescription.
-    internal fun canRemind(schedule: MedicationScheduleEntity, medication: MedicationEntity?): Boolean =
-        schedule.enabled && schedule.endedAt == null &&
-            medication != null && medication.id == schedule.medicationId && medication.discontinuedAt == null
+    internal fun canRemind(
+        schedule: MedicationScheduleEntity,
+        medication: MedicationEntity?,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean = schedule.enabled && schedule.endedAt == null &&
+        medication != null && medication.id == schedule.medicationId &&
+        medication.discontinuedAt == null && medication.pausedAt == null &&
+        (medication.startedAt == null || medication.startedAt <= nowMs)
 
     /**
      * Compute the millis-since-epoch of the next occurrence of (mask, hour,

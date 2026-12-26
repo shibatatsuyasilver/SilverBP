@@ -45,6 +45,7 @@ internal class BackupModule(private val services: ServiceLocator) {
             val exerciseSessionSyncMapper = services.exerciseSessionSyncMapper
             val routePointSyncMapper = services.routePointSyncMapper
             val medicationSyncMapper = services.medicationSyncMapper
+            val medicationRevisionSyncMapper = services.medicationRevisionSyncMapper
             val medicationScheduleSyncMapper = services.medicationScheduleSyncMapper
             val medicationDoseSyncMapper = services.medicationDoseSyncMapper
             val dailyStepLogSyncMapper = services.dailyStepLogSyncMapper
@@ -72,6 +73,7 @@ internal class BackupModule(private val services: ServiceLocator) {
                         bpDao = database.bpDao(),
                         exerciseDao = database.exerciseDao(),
                         medicationDao = database.medicationDao(),
+                        medicationRevisionDao = database.medicationRevisionDao(),
                         medicationScheduleDao = database.medicationScheduleDao(),
                         medicationDoseDao = database.medicationDoseDao(),
                         achievementDao = database.achievementDao(),
@@ -82,6 +84,7 @@ internal class BackupModule(private val services: ServiceLocator) {
                         exerciseSessionMapper = exerciseSessionSyncMapper,
                         routePointMapper = routePointSyncMapper,
                         medicationMapper = medicationSyncMapper,
+                        medicationRevisionMapper = medicationRevisionSyncMapper,
                         medicationScheduleMapper = medicationScheduleSyncMapper,
                         medicationDoseMapper = medicationDoseSyncMapper,
                         dailyStepLogMapper = dailyStepLogSyncMapper,
@@ -119,6 +122,7 @@ internal class BackupModule(private val services: ServiceLocator) {
                         exerciseSessionMapper = exerciseSessionSyncMapper,
                         routePointMapper = routePointSyncMapper,
                         medicationMapper = medicationSyncMapper,
+                        medicationRevisionMapper = medicationRevisionSyncMapper,
                         medicationScheduleMapper = medicationScheduleSyncMapper,
                         medicationDoseMapper = medicationDoseSyncMapper,
                         dailyStepLogMapper = dailyStepLogSyncMapper,
@@ -158,6 +162,7 @@ internal class BackupModule(private val services: ServiceLocator) {
                 previews = RestorePreviewRepository(database, settingsMapper, careGrantRepository),
                 careGrants = careGrantRepository,
                 cancelForSchedule = { MedicationReminderScheduler.cancelForSchedule(context, it) },
+                scheduleActive = { MedicationReminderScheduler.scheduleAll(context) },
             )
         }
     }

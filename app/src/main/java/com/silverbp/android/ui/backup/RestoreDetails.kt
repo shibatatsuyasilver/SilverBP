@@ -227,6 +227,7 @@ private fun typeLabel(type: SyncEntityType): Int = when (type) {
     SyncEntityType.BP_READING -> R.string.restore_type_bp
     SyncEntityType.USER_PROFILE -> R.string.restore_type_profile
     SyncEntityType.MEDICATION -> R.string.restore_type_medication
+    SyncEntityType.MEDICATION_REVISION -> R.string.medication_changes
     SyncEntityType.MEDICATION_SCHEDULE -> R.string.restore_type_schedule
     SyncEntityType.TAG -> R.string.restore_type_tag
     SyncEntityType.READING_TAG -> R.string.restore_type_reading_tag

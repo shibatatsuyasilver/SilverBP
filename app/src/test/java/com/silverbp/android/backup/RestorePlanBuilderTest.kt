@@ -2,8 +2,10 @@ package com.silverbp.android.backup
 
 import com.silverbp.android.backup.BackupManager.ImportMode
 import com.silverbp.android.backup.RestoreDecision.*
+import com.silverbp.android.core.db.TombstoneEntity
 import com.silverbp.android.sync.RestoreVersions
 import com.silverbp.android.sync.SettingsKvSyncMapper
+import com.silverbp.android.sync.toSyncRecord
 import com.silverbp.android.sync.engine.Hlc
 import com.silverbp.android.sync.engine.SyncEntityType.*
 import com.silverbp.android.sync.engine.SyncRecord
@@ -22,6 +24,20 @@ class RestorePlanBuilderTest {
         BP_READING, id, Hlc.of(at, 0, 1), null,
         mapOf(1 to SyncValue.Int64(120), 2 to SyncValue.Int64(80), 17 to SyncValue.Text(member)),
     )
+
+    private val medication = SyncRecord(MEDICATION, "med", Hlc.of(5, 0, 1), null, mapOf(
+        1 to SyncValue.Text("Example"), 2 to SyncValue.Text("current"), 4 to SyncValue.Text("backup"),
+    ))
+    private val revision = SyncRecord(MEDICATION_REVISION, "rx", Hlc.of(5, 0, 1), null, mapOf(
+        1 to SyncValue.Text("med"), 2 to SyncValue.Text("Example"), 3 to SyncValue.Text("earlier"),
+        4 to SyncValue.Text("medication"), 5 to SyncValue.Text("[]"), 6 to SyncValue.Int64(1),
+        8 to SyncValue.Text("ACTIVE"), 9 to SyncValue.Text("START"),
+        11 to SyncValue.Int64(1), 12 to SyncValue.Int64(5),
+    ))
+    private val dose = SyncRecord(MEDICATION_DOSE, "entry", Hlc.of(6, 0, 1), null, mapOf(
+        1 to SyncValue.Int64(1), 2 to SyncValue.Text("med"), 3 to SyncValue.Int64(8),
+        4 to SyncValue.Bool(true), 5 to SyncValue.Int64(6), 8 to SyncValue.Text("rx"),
+    ))
 
     private suspend fun plan(
         backup: RestoreTestBackup,
@@ -71,6 +87,64 @@ class RestorePlanBuilderTest {
         assertEquals(6, replace.total(Insert))
         assertEquals(0, replace.total(KeepNewerLocal))
         assertEquals(Hlc.ZERO, data.clock.lastSeen)
+    }
+
+    @Test fun prescriptionSnapshotsAreOrderedBeforeLinkedDosesAndVerifiedInBothModes() = runTest {
+        val data = RestoreTestBackup(listOf(dose, revision, medication, member("backup")), schema = 26)
+        val previews = plan(data)
+        for (mode in ImportMode.entries) {
+            val summary = previews.forMode(mode)
+            assertEquals(26, summary.schemaVersion)
+            assertTrue(summary.canRestore)
+            assertEquals(1, summary.recordCounts[MEDICATION_REVISION])
+            assertEquals(mapOf(Insert to 1), summary.counts[MEDICATION_REVISION])
+            assertEquals(mapOf(Insert to 1), summary.counts[MEDICATION_DOSE])
+            val result = RestoreResult(
+                mode = mode, counts = summary.counts, memberMappings = summary.memberMappings, careGrantCount = 2,
+            )
+            summary.verifyRoomResult(result)
+            assertThrows(StaleRestorePreviewException::class.java) {
+                summary.verifyRoomResult(result.copy(counts = result.counts - MEDICATION_REVISION))
+            }
+        }
+        val repeat = plan(data, listOf(member("backup"), medication, revision, dose))
+        assertEquals(mapOf(Duplicate to 1), repeat.merge.counts[MEDICATION_REVISION])
+        assertEquals(mapOf(Duplicate to 1), repeat.merge.counts[MEDICATION_DOSE])
+        val invalid = revision.copy(payload = revision.payload + (5 to SyncValue.Text("bad schedule")))
+        val invalidPlan = plan(RestoreTestBackup(listOf(member("backup"), medication, invalid, dose), schema = 26))
+        assertEquals(2, invalidPlan.merge.total(SkipInvalid))
+        assertFalse(invalidPlan.replace.canRestore)
+    }
+
+    @Test fun schema25KeepsLegacyDosesAndWarnsOfSnapshotLossOnlyForReplacement() = runTest {
+        val old = RestoreTestBackup(listOf(member("backup"), medication, dose.copy(payload = dose.payload - 8)))
+        val previews = plan(old, listOf(member("backup"), medication, revision))
+        assertTrue(previews.replace.canRestore)
+        assertEquals(25, previews.replace.schemaVersion)
+        assertEquals(1, previews.replace.removedByReplace[MEDICATION_REVISION])
+        assertEquals(mapOf(Insert to 1), previews.replace.counts[MEDICATION_DOSE])
+        assertTrue(previews.merge.removedByReplace.isEmpty())
+        assertEquals(mapOf(Insert to 1), previews.merge.counts[MEDICATION_DOSE])
+        assertFalse(MEDICATION_REVISION in previews.merge.counts)
+    }
+
+    @Test fun explicitErasureCountsCascadesAndBlocksStaleChildRecords() = runTest {
+        val schedule = SyncRecord(MEDICATION_SCHEDULE, "slot", medication.hlc, null, mapOf(1 to SyncValue.Text("med")))
+        val marker = requireNotNull(TombstoneEntity(
+            "medication", "med", Hlc.of(10, 0, 1).packed, 10, permanentDelete = true,
+        ).toSyncRecord())
+        val data = RestoreTestBackup(listOf(member("backup"), marker, dose, revision, schedule), schema = 26)
+        val previews = plan(data, listOf(member("backup"), medication, schedule, revision, dose))
+        assertEquals(mapOf(Delete to 1), previews.merge.counts[MEDICATION])
+        assertEquals(mapOf(MEDICATION_DOSE to 1, MEDICATION_REVISION to 1, MEDICATION_SCHEDULE to 1),
+            previews.merge.cascadeDeletes)
+        assertEquals(3, previews.merge.total(KeepNewerLocal))
+        assertEquals(1, previews.replace.total(RecordTombstone))
+        assertTrue(previews.replace.canRestore)
+        val legacy = RestoreTestBackup(listOf(member("backup"), marker.copy(payload = emptyMap())), schema = 23)
+        val legacyMerge = plan(legacy, listOf(member("backup"), medication, schedule, revision, dose)).merge
+        assertEquals(mapOf(Update to 1), legacyMerge.counts[MEDICATION])
+        assertTrue(legacyMerge.cascadeDeletes.isEmpty())
     }
 
     @Test fun preMemberBackupNeedsNoSyntheticOwnerDuringPreview() = runTest {

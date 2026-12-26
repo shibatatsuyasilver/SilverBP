@@ -10,6 +10,14 @@ import org.junit.Test
 class ProtocolCodecTest {
 
     @Test
+    fun prescription_history_capability_is_opt_in_and_absent_on_old_hellos() {
+        val old = ProtocolMessage.Hello("device-a", Hlc.ZERO)
+        val current = old.copy(supportsPrescriptionHistory = true)
+        assertEquals(old, ProtocolCodec.decode(ProtocolCodec.encode(old)))
+        assertEquals(current, ProtocolCodec.decode(ProtocolCodec.encode(current)))
+    }
+
+    @Test
     fun decode_skips_unknown_envelope_keys() {
         val expectedHlc = Hlc.of(physicalMs = 1_700_000_000_000L, logical = 0, nodeId = 1L)
         val w = CborWriter()

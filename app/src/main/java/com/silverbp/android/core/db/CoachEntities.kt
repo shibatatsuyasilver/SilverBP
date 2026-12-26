@@ -118,4 +118,7 @@ data class MedicationDoseEntity(
     val taken: Boolean,
     val updatedAt: Long,
     val hlcUpdatedAt: String = "0",
+    /** Null explicitly denotes a legacy log with no historical prescription snapshot.
+     * A soft reference allows out-of-order sync. Resolve only within the same medication. */
+    val revisionId: String? = null,
 )

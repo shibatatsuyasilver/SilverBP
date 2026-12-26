@@ -10,8 +10,25 @@
     <string name="bp_quality_body">這次與 10 分鐘內前一筆讀數相差超過 10 mmHg。請確認姿勢與壓脈帶，至少間隔 1 分鐘後再量一次。這是讀數一致性提醒，不作診斷；仍可保留這筆紀錄。</string>
     <string name="bp_quality_remeasure">返回重測</string>
     <string name="bp_quality_save_anyway">仍要儲存</string>
-    <string name="visit_summary_pdf">分享單頁 PDF</string>
+    <string name="visit_summary_pdf">分享 PDF</string>
     <string name="visit_summary_share_error">無法分享摘要，請重試。</string>
     <string name="bp_quality_comparison">前次：%1$d/%2$d mmHg；差值（收縮壓／舒張壓）：%3$d/%4$d mmHg。</string>
     <string name="bp_quality_too_soon">兩次量測間隔未滿 1 分鐘，請先休息再量測。你仍可儲存此筆讀數。</string>
+    <string name="visit_med_changes">處方異動歷程</string>
+    <string name="visit_med_start">開始用藥</string>
+    <string name="visit_med_dose">劑量異動</string>
+    <string name="visit_med_schedule">排程異動</string>
+    <string name="visit_med_both">劑量與排程異動</string>
+    <string name="visit_med_pause">暫停</string>
+    <string name="visit_med_resume">恢復用藥</string>
+    <string name="visit_med_stop">停用</string>
+    <string name="visit_med_edit">處方異動</string>
+    <string name="visit_med_daily">每天</string>
+    <string name="visit_med_off">（關閉）</string>
+    <string name="visit_med_no_schedule">無提醒</string>
+    <string name="visit_med_logs">用藥與服藥紀錄</string>
+    <string name="visit_med_legacy">舊版資料 · 歷史劑量不明</string>
+    <string name="report_med_records">處方異動 %1$d 筆 · 服藥紀錄 %2$d 筆</string>
+    <string name="visit_med_after_stop">晚於填報的停用日期</string>
+    <string name="visit_med_current">目前劑量</string>
 </resources>

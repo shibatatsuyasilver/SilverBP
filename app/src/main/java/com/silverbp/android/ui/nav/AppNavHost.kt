@@ -72,6 +72,7 @@ import com.silverbp.android.ui.coach.CoachWeeklyPlanScreen
 import com.silverbp.android.ui.coach.CoachWeeklyReportScreen
 import com.silverbp.android.ui.coach.MedicationEditScreen
 import com.silverbp.android.ui.coach.MedicationManageScreen
+import com.silverbp.android.ui.coach.MedicationTimelineScreen
 import com.silverbp.android.ui.confirm.ConfirmGlucoseScreen
 import com.silverbp.android.ui.confirm.ConfirmReadingScreen
 import com.silverbp.android.ui.confirm.ConfirmWeightScreen
@@ -633,6 +634,15 @@ fun AppNavHost() {
                 onClose = { rootNav.popBackStack() },
                 onAddNew = { rootNav.navigate(Routes.COACH_EDIT_MEDICATION_NEW) },
                 onEdit = { id -> rootNav.navigate(Routes.coachEditMedication(id)) },
+                onTimeline = { id -> rootNav.navigate(Routes.medicationTimeline(id)) },
+            )
+        }
+        composable(
+            Routes.MEDICATION_TIMELINE,
+            arguments = listOf(navArgument(Routes.ARG_MEDICATION_ID) { type = NavType.StringType }),
+        ) {
+            MedicationTimelineScreen(
+                onClose = { rootNav.popBackStack() },
             )
         }
         composable(Routes.COACH_EDIT_MEDICATION_NEW) {

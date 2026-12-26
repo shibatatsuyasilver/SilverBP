@@ -14,6 +14,7 @@ import com.silverbp.android.core.db.FoodLogDao
 import com.silverbp.android.core.db.LocalSyncMutationDao
 import com.silverbp.android.core.db.MedicationDao
 import com.silverbp.android.core.db.MedicationDoseDao
+import com.silverbp.android.core.db.MedicationRevisionDao
 import com.silverbp.android.core.db.MedicationScheduleDao
 import com.silverbp.android.core.db.SleepDao
 import com.silverbp.android.core.db.StrengthWorkoutDao
@@ -39,7 +40,7 @@ internal fun selectRecordsSince(
     limit: Int,
 ): List<SyncRecord> {
     if (limit <= 0) return emptyList()
-    return candidates
+    val prefix = candidates
         .asSequence()
         .filter { it.record.hlc > peerLastHlcSeen }
         // SELECT by HLC ascending (NOT dependencyRank) so the limit cut stays
@@ -56,9 +57,17 @@ internal fun selectRecordsSince(
                 .thenBy { it.record.type.tag }
                 .thenBy { it.record.pk },
         )
-        .take(limit)
+        .take(if (limit == Int.MAX_VALUE) limit else limit + 1)
         .toList()
-        .toDependencyOrderedRecords()
+    if (prefix.size <= limit) return prefix.toDependencyOrderedRecords()
+
+    // One prescription edit stamps its parent, revision and schedule rows
+    // together. A scalar watermark cannot represent part of that HLC group.
+    val nextHlc = prefix[limit].record.hlc
+    var end = limit
+    while (end > 0 && prefix[end - 1].record.hlc == nextHlc) end--
+    require(end > 0) { "A single sync change exceeds the record limit" }
+    return prefix.subList(0, end).toDependencyOrderedRecords()
 }
 
 private fun List<SyncCandidate>.toDependencyOrderedRecords(): List<SyncRecord> =
@@ -77,6 +86,7 @@ private fun dependencyRank(type: SyncEntityType): Int = when (type) {
     SyncEntityType.BP_READING -> 10
     SyncEntityType.EXERCISE_SESSION -> 20
     SyncEntityType.MEDICATION -> 30
+    SyncEntityType.MEDICATION_REVISION -> 35
     SyncEntityType.MEDICATION_SCHEDULE -> 40
     SyncEntityType.MEDICATION_DOSE -> 50
     SyncEntityType.DAILY_STEP_LOG -> 60
@@ -215,6 +225,8 @@ class CombinedRoomSyncSource(
     // Local HLC repair for pre-sync rows. Optional for legacy unit tests; wired
     // in production so minted HLCs are persisted instead of being transient.
     private val localSyncDao: LocalSyncMutationDao? = null,
+    private val medicationRevisionDao: MedicationRevisionDao,
+    private val medicationRevisionMapper: MedicationRevisionSyncMapper,
 ) : SyncRecordSource {
 
     override suspend fun recordsSince(
@@ -278,6 +290,16 @@ class CombinedRoomSyncSource(
                     hlcFor(med.hlcUpdatedAt) { localSyncDao?.stampMedicationHlc(med.id, it.packed) },
                 ),
                 dependencyRank = 30,
+            )
+        }
+
+        for (revision in medicationRevisionDao.all()) {
+            val hlc = hlcFor(revision.hlcUpdatedAt) {
+                localSyncDao?.stampMedicationRevisionHlc(revision.id, it.packed)
+            }
+            candidates += SyncCandidate(
+                medicationRevisionMapper.encode(revision, hlc),
+                dependencyRank(SyncEntityType.MEDICATION_REVISION),
             )
         }
 
@@ -526,17 +548,8 @@ class CombinedRoomSyncSource(
 
         if (syncDao != null) {
             for (t in syncDao.tombstonesSince(peerLastHlcSeen.packed)) {
-                val type = SyncEntityType.entries.firstOrNull { it.tableName == t.entityType } ?: continue
-                candidates += SyncCandidate(
-                    SyncRecord(
-                        type = type,
-                        pk = t.pk,
-                        hlc = Hlc(t.hlc),
-                        deletedAt = t.deletedAt,
-                        payload = emptyMap(),
-                    ),
-                    dependencyRank = dependencyRank(type),
-                )
+                val record = t.toSyncRecord() ?: continue
+                candidates += SyncCandidate(record, dependencyRank(record.type))
             }
         }
 
@@ -592,6 +605,9 @@ class CombinedRoomSyncSource(
         // 3. medication
         for (med in medicationDao.observeAll().first()) {
             out += medicationMapper.encode(med, hlcFor(med.hlcUpdatedAt))
+        }
+        for (revision in medicationRevisionDao.all()) {
+            out += medicationRevisionMapper.encode(revision, hlcFor(revision.hlcUpdatedAt))
         }
 
         // 4. medication_schedule
@@ -709,15 +725,7 @@ class CombinedRoomSyncSource(
         if (syncDao != null) {
             val tombstones = syncDao.tombstonesSince("0".repeat(32))
             for (t in tombstones) {
-                val type = SyncEntityType.entries.firstOrNull { it.tableName == t.entityType }
-                    ?: continue // 未知 type — 跳過(forward-compat).
-                out += SyncRecord(
-                    type = type,
-                    pk = t.pk,
-                    hlc = Hlc(t.hlc),
-                    deletedAt = t.deletedAt,
-                    payload = emptyMap(),
-                )
+                out += t.toSyncRecord() ?: continue
             }
         }
 
@@ -779,6 +787,7 @@ class CombinedRoomSyncSink(
     // production wirings (ServiceLocator backup + PairingViewModel LAN) supply
     // it.
     private val syncDao: SyncDao? = null,
+    private val medicationRevisionMapper: MedicationRevisionSyncMapper,
 ) : SyncRecordSink {
     private val perTypeCount = java.util.concurrent.ConcurrentHashMap<SyncEntityType, Int>()
 
@@ -790,7 +799,10 @@ class CombinedRoomSyncSink(
         val decision = versions.decide(record)
         if (!decision.writesData) return decision
         if (record.type == SyncEntityType.MEDICATION_DOSE) {
-            medicationDoseMapper.save(record, versions.doseId(record))
+            val id = versions.doseId(record)
+            medicationDoseMapper.save(record, id, versions.doseRevision(id))
+        } else if (record.type == SyncEntityType.MEDICATION_REVISION) {
+            medicationRevisionMapper.insertForRestore(record)
         } else if (dispatch(record) == null) {
             return RestoreDecision.SkipUnsupported
         }
@@ -805,6 +817,7 @@ class CombinedRoomSyncSink(
             SyncEntityType.EXERCISE_SESSION -> exerciseSessionMapper.apply(record)
             SyncEntityType.ROUTE_POINT -> routePointMapper.apply(record)
             SyncEntityType.MEDICATION -> medicationMapper.apply(record)
+            SyncEntityType.MEDICATION_REVISION -> medicationRevisionMapper.apply(record)
             SyncEntityType.MEDICATION_SCHEDULE -> medicationScheduleMapper.apply(record)
             SyncEntityType.MEDICATION_DOSE -> medicationDoseMapper.apply(record)
             SyncEntityType.DAILY_STEP_LOG -> dailyStepLogMapper.apply(record)

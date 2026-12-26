@@ -32,7 +32,7 @@ class Migration22To23Test {
         }
         // Reopen the migrated database with the current Room implementation.
         val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), SilverBpDatabase::class.java, name)
-            .addMigrations(MIGRATION_23_24, MIGRATION_24_25).build()
+            .addMigrations(MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26).build()
         try {
             val row = CareGrantEntity("g", null, "owner", "{}", false, false, "0", null)
             db.careGrantDao().upsert(row)

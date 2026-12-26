@@ -19,6 +19,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         BpReadingEntity::class,
         UserProfileEntity::class,
         MedicationEntity::class,
+        MedicationRevisionEntity::class,
         TagEntity::class,
         ReadingTagCrossRef::class,
         ExerciseSessionEntity::class,
@@ -63,6 +64,7 @@ abstract class SilverBpDatabase : RoomDatabase() {
     abstract fun bpDao(): BpDao
     abstract fun userProfileDao(): UserProfileDao
     abstract fun medicationDao(): MedicationDao
+    abstract fun medicationRevisionDao(): MedicationRevisionDao
     abstract fun medicationScheduleDao(): MedicationScheduleDao
     abstract fun tagDao(): TagDao
     abstract fun exerciseDao(): ExerciseDao
@@ -84,7 +86,7 @@ abstract class SilverBpDatabase : RoomDatabase() {
     abstract fun careGrantDao(): CareGrantDao
 
     companion object {
-        const val VERSION = 25
+        const val VERSION = 26
         const val DB_NAME = "silverbp.db"
         private const val TAG = "SilverBpDatabase"
 
@@ -1203,6 +1205,45 @@ internal val MIGRATION_24_25: Migration = object : Migration(24, 25) {
     }
 }
 
+/**
+ * Historical prescriptions cannot be reconstructed from the last live row.
+ * Leave existing start dates and revision links unknown, even for active medications.
+ */
+internal val MIGRATION_25_26: Migration = object : Migration(25, 26) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE medication ADD COLUMN startedAt INTEGER")
+        db.execSQL("ALTER TABLE medication ADD COLUMN pausedAt INTEGER")
+        db.execSQL("ALTER TABLE medication ADD COLUMN currentRevisionId TEXT")
+        db.execSQL("ALTER TABLE medication_dose ADD COLUMN revisionId TEXT")
+        db.execSQL("ALTER TABLE tombstone ADD COLUMN permanentDelete INTEGER NOT NULL DEFAULT 0")
+        db.execSQL(
+            """
+            CREATE TABLE medication_revision (
+                id TEXT NOT NULL PRIMARY KEY,
+                medicationId TEXT NOT NULL,
+                name TEXT NOT NULL,
+                dose TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                schedulesJson TEXT NOT NULL,
+                startedAt INTEGER,
+                discontinuedAt INTEGER,
+                status TEXT NOT NULL,
+                changeType TEXT NOT NULL,
+                reason TEXT,
+                effectiveAt INTEGER NOT NULL,
+                recordedAt INTEGER NOT NULL,
+                hlcUpdatedAt TEXT NOT NULL,
+                FOREIGN KEY(medicationId) REFERENCES medication(id) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            "CREATE INDEX index_medication_revision_medicationId_effectiveAt " +
+                "ON medication_revision (medicationId, effectiveAt)",
+        )
+    }
+}
+
 /** One chain for both production database factories and full-upgrade validation. */
 internal val ALL_MIGRATIONS = arrayOf(
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
@@ -1210,5 +1251,5 @@ internal val ALL_MIGRATIONS = arrayOf(
     MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
     MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17,
     MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21,
-    MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25,
+    MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26,
 )

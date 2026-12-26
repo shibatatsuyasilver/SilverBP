@@ -22,6 +22,8 @@ internal class RestoreVersions {
     private val live = mutableMapOf<SyncEntityType, MutableMap<String, String>>()
     private val tombstones = mutableMapOf<SyncEntityType, MutableMap<String, String>>()
     private val doses = DoseIndex()
+    private val doseRevisions = mutableMapOf<String, String>()
+    private val erased = mutableSetOf<String>()
     private val discontinued = mutableSetOf<String>()
     private val scheduleParents = mutableMapOf<String, String>()
     private val owners = mutableSetOf<String>()
@@ -65,7 +67,7 @@ internal class RestoreVersions {
         if (record.payload.isEmpty() || !record.hasRequiredFields()) return SkipInvalid
         // These mappers skip empty parent keys, or throw for an absent parent.
         val parent = when (type) {
-            MEDICATION_SCHEDULE, MEDICATION_DOSE -> MEDICATION
+            MEDICATION_SCHEDULE, MEDICATION_DOSE, MEDICATION_REVISION -> MEDICATION
             ROUTE_POINT -> EXERCISE_SESSION
             SET_LOG -> STRENGTH_WORKOUT_SESSION
             COACH_TASK -> COACH_PLAN
@@ -74,10 +76,18 @@ internal class RestoreVersions {
         }
         if (parent != null) {
             val parentId = record.text(if (type == MEDICATION_DOSE) 2 else 1)
+            if (parent == MEDICATION && parentId in erased && parentId !in ids(parent)) return KeepNewerLocal
             if (parentId.isBlank() || parentId !in ids(parent)) return SkipInvalid
+            if (type == MEDICATION_DOSE && local != null && id !in byParent[type]?.get(parentId).orEmpty()) {
+                return SkipInvalid
+            }
+            val revision = record.text(8)
+            if (type == MEDICATION_DOSE && revision.isNotBlank() &&
+                revision !in byParent[MEDICATION_REVISION]?.get(parentId).orEmpty()
+            ) return SkipInvalid
         }
-        // AchievementDao uses INSERT OR IGNORE even if the incoming HLC is newer.
-        if (type == ACHIEVEMENT && local != null) return Duplicate
+        // Neither achievement nor prescription snapshots can overwrite existing IDs.
+        if ((type == ACHIEVEMENT || type == MEDICATION_REVISION) && local != null) return Duplicate
         return if (local == null) Insert else Update
     }
 
@@ -89,7 +99,7 @@ internal class RestoreVersions {
             BP_READING, GLUCOSE_READING, WEIGHT_LOG, FOOD_LOG, EXERCISE_SESSION,
             STRENGTH_WORKOUT_SESSION -> remove
             MEMBER -> if (record.pk in owners) SkipInvalid else remove
-            MEDICATION -> if (exists) Update else RecordTombstone
+            MEDICATION -> if (record.erasesMedication) remove else if (exists) Update else RecordTombstone
             MEDICATION_SCHEDULE -> {
                 // A paired v23 medication/schedule delete is a discontinuation in v24+.
                 val parent = scheduleParents[record.pk]
@@ -103,11 +113,14 @@ internal class RestoreVersions {
     internal fun doseId(record: SyncRecord): String =
         record.doseIdentity()?.let { doses.match(record.pk, it) } ?: record.pk
 
+    internal fun doseRevision(id: String) = doseRevisions[id]
+
     fun accept(record: SyncRecord, decision: RestoreDecision) {
         if (!decision.writesData) return
         val type = record.type
         val id = record.pk
         if (decision == Delete || decision == RecordTombstone) {
+            if (record.erasesMedication) erased.add(id)
             if (type != CHAT_SESSION && type != CHAT_MESSAGE) {
                 tombstones.getOrPut(type) { HashMap() }[id] = record.hlc.packed
             }
@@ -118,14 +131,22 @@ internal class RestoreVersions {
         val version = if (type == CHAT_SESSION || type == CHAT_MESSAGE) record.chatDigest() else record.hlc.packed
         live.getOrPut(type) { HashMap() }[localId] = version
         when (type) {
-            MEDICATION_DOSE -> doses.put(localId, requireNotNull(record.doseIdentity()))
+            MEDICATION_DOSE -> {
+                val key = requireNotNull(record.doseIdentity())
+                doses.put(localId, key)
+                link(type, key.medicationId, localId)
+                record.text(8).takeIf { it.isNotBlank() }?.let { doseRevisions.putIfAbsent(localId, it) }
+            }
             MEDICATION -> when {
                 record.isTombstone || record.payload[5] is SyncValue.Int64 -> discontinued.add(id)
                 5 in record.payload -> discontinued.remove(id)
             }
-            MEDICATION_SCHEDULE -> if (!record.isTombstone) scheduleParents[id] = record.text(1)
+            MEDICATION_SCHEDULE -> if (!record.isTombstone) {
+                scheduleParents[id] = record.text(1)
+                link(type, record.text(1), id)
+            }
             MEMBER -> if ((record.payload[2] as? SyncValue.Bool)?.value == true) owners.add(id)
-            CHAT_MESSAGE, ROUTE_POINT, SET_LOG -> link(type, record.text(1), id)
+            CHAT_MESSAGE, ROUTE_POINT, SET_LOG, MEDICATION_REVISION -> link(type, record.text(1), id)
             else -> Unit
         }
     }
@@ -142,18 +163,32 @@ internal class RestoreVersions {
         live[type]?.remove(id)
         if (type == MEDICATION_SCHEDULE) scheduleParents.remove(id)
         byChild[type]?.remove(id)?.remove(id)
-        val child = when (type) {
-            CHAT_SESSION -> CHAT_MESSAGE
-            EXERCISE_SESSION -> ROUTE_POINT
-            STRENGTH_WORKOUT_SESSION -> SET_LOG
-            BP_READING -> READING_TAG
-            else -> return
+        when (type) {
+            CHAT_SESSION -> cascade(CHAT_MESSAGE, id)
+            EXERCISE_SESSION -> cascade(ROUTE_POINT, id)
+            STRENGTH_WORKOUT_SESSION -> cascade(SET_LOG, id)
+            BP_READING -> cascade(READING_TAG, id)
+            MEDICATION -> {
+                discontinued.remove(id)
+                cascade(MEDICATION_SCHEDULE, id)
+                cascade(MEDICATION_DOSE, id)
+                cascade(MEDICATION_REVISION, id)
+            }
+            else -> Unit
         }
+    }
+
+    private fun cascade(child: SyncEntityType, id: String) {
         val removed = byParent[child]?.remove(id) ?: return
         if (removed.isEmpty()) return
         removed.forEach {
             live[child]?.remove(it)
             byChild[child]?.remove(it)
+            if (child == MEDICATION_SCHEDULE) scheduleParents.remove(it)
+            if (child == MEDICATION_DOSE) {
+                doses.remove(it)
+                doseRevisions.remove(it)
+            }
         }
         cascades[child] = (cascades[child] ?: 0) + removed.size
     }
@@ -167,6 +202,12 @@ internal class RestoreVersions {
             else -> row.text("hlcUpdatedAt")
         }
         live.getOrPut(type) { HashMap() }[id] = version
+        if (type == MEDICATION_SCHEDULE || type == MEDICATION_REVISION || type == MEDICATION_DOSE) {
+            link(type, row.text("medicationId"), id)
+        }
+        if (type == MEDICATION_DOSE) {
+            row.text("revisionId").takeIf { it.isNotBlank() }?.let { doseRevisions[id] = it }
+        }
         when (type) {
             MEMBER -> if (row.text("isOwner") == "1") owners.add(id)
             MEDICATION -> if (!row.isNull(row.getColumnIndexOrThrow("discontinuedAt"))) discontinued.add(id)
@@ -221,6 +262,9 @@ internal class RestoreVersions {
             scan("tombstone") { row ->
                 val type = byTable[row.text("entityType")] ?: return@scan
                 versions.tombstones.getOrPut(type) { HashMap() }[row.text("pk")] = row.text("hlc")
+                if (type == MEDICATION && row.text("permanentDelete") == "1") {
+                    versions.erased.add(row.text("pk"))
+                }
             }
             scan("care_grant") {}
             versions.initialCounts = versions.live.mapValues { it.value.size }
@@ -244,6 +288,7 @@ private fun SyncRecord.hasRequiredFields(): Boolean = when (type) {
         else -> false
     }
     MEDICATION -> payload[1] is SyncValue.Text
+    MEDICATION_REVISION -> MedicationRevisionSyncMapper.decode(this) != null
     else -> true
 }
 
@@ -273,11 +318,16 @@ private class DoseIndex {
 
     private fun DoseIdentity.scheduleKey() = scheduleId?.let { Triple(dayStart, medicationId, it) }
 
-    fun put(id: String, key: DoseIdentity) {
-        byId.put(id, key)?.let { previous ->
+    fun remove(id: String) {
+        byId.remove(id)?.let { previous ->
             previous.scheduleKey()?.let { bySchedule[it]?.remove(id) }
             byTime[previous.copy(scheduleId = null)]?.remove(id)
         }
+    }
+
+    fun put(id: String, key: DoseIdentity) {
+        remove(id)
+        byId[id] = key
         key.scheduleKey()?.let { bySchedule.getOrPut(it) { ArrayList(1) }.add(id) }
         byTime.getOrPut(key.copy(scheduleId = null)) { ArrayList(1) }.add(id)
     }

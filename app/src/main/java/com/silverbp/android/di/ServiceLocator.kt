@@ -11,6 +11,7 @@ import com.silverbp.android.coach.CoachEngine
 import com.silverbp.android.coach.CoachNarrator
 import com.silverbp.android.coach.CoachRepository
 import com.silverbp.android.coach.ExerciseRepoSummaryProvider
+import com.silverbp.android.coach.MedicationHistoryRepository
 import com.silverbp.android.coach.MedicationReminderScheduler
 import com.silverbp.android.coach.MedicationRepository
 import com.silverbp.android.coach.TodayExerciseTaskGenerator
@@ -73,6 +74,7 @@ import com.silverbp.android.sync.SettingsKvSyncMapper
 import com.silverbp.android.sync.SleepLogSyncMapper
 import com.silverbp.android.sync.ExerciseSessionSyncMapper
 import com.silverbp.android.sync.MedicationDoseSyncMapper
+import com.silverbp.android.sync.MedicationRevisionSyncMapper
 import com.silverbp.android.sync.MedicationScheduleSyncMapper
 import com.silverbp.android.sync.MedicationSyncMapper
 import com.silverbp.android.sync.MemberSyncMapper
@@ -360,16 +362,23 @@ object ServiceLocator {
             doses = database.medicationDoseDao(),
             medicationSchedules = database.medicationScheduleDao(),
             medications = database.medicationDao(),
+            revisions = database.medicationRevisionDao(),
+            medicationHistory = medicationHistoryRepository,
             localSync = localSyncWriter,
         )
     }
 
-    val medicationRepository: MedicationRepository by SilverBpDatabase.generationLazy {
+    val medicationRepository: MedicationRepository
+        get() = medicationHistoryRepository
+
+    val medicationHistoryRepository: MedicationHistoryRepository by SilverBpDatabase.generationLazy {
         val db = database
         val members = memberRepository
         val currentMember = currentMemberStore
-        MedicationRepository(
+        MedicationHistoryRepository(
             medications = db.medicationDao(),
+            doses = db.medicationDoseDao(),
+            revisions = db.medicationRevisionDao(),
             schedules = db.medicationScheduleDao(),
             currentMemberId = { currentMember.current() },
             ownerMemberId = { members.ownerId() },
@@ -377,6 +386,7 @@ object ServiceLocator {
             writeTombstone = { db.localSyncMutationDao().upsertTombstone(it) },
             inTransaction = { block -> db.withGatedTransaction { block() } },
             cancelReminder = { MedicationReminderScheduler.cancelForSchedule(context, it) },
+            reschedule = { MedicationReminderScheduler.rescheduleForMedication(context, it) },
         )
     }
 
@@ -433,6 +443,9 @@ object ServiceLocator {
 
     val medicationScheduleSyncMapper: MedicationScheduleSyncMapper
         get() = syncModule.medicationScheduleSyncMapper
+
+    val medicationRevisionSyncMapper: MedicationRevisionSyncMapper
+        get() = syncModule.medicationRevisionSyncMapper
 
     val medicationDoseSyncMapper: MedicationDoseSyncMapper
         get() = syncModule.medicationDoseSyncMapper

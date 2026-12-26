@@ -25,12 +25,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,12 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.silverbp.android.R
-import com.silverbp.android.coach.DayOfWeekMask
-import com.silverbp.android.coach.MedicationActionReceiver
-import com.silverbp.android.core.db.MedicationDoseEntity
-import com.silverbp.android.core.db.MedicationEntity
 import com.silverbp.android.core.db.MedicationKind
-import com.silverbp.android.core.db.MedicationScheduleEntity
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.CheckCircle
@@ -53,24 +45,13 @@ import com.silverbp.android.ui.components.ReadingStatusLabel
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.theme.AppSpacing
 import com.silverbp.android.ui.theme.ForgePrimary
+import com.silverbp.android.ui.today.TodayMedDose
+import com.silverbp.android.ui.today.deriveTodayDoses
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.launch
 
-private data class TodayDose(
-    val medication: MedicationEntity,
-    val schedule: MedicationScheduleEntity,
-    val dayStart: Long,
-) {
-    val doseId: String get() = MedicationActionReceiver.doseId(dayStart, schedule.id)
-}
-
-/**
- * Today's scheduled doses, one row per (medication × schedule) firing planned
- * for today's day-of-week. Switch toggles persist [MedicationDoseEntity] under
- * a deterministic id ([MedicationActionReceiver.doseId]) so a notification's
- * "Mark as taken" action and this in-app Switch operate on the same row.
- */
+/** Use the same schedule matching, legacy labels and dose identity as the Today card. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CoachLogMedicationScreen(onClose: () -> Unit, onManage: () -> Unit) {
@@ -84,31 +65,22 @@ fun CoachLogMedicationScreen(onClose: () -> Unit, onManage: () -> Unit) {
 
     val currentMemberId by currentMemberStore.flow.collectAsStateWithLifecycle(initialValue = "")
     val meds by remember(medicationRepo, currentMemberId) {
-        medicationRepo.observeForMember(currentMemberId)
+        medicationRepo.observeHistoryForMember(currentMemberId)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
     val schedules by remember(medicationRepo, currentMemberId) {
         medicationRepo.observeSchedulesForMember(currentMemberId)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val doses by coachRepo.observeDosesForDay(dayStart).collectAsStateWithLifecycle(initialValue = emptyList())
+    val revisions by remember(medicationRepo, currentMemberId, dayStart) {
+        medicationRepo.observeDoseRevisions(currentMemberId, dayStart)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val doses by remember(dayStart) {
+        coachRepo.observeDosesForDay(dayStart)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
 
-    val todayDoses = remember(meds, schedules, dayStart, today) {
-        val medsById = meds.associateBy { it.id }
-        schedules
-            .asSequence()
-            .filter { it.enabled }
-            .filter { DayOfWeekMask.contains(it.daysOfWeekMask, today.dayOfWeek) }
-            .mapNotNull { sched ->
-                val med = medsById[sched.medicationId] ?: return@mapNotNull null
-                TodayDose(med, sched, dayStart)
-            }
-            .sortedWith(
-                compareBy(
-                    { it.schedule.hour },
-                    { it.schedule.minute },
-                    { it.medication.name },
-                ),
-            )
-            .toList()
+    val todayDoses = remember(currentMemberId, meds, schedules, doses, revisions, dayStart, today) {
+        deriveTodayDoses(
+            meds.filter { it.memberId == currentMemberId }, schedules, doses, today, dayStart, revisions,
+        )
     }
 
     Scaffold(
@@ -168,28 +140,12 @@ fun CoachLogMedicationScreen(onClose: () -> Unit, onManage: () -> Unit) {
                     ),
                     verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
                 ) {
-                    items(todayDoses, key = { it.doseId }) { row ->
-                        val taken = doses.firstOrNull { it.id == row.doseId }?.taken ?: false
-                        DoseRow(
-                            row = row,
-                            taken = taken,
-                            onChange = { takenNow ->
-                                scope.launch {
-                                    coachRepo.upsertDose(
-                                        MedicationDoseEntity(
-                                            id = row.doseId,
-                                            dayStart = row.dayStart,
-                                            medicationId = row.medication.id,
-                                            scheduledHour = row.schedule.hour,
-                                            scheduledMinute = row.schedule.minute,
-                                            scheduleId = row.schedule.id,
-                                            taken = takenNow,
-                                            updatedAt = System.currentTimeMillis(),
-                                        )
-                                    )
-                                }
-                            },
-                        )
+                    items(todayDoses, key = { it.id }) { row ->
+                        DoseRow(row) { taken ->
+                            scope.launch {
+                                coachRepo.upsertDose(row.toLog(taken, System.currentTimeMillis()))
+                            }
+                        }
                     }
                 }
             }
@@ -234,14 +190,11 @@ private fun EmptyState(
 
 @Composable
 private fun DoseRow(
-    row: TodayDose,
-    taken: Boolean,
+    row: TodayMedDose,
     onChange: (Boolean) -> Unit,
 ) {
-    var local by remember(taken) { mutableStateOf(taken) }
-    LaunchedEffect(taken) { local = taken }
-    val timeStr = formatTime(row.schedule.hour, row.schedule.minute)
-    val kindLabelRes = if (row.medication.kind == MedicationKind.SUPPLEMENT) {
+    val timeStr = formatTime(row.hour, row.minute)
+    val kindLabelRes = if (row.kind == MedicationKind.SUPPLEMENT) {
         R.string.medication_kind_supplement
     } else {
         R.string.medication_kind_medication
@@ -262,17 +215,17 @@ private fun DoseRow(
             }
             Spacer(Modifier.size(AppSpacing.itemGap))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.tight)) {
-                Text(row.medication.name, style = MaterialTheme.typography.titleMedium)
+                Text(row.name, style = MaterialTheme.typography.titleMedium)
                 Text(
                     listOfNotNull(
-                        row.medication.dose.takeIf { it.isNotBlank() },
+                        row.doseLabelRes?.let { stringResource(it) } ?: row.dose.takeIf { it.isNotBlank() },
                         timeStr,
                         stringResource(kindLabelRes),
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (local) {
+                if (row.taken) {
                     ReadingStatusLabel(
                         text = stringResource(R.string.coach_log_medication_taken),
                         status = ReadingStatus.Normal,
@@ -281,17 +234,14 @@ private fun DoseRow(
                 }
             }
             Spacer(Modifier.size(AppSpacing.tight))
-            val checkCd = if (local) {
-                "${row.medication.name} ${stringResource(R.string.coach_log_medication_taken)}"
+            val checkCd = if (row.taken) {
+                "${row.name} ${stringResource(R.string.coach_log_medication_taken)}"
             } else {
-                "${row.medication.name} ${stringResource(R.string.medication_action_taken)}"
+                "${row.name} ${stringResource(R.string.medication_action_taken)}"
             }
             CheckCircle(
-                checked = local,
-                onCheckedChange = {
-                    local = it
-                    onChange(it)
-                },
+                checked = row.taken,
+                onCheckedChange = onChange,
                 contentDescription = "$timeStr · $checkCd",
             )
         }

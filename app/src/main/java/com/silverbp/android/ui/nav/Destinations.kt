@@ -140,7 +140,9 @@ object Routes {
     const val COACH_MANAGE_MEDICATIONS = "coach/manage-medications"
     const val COACH_EDIT_MEDICATION_NEW = "coach/edit-medication/new"
     const val COACH_EDIT_MEDICATION_PATTERN = "coach/edit-medication/{medicationId}"
+    const val MEDICATION_TIMELINE = "coach/medication-history/{medicationId}"
     const val ARG_MEDICATION_ID = "medicationId"
+    fun medicationTimeline(id: String) = "coach/medication-history/$id"
     fun coachEditMedication(id: String) = "coach/edit-medication/$id"
 
     // Nutrition (飲食) capture → confirm flow. Confirm is root-level so the

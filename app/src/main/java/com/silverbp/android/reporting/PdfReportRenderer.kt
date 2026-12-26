@@ -28,6 +28,7 @@ import java.util.Locale
  * A4 PDF report. Mirrors iOS BPReporting.PDFReportRenderer:
  *  - cover (title + metrics)
  *  - readings table (35 rows/page)
+ *  - prescription changes and dose logs when available
  *  - disclaimer (注意事項)
  *
  * Charts page is intentionally omitted in v1 (Compose graphics-layer
@@ -63,6 +64,7 @@ class PdfReportRenderer(private val context: Context) {
         // by the caller as member.guideline ?: user setting. Defaults to Taiwan
         // 2022 so existing callers / tests keep their previous output.
         guideline: HypertensionGuideline = HypertensionGuideline.Taiwan2022,
+        medicationReport: MedicationReport? = null,
     ): File {
         val out = ReportFiles.create(context.cacheDir, "pdf")
         val doc = PdfDocument()
@@ -73,6 +75,10 @@ class PdfReportRenderer(private val context: Context) {
             if (includeDetail && readings.isNotEmpty()) drawChartsPage(doc, readings, guideline)
             if (includeDetail && readings.isNotEmpty()) drawTable(doc, readings)
             if (includeDetail && glucoseReadings.isNotEmpty()) drawGlucoseTable(doc, glucoseReadings)
+            if (medicationReport != null && medicationReport.hasRecords) {
+                val english = context.resources.configuration.locales[0].language != "zh"
+                doc.appendReportText(medicationReport.text(english, zone, context::getString).trimEnd())
+            }
             drawDisclaimer(doc)
             FileOutputStream(out).use { doc.writeTo(it) }
             return out

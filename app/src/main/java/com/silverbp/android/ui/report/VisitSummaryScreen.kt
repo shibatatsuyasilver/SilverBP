@@ -54,7 +54,10 @@ fun VisitSummaryScreen(onClose: () -> Unit, vm: VisitSummaryViewModel = viewMode
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val english = LocalConfiguration.current.locales[0].language != "zh"
-    val text = state.summary?.text(english, ZoneId.systemDefault())
+    val zone = ZoneId.systemDefault()
+    val text = remember(state.summary, english, zone, context) {
+        state.summary?.text(english, zone, context::getString)
+    }
     val scope = rememberCoroutineScope()
     var exporting by remember { mutableStateOf(false) }
     var shareFailed by remember { mutableStateOf(false) }
@@ -126,7 +129,6 @@ fun VisitSummaryScreen(onClose: () -> Unit, vm: VisitSummaryViewModel = viewMode
                         val summary = state.summary ?: return@ExpressivePrimaryButton
                         exporting = true
                         shareFailed = false
-                        val zone = ZoneId.systemDefault()
                         scope.launch {
                             try {
                                 val file = withContext(Dispatchers.IO) { VisitSummaryPdf.render(context, summary, english, zone) }

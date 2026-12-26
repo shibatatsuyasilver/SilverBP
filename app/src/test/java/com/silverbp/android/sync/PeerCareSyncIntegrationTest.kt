@@ -39,6 +39,32 @@ import org.junit.Test
 /** Real pairing, consent adapters and Noise sessions; only storage and LAN I/O are in memory. */
 class PeerCareSyncIntegrationTest {
     @Test
+    fun prescriptionChangesStayInsideConsentedSnapshotsAndRespectLegacyPeers() = runTest {
+        val peers = Peers()
+        peers.pair()
+        peers.offerAndAccept()
+        val sender = peers.a
+        val revision = sender.record("revision", CareDataType.Medication, 1_500).copy(
+            values = mapOf("name" to "Example", "changeType" to "PAUSE", "reason" to "private"),
+        )
+        sender.store.records += revision
+        sender.store.records += revision.copy(id = "other", memberId = "other-member")
+        sender.store.records += revision.copy(id = "past", timestamp = 999)
+        peers.round()
+        assertEquals(sender.allowed() + revision.copy(values = revision.values - "reason"),
+            peers.b.snapshot(sender.grantId))
+        assertTrue(sender.sent.all { it.type == SyncEntityType.CARE_SHARE })
+        // A source invoked without a negotiated HELLO must send the old field set.
+        val oldLog = sender.record("legacy", CareDataType.Medication, 1_500).copy(
+            values = mapOf("name" to "Example", "dose" to "unverified", "taken" to "1"),
+        )
+        sender.store.records += oldLog
+        peers.round(sourceA = SyncRecordSource { hlc, limit -> sender.source.recordsSince(hlc, limit) })
+        assertEquals(sender.allowed() + oldLog.copy(values = oldLog.values - "dose"),
+            peers.b.snapshot(sender.grantId))
+    }
+
+    @Test
     fun pairingThenBidirectionalSyncRequiresConsentAndFiltersTypePeriodAndMember() = runTest {
         val peers = Peers()
         peers.pair()
@@ -354,8 +380,11 @@ class PeerCareSyncIntegrationTest {
         // Keep adapters alive across accept/revoke: stale adapter instances must re-read consent.
         private val careSource by lazy { LanSyncAdapters.buildSource(peerId, store.peers.getValue(peerId).pubKey, grants) }
         private val careSink by lazy { LanSyncAdapters.buildSink(peerId, store.peers.getValue(peerId).pubKey, grants) }
-        val source = SyncRecordSource { watermark, limit ->
-            careSource.recordsSince(watermark, limit).also { sent.addAll(it) }
+        val source = object : SyncRecordSource {
+            override suspend fun recordsSince(peerLastHlcSeen: Hlc, limit: Int) =
+                careSource.recordsSince(peerLastHlcSeen, limit).also { sent.addAll(it) }
+            override suspend fun recordsForPeer(peer: ProtocolMessage.Hello, limit: Int) =
+                careSource.recordsForPeer(peer, limit).also { sent.addAll(it) }
         }
         val sink = SyncRecordSink { record -> received += record; careSink.apply(record) }
 

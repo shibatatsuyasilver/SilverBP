@@ -25,6 +25,16 @@ class MedicationReminderSchedulerTest {
     }
 
     @Test
+    fun enabledScheduleWaitsForStartAndCannotRemindWhilePaused() {
+        val active = medication.copy(startedAt = 500L)
+        assertFalse(MedicationReminderScheduler.canRemind(schedule, active, 499L))
+        assertTrue(MedicationReminderScheduler.canRemind(schedule, active, 500L))
+        val paused = active.copy(pausedAt = 600L)
+        assertFalse(MedicationReminderScheduler.canRemind(schedule, paused, 700L))
+        assertTrue(MedicationReminderScheduler.canRemind(schedule, paused.copy(pausedAt = null), 700L))
+    }
+
+    @Test
     fun disabledScheduleOrMissingParentCannotRemind() {
         assertFalse(MedicationReminderScheduler.canRemind(schedule.copy(enabled = false), medication))
         assertFalse(MedicationReminderScheduler.canRemind(schedule.copy(endedAt = 123L), medication))

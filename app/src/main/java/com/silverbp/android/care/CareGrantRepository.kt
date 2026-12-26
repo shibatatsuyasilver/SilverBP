@@ -17,6 +17,7 @@ import com.silverbp.android.sync.engine.SyncEntityType
 import com.silverbp.android.sync.engine.SyncRecord
 import com.silverbp.android.sync.engine.SyncValue
 import com.silverbp.android.sync.pairing.PairingKeyStore
+import com.silverbp.android.sync.protocol.ProtocolMessage
 import com.silverbp.android.sync.protocol.SyncRecordSink
 import com.silverbp.android.sync.protocol.SyncRecordSource
 import kotlinx.serialization.Serializable
@@ -26,6 +27,13 @@ import java.util.UUID
 import java.security.MessageDigest
 
 data class CareGrantState(val grant: CareGrant, val incoming: Boolean, val accepted: Boolean, val records: List<CareRecord>)
+
+internal val CareRecord.legacyMedicationDose: Boolean
+    get() = type == CareDataType.Medication && "taken" in values && values["snapshot"] != "1"
+
+/** Older peers joined every log to today's dose. Do not retain or display that inference. */
+private fun CareRecord.withoutInferredDose() =
+    if (legacyMedicationDose && "dose" in values) copy(values = values - "dose") else this
 
 @Serializable
 data class CareExport(val format: String = "SilverBP-care-1", val grant: CareGrant, val records: List<CareRecord>)
@@ -51,7 +59,8 @@ class CareGrantRepository internal constructor(
     fun state(row: CareGrantEntity): CareGrantState {
         val grant = decode(row)
         val records = if (row.incoming && row.accepted && grant.peerDeviceId == localDeviceId && grant.isActive(now()))
-            row.snapshotJson?.let { Json.decodeFromString<List<CareRecord>>(it) }.orEmpty() else emptyList()
+            row.snapshotJson?.let { Json.decodeFromString<List<CareRecord>>(it).map(CareRecord::withoutInferredDose) }
+                .orEmpty() else emptyList()
         return CareGrantState(grant, row.incoming, row.accepted, records)
     }
 
@@ -168,9 +177,9 @@ class CareGrantRepository internal constructor(
 
     fun source(peerId: String, authenticatedPublicKey: ByteArray): SyncRecordSource {
         val pinnedKey = authenticatedPublicKey.copyOf()
-        return SyncRecordSource { _, limit ->
+        suspend fun collect(limit: Int, supportsHistory: Boolean): List<SyncRecord> {
             prune()
-            store.withTransaction {
+            return store.withTransaction {
                 val peer = authenticatedPeer(peerId, pinnedKey)
                 val rows = dao.forPeer(peerId)
                 // Atomic snapshots are never truncated or selected by the legacy clinical watermark.
@@ -186,7 +195,7 @@ class CareGrantRepository internal constructor(
                         row.incoming -> null
                         !row.accepted -> CareEnvelope(CareAction.Offer, grant)
                         else -> {
-                            val records = CarePolicy.filter(grant, store.collect(grant, now()), now())
+                            val records = CarePolicy.filter(grant, store.collect(grant, now()), now(), supportsHistory)
                             CareCipher.seal(grant, records, sequence.packed, keys.loadOrCreateStaticKey().first, peer.pubKey)
                         }
                     } ?: return@mapNotNull null
@@ -197,6 +206,11 @@ class CareGrantRepository internal constructor(
                     SyncRecord(SyncEntityType.CARE_SHARE, grant.id, sequence, null, mapOf(1 to SyncValue.Text(encoded)))
                 }
             }
+        }
+        return object : SyncRecordSource {
+            override suspend fun recordsSince(peerLastHlcSeen: Hlc, limit: Int) = collect(limit, false)
+            override suspend fun recordsForPeer(peer: ProtocolMessage.Hello, limit: Int) =
+                collect(limit, peer.supportsPrescriptionHistory)
         }
     }
 
@@ -259,7 +273,8 @@ class CareGrantRepository internal constructor(
                         val allowed = CarePolicy.filter(grant, records, now())
                         require(records == allowed) { "Out-of-scope care snapshot" }
                         // Replacement propagates source deletions without ambiguous, member-less tombstones.
-                        dao.upsert(row.copy(lastHlc = record.hlc.packed, snapshotJson = Json.encodeToString(allowed)))
+                        dao.upsert(row.copy(lastHlc = record.hlc.packed,
+                            snapshotJson = Json.encodeToString(allowed.map(CareRecord::withoutInferredDose))))
                     }
                 }
             }

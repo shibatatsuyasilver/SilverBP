@@ -32,6 +32,7 @@ internal object LwwTables {
     fun pkColumnFor(type: SyncEntityType): Pair<String, String>? = when (type) {
         SyncEntityType.BP_READING -> "bp_reading" to "id"
         SyncEntityType.MEDICATION -> "medication" to "id"
+        SyncEntityType.MEDICATION_REVISION -> "medication_revision" to "id"
         SyncEntityType.MEDICATION_SCHEDULE -> "medication_schedule" to "id"
         SyncEntityType.EXERCISE_SESSION -> "exercise_session" to "id"
         SyncEntityType.DAILY_STEP_LOG -> "daily_step_log" to "dayStart"

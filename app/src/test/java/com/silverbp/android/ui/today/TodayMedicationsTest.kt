@@ -1,11 +1,15 @@
 package com.silverbp.android.ui.today
 
+import com.silverbp.android.R
 import com.silverbp.android.coach.DayOfWeekMask
 import com.silverbp.android.coach.MedicationActionReceiver
+import com.silverbp.android.core.db.MedicationChange
 import com.silverbp.android.core.db.MedicationDoseEntity
 import com.silverbp.android.core.db.MedicationEntity
 import com.silverbp.android.core.db.MedicationKind
+import com.silverbp.android.core.db.MedicationRevisionEntity
 import com.silverbp.android.core.db.MedicationScheduleEntity
+import com.silverbp.android.core.db.MedicationStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -88,6 +92,41 @@ class TodayMedicationsTest {
         assertEquals(1, result.size)
         assertTrue(result.first().taken)
         assertEquals(doseId, result.first().id)
+    }
+
+    @Test fun legacyDoseDoesNotShowTheCurrentDoseOrMatchMultipleReminders() {
+        val med = med("a", "Item", "current")
+        val slot = sched("s", med.id, 8)
+        val legacy = MedicationDoseEntity("imported", dayStart, med.id, 8, taken = true, updatedAt = dayStart)
+        val row = deriveTodayDoses(listOf(med), listOf(slot), listOf(legacy), monday, dayStart).single()
+        assertTrue(row.taken)
+        assertEquals("", row.dose)
+        assertEquals(R.string.medication_legacy_dose, row.doseLabelRes)
+        assertEquals("imported", row.toLog(false, dayStart).id)
+        val ambiguous = deriveTodayDoses(
+            listOf(med), listOf(slot, slot.copy(id = "other")), listOf(legacy), monday, dayStart,
+        )
+        assertTrue(ambiguous.none { it.taken || it.id == legacy.id })
+    }
+
+    @Test fun editedDoseAndTimeShowOnlyTheLinkedPrescriptionAndRespectLifecycle() {
+        val med = med("a", "Item", "current").copy(currentRevisionId = "current")
+        val slot = sched("s", med.id, 9)
+        val log = MedicationDoseEntity("entry", dayStart, med.id, 8, scheduleId = slot.id, taken = true,
+            updatedAt = dayStart, revisionId = "original")
+        val first = MedicationRevisionEntity(
+            "original", med.id, "Original", "previous", med.kind, "[]", null, null,
+            MedicationStatus.ACTIVE, MedicationChange.START, null, dayStart, dayStart,
+        )
+        fun rows(parent: MedicationEntity, snapshot: MedicationRevisionEntity) =
+            deriveTodayDoses(listOf(parent), listOf(slot), listOf(log), monday, dayStart, listOf(snapshot))
+        val row = rows(med, first).single()
+        assertEquals("Original", row.name)
+        assertEquals("previous", row.dose)
+        assertEquals(8, row.hour)
+        assertEquals(R.string.medication_legacy_dose, rows(med, first.copy(medicationId = "other")).single().doseLabelRes)
+        assertTrue(rows(med.copy(pausedAt = dayStart), first).isEmpty())
+        assertTrue(rows(med.copy(discontinuedAt = dayStart), first).isEmpty())
     }
 
     @Test fun `untracked dose defaults to not taken`() {

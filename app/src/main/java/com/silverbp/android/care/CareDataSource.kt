@@ -52,12 +52,30 @@ class CareDataSource(private val db: SilverBpDatabase) {
         query(CareDataType.BloodPressure, "bp_reading", "id", "timestamp", "systolic, diastolic, pulse, irregularHeartbeat", "memberId")
         query(CareDataType.Glucose, "glucose_reading", "id", "timestamp", "valueMgdl, measureContext", "memberId")
         query(CareDataType.Weight, "weight_log", "id", "timestamp", "valueKg", "memberId")
-        query(CareDataType.Medication, "medication_dose d JOIN medication m ON m.id = d.medicationId", "d.id", "d.dayStart", "m.name, m.dose, d.taken, d.scheduledHour, d.scheduledMinute", "m.memberId")
-        // Current medication list has no historical prescription version. Include it only when
-        // the requested range covers now, and label it explicitly as current.
+        // A parent identifies the member, but only a matching snapshot can
+        // supply the historical dose. Never expose change reasons or notes.
+        query(
+            CareDataType.Medication,
+            "medication_dose d JOIN medication m ON m.id = d.medicationId " +
+                "LEFT JOIN medication_revision r ON r.id = d.revisionId AND r.medicationId = m.id AND r.status = 'ACTIVE'",
+            "d.id", "d.dayStart",
+            "COALESCE(r.name, m.name) AS name, r.dose, (r.id IS NOT NULL) AS snapshot, " +
+                "d.taken, d.scheduledHour, d.scheduledMinute",
+            "m.memberId",
+        )
+        query(
+            CareDataType.Medication,
+            "medication_revision r JOIN medication m ON m.id = r.medicationId AND r.changeType != 'BASELINE'",
+            "'rx:' || r.id", "r.effectiveAt", "r.name, r.dose, r.changeType", "m.memberId",
+        )
+        // Include active prescriptions only when the requested range covers now.
         if (grant.includes(CareDataType.Medication) && now >= grant.from && now < grant.until) {
             val limit = CarePolicy.MAX_RECORDS - rows.size + 1
-            db.query(SimpleSQLiteQuery("SELECT id, name, dose FROM medication WHERE memberId = ? AND discontinuedAt IS NULL ORDER BY id LIMIT $limit", arrayOf<Any>(grant.memberId))).use { cursor ->
+            db.query(SimpleSQLiteQuery(
+                "SELECT id, name, dose FROM medication WHERE memberId = ? AND discontinuedAt IS NULL " +
+                    "AND pausedAt IS NULL AND (startedAt IS NULL OR startedAt <= ?) ORDER BY id LIMIT $limit",
+                arrayOf<Any>(grant.memberId, now),
+            )).use { cursor ->
                 while (cursor.moveToNext()) append(CareRecord(
                     "medication:${cursor.getString(0)}", grant.memberId, CareDataType.Medication, now,
                     mapOf("name" to cursor.getString(1), "dose" to cursor.getString(2), "current" to "true"),

@@ -47,9 +47,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
 import com.silverbp.android.care.CareGrantRepository
+import com.silverbp.android.care.legacyMedicationDose
 import com.silverbp.android.reporting.shareFile
 import com.silverbp.android.sync.care.CareDataType
 import com.silverbp.android.sync.care.CareRecipientKind
+import com.silverbp.android.ui.coach.medicationChangeLabel
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressiveFilterChip
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
@@ -197,6 +199,7 @@ fun FamilyCareScreen(onClose: () -> Unit, onPairDevice: () -> Unit, vm: FamilyCa
                     "${stringResource(typeLabel(record.type))} · ${dateTime(record.timestamp)}",
                     style = MaterialTheme.typography.titleSmall,
                 )
+                if (record.legacyMedicationDose) Text(stringResource(R.string.medication_legacy_dose))
                 record.values.forEach { (field, value) ->
                     fieldLabel(field)?.let { label -> Text("${stringResource(label)}: ${careValue(field, value)}") }
                 }
@@ -309,6 +312,7 @@ private fun dateTime(value: Long): String = DateTimeFormatter.ofPattern("yyyy-MM
 
 @Composable
 private fun careValue(field: String, value: String): String = when (field) {
+    "changeType" -> stringResource(medicationChangeLabel(value))
     "irregularHeartbeat", "taken", "current" -> stringResource(if (value == "1" || value == "true") R.string.care_yes else R.string.care_no)
     "activeDurationMillis", "durationMillis" -> value.toDoubleOrNull()?.let { "%.1f".format(it / 60_000) } ?: "—"
     "measureContext" -> com.silverbp.android.core.MeasureContext.entries.firstOrNull { it.raw == value }
@@ -350,6 +354,7 @@ private fun fieldLabel(field: String): Int? = when (field) {
     "scheduledHour" -> R.string.care_field_hour
     "scheduledMinute" -> R.string.care_field_minute
     "current" -> R.string.care_field_current
+    "changeType" -> R.string.medication_changes
     "caloriesKcal" -> R.string.care_field_calories
     "proteinG" -> R.string.care_field_protein
     "carbsG" -> R.string.care_field_carbs

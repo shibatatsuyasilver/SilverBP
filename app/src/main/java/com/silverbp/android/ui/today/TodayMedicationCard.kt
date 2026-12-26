@@ -180,7 +180,8 @@ private fun MedRow(dose: TodayMedDose, onToggle: (TodayMedDose, Boolean) -> Unit
     } else {
         null
     }
-    val subtitle = listOfNotNull(dose.dose.ifBlank { null }, period, time, kindLabel).joinToString(" · ")
+    val doseText = dose.doseLabelRes?.let { stringResource(it) } ?: dose.dose.ifBlank { null }
+    val subtitle = listOfNotNull(doseText, period, time, kindLabel).joinToString(" · ")
     val checkCd = if (dose.taken) {
         "${dose.name} ${stringResource(R.string.coach_log_medication_taken)}"
     } else {

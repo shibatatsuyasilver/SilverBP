@@ -8,6 +8,7 @@ import com.silverbp.android.core.db.DietDao
 import com.silverbp.android.core.db.MedicationDao
 import com.silverbp.android.core.db.MedicationDoseDao
 import com.silverbp.android.core.db.MedicationDoseEntity
+import com.silverbp.android.core.db.MedicationRevisionDao
 import com.silverbp.android.core.db.MedicationScheduleDao
 import com.silverbp.android.core.db.MedicationScheduleEntity
 import com.silverbp.android.core.db.SleepDao
@@ -19,6 +20,7 @@ import com.silverbp.android.sync.LocalSyncWriter
 import com.silverbp.android.sync.engine.SyncEntityType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -46,6 +48,8 @@ class CoachRepository(
     private val medicationSchedules: MedicationScheduleDao,
     private val medications: MedicationDao,
     private val localSync: LocalSyncWriter? = null,
+    private val medicationHistory: MedicationHistoryRepository? = null,
+    private val revisions: MedicationRevisionDao? = null,
 ) {
 
     suspend fun savePlan(plan: CoachPlan) {
@@ -136,7 +140,8 @@ class CoachRepository(
 
     // ----- Medication doses -----
     suspend fun upsertDose(dose: MedicationDoseEntity) =
-        doses.upsertIfScheduled(dose.copy(hlcUpdatedAt = localSync?.nextHlc() ?: dose.hlcUpdatedAt))
+        medicationHistory?.recordDose(dose)
+            ?: doses.upsertIfScheduled(dose.copy(hlcUpdatedAt = localSync?.nextHlc() ?: dose.hlcUpdatedAt))
     suspend fun dosesForDay(dayStart: Long): List<MedicationDoseEntity> = doses.forDay(dayStart)
     fun observeDosesForDay(dayStart: Long): Flow<List<MedicationDoseEntity>> = doses.observeForDay(dayStart)
 
@@ -149,10 +154,12 @@ class CoachRepository(
         val firstDay = until.minusMillis(1).atZone(zone).toLocalDate().minusDays(6)
         val from = firstDay.atStartOfDay(zone).toInstant().toEpochMilli()
         val rows = medicationSchedules.forAdherence(memberId, from)
-        val scheduled = countScheduledInWeek(rows, firstDay, zone)
-        if (scheduled == 0) return 0f
-        val taken = doses.countTakenInRange(memberId, from, until.toEpochMilli())
-        return medicationAdherenceRatio(taken, scheduled)
+        val history = revisions?.observeForMember(memberId)?.first().orEmpty()
+        val targets = weeklyMedicationTargets(firstDay, zone, rows, history, until.toEpochMilli())
+        if (targets.isEmpty()) return 0f
+        val taken = if (history.isEmpty()) doses.countTakenInRange(memberId, from, until.toEpochMilli())
+        else targets.takenCount(doses.observeForRange(from, until.toEpochMilli()).first())
+        return medicationAdherenceRatio(taken, targets.size)
     }
 
     /**
@@ -161,10 +168,8 @@ class CoachRepository(
      * can render one ModuleCard per active medication instead of one
      * aggregated "Medication X/Y" card.
      *
-     * Numerator = dose rows in the week with `taken = true`, grouped by
-     * medicationId. Denominator = enabled schedules whose [daysOfWeekMask]
-     * intersects each day of the week (Mon..Sun) — i.e. the medication's
-     * own weekly target, independent of which day it is today.
+     * Scheduled times use the active prescription on each day of the week,
+     * including previous times that were subsequently changed or removed.
      *
      * Medications with `scheduled = 0` (no firings this week) are filtered
      * out — listing them would only produce 0/0 noise. Users can still see
@@ -193,17 +198,18 @@ class CoachRepository(
             medications.observeForMember(memberId),
             medicationSchedules.observeForMember(memberId),
             doses.observeForRange(weekStartMillis, weekEndMillis),
-        ) { meds, scheduleRows, doseRows ->
-            val schedulesByMed = scheduleRows.groupBy { it.medicationId }
-            val takenByMed = doseRows.filter { it.taken }
-                .groupingBy { it.medicationId }.eachCount()
+            revisions?.observeForMember(memberId) ?: flowOf(emptyList()),
+        ) { meds, scheduleRows, doseRows, history ->
+            val byMed = weeklyMedicationTargets(weekStartDate, zone, scheduleRows, history)
+                .groupBy { it.slot.medicationId }
+            val byMedLogs = doseRows.groupBy { it.medicationId }
             meds.map { med ->
-                val medSchedules = schedulesByMed[med.id].orEmpty()
+                val targets = byMed[med.id].orEmpty()
                 MedicationPerMedProgress(
                     medicationId = med.id,
                     medicationName = med.name,
-                    taken = takenByMed[med.id] ?: 0,
-                    scheduled = countScheduledInWeek(medSchedules, weekStartDate, zone),
+                    taken = targets.takenCount(byMedLogs[med.id].orEmpty()),
+                    scheduled = targets.size,
                 )
             }.filter { it.scheduled > 0 }
         }
@@ -243,19 +249,7 @@ class CoachRepository(
             schedules: List<MedicationScheduleEntity>,
             weekStartDate: LocalDate,
             zone: ZoneId = ZoneId.systemDefault(),
-        ): Int {
-            var count = 0
-            for (offset in 0..6) {
-                val day = weekStartDate.plusDays(offset.toLong())
-                count += schedules.count { schedule ->
-                    if (!DayOfWeekMask.contains(schedule.daysOfWeekMask, day.dayOfWeek)) return@count false
-                    val end = schedule.endedAt ?: return@count schedule.enabled
-                    val time = day.atTime(schedule.hour.coerceIn(0, 23), schedule.minute.coerceIn(0, 59))
-                    time.atZone(zone).toInstant().toEpochMilli() < end
-                }
-            }
-            return count
-        }
+        ): Int = weeklyMedicationTargets(weekStartDate, zone, schedules, emptyList()).size
 
         /**
          * Pure ratio core of [medicationAdherence]: taken doses over the

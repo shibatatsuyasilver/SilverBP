@@ -4,14 +4,21 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.silverbp.android.R
 import com.silverbp.android.billing.EntitlementManager
+import com.silverbp.android.coach.MedicationHistoryRepository
 import com.silverbp.android.core.BpReading
 import com.silverbp.android.core.BpRepository
 import com.silverbp.android.core.GlucoseReading
 import com.silverbp.android.core.GlucoseRepository
+import com.silverbp.android.core.db.MedicationDoseDao
+import com.silverbp.android.core.db.MedicationRevisionDao
 import com.silverbp.android.core.member.CurrentMemberStore
 import com.silverbp.android.core.member.MemberRepository
 import com.silverbp.android.di.ServiceLocator
+import com.silverbp.android.reporting.MedicationReport
+import com.silverbp.android.reporting.PdfReportRenderer
 import com.silverbp.android.settings.UserSettingsRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,8 +26,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -48,6 +58,21 @@ data class ReportUiState(
     // PREMIUM_ENFORCED=false isPremium() is always true, so this stays true and
     // the upsell never shows (zero behaviour change vs. today).
     val isPremium: Boolean = true,
+    val prescriptionChanges: Int = 0,
+    val doseLogs: Int = 0,
+) {
+    val hasMedicationRecords get() = prescriptionChanges > 0 || doseLogs > 0
+    val canGenerate get() = !isGenerating && (readings.isNotEmpty() || hasMedicationRecords)
+}
+
+private class ReportContent(
+    val memberId: String,
+    val range: ReportRange,
+    val from: Instant,
+    val until: Instant,
+    val readings: List<BpReading>,
+    val glucoseReadings: List<GlucoseReading>,
+    val medicationReport: MedicationReport,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -58,39 +83,54 @@ class ReportViewModel(
     private val entitlements: EntitlementManager = ServiceLocator.entitlementManager,
     private val glucoseRepo: GlucoseRepository = ServiceLocator.glucoseRepository,
     private val settings: UserSettingsRepository = ServiceLocator.userSettings,
+    private val medications: MedicationHistoryRepository = ServiceLocator.medicationHistoryRepository,
+    private val doses: MedicationDoseDao = ServiceLocator.database.medicationDoseDao(),
+    private val revisions: MedicationRevisionDao = ServiceLocator.database.medicationRevisionDao(),
 ) : ViewModel() {
 
     private val rangeFlow = MutableStateFlow(ReportRange.Last30)
-    private val generatedFlow = MutableStateFlow<File?>(null)
+    private val generatedFlow = MutableStateFlow<Pair<ReportContent, File>?>(null)
     private val generatingFlow = MutableStateFlow(false)
     private val errorFlow = MutableStateFlow<String?>(null)
 
+    // Bind the export to exactly the member and records shown in the preview.
+    // Switching members or deleting a prescription invalidates its share action.
+    private val content: StateFlow<ReportContent?> = combine(currentMember.flow, rangeFlow) { id, range ->
+        id to range
+    }.flatMapLatest { (memberId, range) ->
+        val (start, stop) = boundsFor(range)
+        combine(
+            repo.observeAll(memberId),
+            glucoseRepo.observeAll(memberId),
+            medications.observeHistoryForMember(memberId),
+            doses.observeForRange(start.toEpochMilli(), stop.toEpochMilli()),
+            revisions.observeForMember(memberId),
+        ) { readings, glucose, meds, logs, history ->
+            val (from, until) = boundsFor(range)
+            ReportContent(
+                memberId, range, from, until,
+                readings.filter { it.timestamp >= from && it.timestamp < until },
+                glucose.filter { it.timestamp >= from && it.timestamp < until },
+                MedicationReport.build(memberId, from, until, meds, logs, history),
+            )
+        }.onStart<ReportContent?> { emit(null) }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     val state: StateFlow<ReportUiState> = combine(
-        currentMember.flow.flatMapLatest { repo.observeAll(it) },
-        currentMember.flow.flatMapLatest { glucoseRepo.observeAll(it) },
-        rangeFlow,
-        generatedFlow,
-        generatingFlow,
-        errorFlow,
-        // entitlement is folded in only as a recomposition trigger so the upsell
-        // note re-evaluates when the resolved tier changes; the actual decision is
-        // entitlements.isPremium() (layers BuildConfig + debug override).
-        entitlements.entitlement,
-    ) { values ->
-        @Suppress("UNCHECKED_CAST")
-        val all = values[0] as List<BpReading>
-        val glucoseAll = values[1] as List<GlucoseReading>
-        val range = values[2] as ReportRange
-        val file = values[3] as File?
-        val generating = values[4] as Boolean
-        val error = values[5] as String?
-        val (from, to) = boundsFor(range)
-        val filtered = all.filter { it.timestamp in from..to }
-        val filteredGlucose = glucoseAll.filter { it.timestamp in from..to }
-        val reportableReadings =
-            filtered.map { ReportReading.BloodPressure(it) } +
-                filteredGlucose.map { ReportReading.Glucose(it) }
-        ReportUiState(range, reportableReadings, file, generating, error, isPremium = entitlements.isPremium())
+        content, generatedFlow, generatingFlow, errorFlow, entitlements.entitlement,
+    ) { data, generated, generating, error, _ ->
+        if (data == null) return@combine ReportUiState(range = rangeFlow.value)
+        ReportUiState(
+            range = data.range,
+            readings = data.readings.map { ReportReading.BloodPressure(it) } +
+                data.glucoseReadings.map { ReportReading.Glucose(it) },
+            generatedFile = generated?.takeIf { it.first === data }?.second,
+            isGenerating = generating,
+            errorMessage = error,
+            isPremium = entitlements.isPremium(),
+            prescriptionChanges = data.medicationReport.changeCount,
+            doseLogs = data.medicationReport.doses.size,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReportUiState())
 
     fun setRange(r: ReportRange) {
@@ -105,16 +145,9 @@ class ReportViewModel(
             generatingFlow.value = true
             errorFlow.value = null
             try {
-                val (from, to) = boundsFor(rangeFlow.value)
-                val memberId = currentMember.current()
-                val all = repo.observeAll(memberId).first()
-                val readings = all.filter { it.timestamp in from..to }
-                // Glucose for the same member/range (v19). observeRange is already
-                // member-scoped + time-bounded; empty → the renderer omits the
-                // glucose summary/table (BP-only report, unchanged).
-                val glucoseReadings = runCatching {
-                    glucoseRepo.observeRange(memberId, from, to).first()
-                }.getOrNull().orEmpty()
+                val data = content.value ?: return@launch
+                val memberId = data.memberId
+                if (memberId != currentMember.current() || data.range != rangeFlow.value) return@launch
                 // Cover prints whose readings these are — doctors need the name in
                 // a multi-member family. But a solo install (chip hidden, never
                 // opted into family) must NOT get a redundant "Subject: Me" line on
@@ -140,22 +173,27 @@ class ReportViewModel(
                 val guideline =
                     runCatching { members.findById(UUID.fromString(memberId)) }.getOrNull()?.guideline
                         ?: settings.flow.first().guideline
-                // Premium tiering (Phase 3): free tier gets cover summary +
-                // disclaimer only; Premium gets the full per-reading table. The
-                // free summary is NEVER blocked. With PREMIUM_ENFORCED=false this
-                // is always true → full report, exactly as before.
-                val file = com.silverbp.android.reporting.PdfReportRenderer(ServiceLocator.context)
-                    .render(
-                        readings,
-                        from = from,
-                        to = to,
+                val includeDetail = entitlements.isPremium()
+                val file = withContext(Dispatchers.IO) {
+                    PdfReportRenderer(ServiceLocator.context).render(
+                        data.readings,
+                        from = data.from,
+                        to = data.until,
                         memberName = name,
-                        includeDetail = entitlements.isPremium(),
-                        glucoseReadings = glucoseReadings,
+                        includeDetail = includeDetail,
+                        glucoseReadings = data.glucoseReadings,
                         guideline = guideline,
+                        medicationReport = data.medicationReport,
                     )
-                generatedFlow.value = file
+                }
+                if (memberId != currentMember.current() || data.range != rangeFlow.value || content.value !== data) {
+                    file.delete()
+                    return@launch
+                }
+                generatedFlow.value = data to file
                 onReady(file)
+            } catch (error: CancellationException) {
+                throw error
             } catch (t: Throwable) {
                 // Disk full / no write permission / renderer failure: never let
                 // the tap silently no-op — surface a plain message.

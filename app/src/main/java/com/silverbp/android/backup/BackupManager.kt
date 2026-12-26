@@ -43,6 +43,7 @@ class BackupManager(
     private val careGrants: CareGrantRepository,
     private val previews: RestorePreviewRepository,
     private val cancelForSchedule: (String) -> Unit = {},
+    private val scheduleActive: suspend () -> Unit = {},
 ) {
 
     private val operation = Mutex()
@@ -112,7 +113,9 @@ class BackupManager(
             // 1. 抽 snapshot.
             val source = sourceFactory()
             val records = ArrayList<SyncRecord>()
-            records += source.snapshotAll(includeChat = options.includeChat)
+            // Read the parent, immutable snapshots and linked doses from the
+            // same database state, even if the prescription changes during export.
+            records += database.withGatedTransaction { source.snapshotAll(includeChat = options.includeChat) }
             // 過濾掉 chat record(若使用者取消勾選 — 雙重保險,雖然 snapshotAll 已遵守 flag).
             if (!options.includeChat) {
                 records.removeAll {
@@ -219,6 +222,8 @@ class BackupManager(
                     runCatching { cancelForSchedule(id) }
                         .onFailure { Log.w(TAG, "Reminder cancellation failed") }
                 }
+                runCatching { scheduleActive() }
+                    .onFailure { Log.w(TAG, "Reminder scheduling failed") }
                 val result = committed.room.finishSettings(committed.settings, settingsKvMapper::applyRestore)
                 val written = RestoreDecision.entries.filter { it.writesData }.sumOf { result.total(it) }
                 _importPhase.value = Phase.Success(
@@ -291,7 +296,7 @@ class BackupManager(
     }
 
     /**
-     * Replace 模式: 清空 25 個 sync 表 + tombstones.
+     * Replace 模式: 清空 sync 表 + tombstones.
      * 不碰 sync_device / sync_outbox(LAN 配對狀態) 與 user_settings DataStore.
      *
      * 呼叫端([restore])已經在 Room withTransaction 內,這裡不再自己開
@@ -307,6 +312,7 @@ class BackupManager(
         db.execSQL("DELETE FROM exercise_session")
         db.execSQL("DELETE FROM medication_schedule")
         db.execSQL("DELETE FROM medication_dose")
+        db.execSQL("DELETE FROM medication_revision")
         db.execSQL("DELETE FROM medication")
         db.execSQL("DELETE FROM daily_step_log")
         db.execSQL("DELETE FROM achievement")

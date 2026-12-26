@@ -14,7 +14,7 @@ import com.silverbp.android.sync.transport.SyncRecordCodec
  *
  * Wire shapes (CBOR maps with integer keys):
  *
- *   HELLO        { 1: 1 (uint), 2: deviceId (text), 3: lastHlcSeen (text) }
+ *   HELLO        { 1: 1 (uint), 2: deviceId (text), 3: lastHlcSeen (text), 4?: prescriptionHistory (bool) }
  *   RECORDS      { 1: 5 (uint), 2: [bytes_of_each_SyncRecord] }
  *   ACK          { 1: 8 (uint), 2: hlc (text) }
  *   BYE          { 1: 9 (uint) }
@@ -27,6 +27,7 @@ object ProtocolCodec {
     private const val KEY_TYPE = 1
     private const val KEY_DEVICE_ID = 2
     private const val KEY_LAST_HLC = 3
+    private const val KEY_PRESCRIPTION_HISTORY = 4
     private const val KEY_RECORDS = 2
     private const val KEY_ACK_HLC = 2
 
@@ -34,10 +35,14 @@ object ProtocolCodec {
         val w = CborWriter()
         when (msg) {
             is ProtocolMessage.Hello -> {
-                w.writeMapHeader(3)
+                w.writeMapHeader(if (msg.supportsPrescriptionHistory) 4 else 3)
                 w.writeUInt(KEY_TYPE.toLong()); w.writeUInt(SyncMessageType.HELLO.tag.toLong())
                 w.writeUInt(KEY_DEVICE_ID.toLong()); w.writeText(msg.deviceId)
                 w.writeUInt(KEY_LAST_HLC.toLong()); w.writeText(msg.lastHlcSeen.packed)
+                if (msg.supportsPrescriptionHistory) {
+                    w.writeUInt(KEY_PRESCRIPTION_HISTORY.toLong())
+                    w.writeBool(true)
+                }
             }
             is ProtocolMessage.Records -> {
                 w.writeMapHeader(2)
@@ -72,6 +77,7 @@ object ProtocolCodec {
         var typeTag: Int? = null
         var deviceId: String? = null
         var lastHlc: String? = null
+        var supportsPrescriptionHistory = false
         var records: List<SyncRecord>? = null
         var ackHlc: String? = null
 
@@ -113,6 +119,7 @@ object ProtocolCodec {
                     }
                 }
                 KEY_LAST_HLC -> lastHlc = r.readText()
+                KEY_PRESCRIPTION_HISTORY -> supportsPrescriptionHistory = r.readBool()
                 else -> r.skipValue()
             }
         }
@@ -130,6 +137,7 @@ object ProtocolCodec {
                 lastHlcSeen = Hlc(
                     lastHlc ?: return ProtocolMessage.ProtocolError("HELLO missing lastHlcSeen", tag),
                 ),
+                supportsPrescriptionHistory = supportsPrescriptionHistory,
             )
             SyncMessageType.RECORDS.tag -> ProtocolMessage.Records(
                 records = records ?: emptyList(),

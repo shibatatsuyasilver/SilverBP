@@ -160,12 +160,13 @@ interface DietDao {
 @Dao
 interface MedicationDoseDao {
     /** Import may restore logs for schedules that have ended or been removed. */
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(dose: MedicationDoseEntity)
 
     @Query(
         "SELECT EXISTS(SELECT 1 FROM medication_schedule s JOIN medication m ON m.id = s.medicationId " +
-            "WHERE s.id = :scheduleId AND m.id = :medicationId AND s.enabled = 1 AND m.discontinuedAt IS NULL)"
+            "WHERE s.id = :scheduleId AND m.id = :medicationId AND s.enabled = 1 AND s.endedAt IS NULL " +
+            "AND m.discontinuedAt IS NULL AND m.pausedAt IS NULL)"
     )
     suspend fun isScheduled(medicationId: String, scheduleId: String): Boolean
 

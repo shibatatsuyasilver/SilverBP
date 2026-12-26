@@ -115,6 +115,14 @@ fun ReportScreen(
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (state.hasMedicationRecords) {
+                        Text(
+                            stringResource(R.string.report_med_records, state.prescriptionChanges, state.doseLogs),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
                 if (state.isGenerating) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 if (state.generatedFile == null) {
@@ -122,7 +130,7 @@ fun ReportScreen(
                         text = stringResource(R.string.generate_report) + if (state.isGenerating) "…" else "",
                         onClick = { vm.generate { /* file ready in state */ } },
                         icon = Icons.Filled.Description,
-                        enabled = !state.isGenerating && state.readings.isNotEmpty(),
+                        enabled = state.canGenerate,
                         fillWidth = true,
                     )
                 } else {
@@ -130,7 +138,7 @@ fun ReportScreen(
                         text = stringResource(R.string.generate_report),
                         onClick = { vm.generate { /* file ready in state */ } },
                         icon = Icons.Filled.Description,
-                        enabled = !state.isGenerating && state.readings.isNotEmpty(),
+                        enabled = state.canGenerate,
                         fillWidth = true,
                     )
                 }

@@ -18,7 +18,11 @@ sealed class ProtocolMessage {
      * Communicates the local device id (for the peer to log) and the highest
      * HLC we've ever observed (so the peer can skip records we've already seen).
      */
-    data class Hello(val deviceId: String, val lastHlcSeen: Hlc) : ProtocolMessage()
+    data class Hello(
+        val deviceId: String,
+        val lastHlcSeen: Hlc,
+        val supportsPrescriptionHistory: Boolean = false,
+    ) : ProtocolMessage()
 
     /**
      * Bundle of records the peer should apply. Sent in response to the peer's

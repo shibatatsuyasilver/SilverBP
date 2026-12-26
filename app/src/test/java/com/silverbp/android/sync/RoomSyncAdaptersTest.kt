@@ -5,9 +5,24 @@ import com.silverbp.android.sync.engine.SyncEntityType
 import com.silverbp.android.sync.engine.SyncRecord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class RoomSyncAdaptersTest {
+    @Test
+    fun prescription_edit_is_not_split_across_a_scalar_watermark() {
+        val prior = Hlc.of(10, 0, 1)
+        val edit = Hlc.of(20, 0, 1)
+        val changes = listOf(
+            SyncCandidate(record(SyncEntityType.MEDICATION_REVISION, "rx", edit), 35),
+            SyncCandidate(record(SyncEntityType.BP_READING, "prior", prior), 10),
+            SyncCandidate(record(SyncEntityType.MEDICATION, "med", edit), 30),
+        )
+        assertEquals(listOf("prior"), selectRecordsSince(changes, Hlc.ZERO, 2).map { it.pk })
+        assertEquals(listOf("med", "rx"), selectRecordsSince(changes, prior, 2).map { it.pk })
+        assertThrows(IllegalArgumentException::class.java) { selectRecordsSince(changes, prior, 1) }
+    }
+
     @Test
     fun selectRecordsSince_limits_by_lowest_hlc_not_table_order() {
         val highEarlyTable = record(SyncEntityType.BP_READING, "bp-high", Hlc.of(3_000L, 0, 1L))

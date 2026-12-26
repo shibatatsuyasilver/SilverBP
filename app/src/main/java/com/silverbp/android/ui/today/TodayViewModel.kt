@@ -2,6 +2,7 @@ package com.silverbp.android.ui.today
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.silverbp.android.R
 import com.silverbp.android.analytics.CoverageSummary
 import com.silverbp.android.analytics.MeasurementCoverageEngine
 import com.silverbp.android.analytics.MeasurementCoverageRepository
@@ -11,6 +12,7 @@ import com.silverbp.android.coach.CoachRepository
 import com.silverbp.android.coach.DayOfWeekMask
 import com.silverbp.android.coach.MedicationActionReceiver
 import com.silverbp.android.coach.MedicationRepository
+import com.silverbp.android.coach.legacyDoseForSlot
 import com.silverbp.android.core.BpReading
 import com.silverbp.android.core.GlucoseReading
 import com.silverbp.android.core.GlucoseUnit
@@ -19,7 +21,9 @@ import com.silverbp.android.core.WeightGuideline
 import com.silverbp.android.core.WeightReading
 import com.silverbp.android.core.db.MedicationDoseEntity
 import com.silverbp.android.core.db.MedicationEntity
+import com.silverbp.android.core.db.MedicationRevisionEntity
 import com.silverbp.android.core.db.MedicationScheduleEntity
+import com.silverbp.android.core.db.resolveRevision
 import com.silverbp.android.core.measurement.BpSessionRepository
 import com.silverbp.android.core.member.CurrentMemberStore
 import com.silverbp.android.core.member.MemberRepository
@@ -117,9 +121,8 @@ data class TodayUiState(
 /**
  * One scheduled dose for today's medication card: a flattened
  * (medication × schedule × day) row carrying everything the card needs to draw
- * the row and toggle its taken state. [id] is the deterministic dose id
- * ([MedicationActionReceiver.doseId]) so the in-app check, the daily-log screen,
- * and a notification's "Mark as taken" action all write the same dose row.
+ * the row and toggle its taken state. Preserve imported IDs. New rows use
+ * [MedicationActionReceiver.doseId] so every entry point writes the same row.
  */
 data class TodayMedDose(
     val id: String,
@@ -133,7 +136,15 @@ data class TodayMedDose(
     /** [MedicationKind] string discriminator ("medication" / "supplement"). */
     val kind: String,
     val taken: Boolean,
-)
+    val revisionId: String? = null,
+    val doseLabelRes: Int? = null,
+) {
+    fun toLog(taken: Boolean, nowMs: Long) = MedicationDoseEntity(
+        id = id, dayStart = dayStart, medicationId = medicationId,
+        scheduledHour = hour, scheduledMinute = minute, scheduleId = scheduleId,
+        taken = taken, updatedAt = nowMs, revisionId = revisionId,
+    )
+}
 
 /**
  * Flatten the member's medications + schedules + recorded doses into the list of
@@ -149,26 +160,37 @@ internal fun deriveTodayDoses(
     doses: List<MedicationDoseEntity>,
     date: LocalDate,
     dayStartMs: Long,
+    revisions: List<MedicationRevisionEntity> = emptyList(),
 ): List<TodayMedDose> {
-    val medsById = meds.associateBy { it.id }
-    val takenByDoseId = doses.associateBy { it.id }
+    val snapshots = revisions.associateBy { it.id }
+    val medsById = meds.filter { it.discontinuedAt == null && it.pausedAt == null }.associateBy { it.id }
+    val today = doses.filter { it.dayStart == dayStartMs }
+    val logsById = today.associateBy { it.id }
+    val logsBySlot = today.associateBy { it.medicationId to it.scheduleId }
     return schedules.asSequence()
-        .filter { it.enabled }
+        .filter { it.enabled && it.endedAt == null }
         .filter { DayOfWeekMask.contains(it.daysOfWeekMask, date.dayOfWeek) }
         .mapNotNull { sched ->
             val med = medsById[sched.medicationId] ?: return@mapNotNull null
             val doseId = MedicationActionReceiver.doseId(dayStartMs, sched.id)
+            val log = logsById[doseId]?.takeIf { it.medicationId == med.id }
+                ?: logsBySlot[med.id to sched.id]
+                ?: legacyDoseForSlot(sched, schedules, today, date)
+            val snapshot = log?.resolveRevision(snapshots)
+            val legacy = log != null && snapshot == null
             TodayMedDose(
-                id = doseId,
+                id = log?.id ?: doseId,
                 dayStart = dayStartMs,
                 medicationId = med.id,
                 scheduleId = sched.id,
-                hour = sched.hour,
-                minute = sched.minute,
-                name = med.name,
-                dose = med.dose,
-                kind = med.kind,
-                taken = takenByDoseId[doseId]?.taken ?: false,
+                hour = log?.scheduledHour ?: sched.hour,
+                minute = log?.scheduledMinute ?: sched.minute,
+                name = snapshot?.name ?: med.name,
+                dose = if (log == null) med.dose else snapshot?.dose.orEmpty(),
+                kind = snapshot?.kind ?: med.kind,
+                taken = log?.taken ?: false,
+                revisionId = med.currentRevisionId,
+                doseLabelRes = if (legacy) R.string.medication_legacy_dose else null,
             )
         }
         .sortedWith(compareBy({ it.hour }, { it.minute }, { it.name }))
@@ -242,11 +264,12 @@ class TodayViewModel(
         val memberId = window.memberId
         val dayStartMs = window.start.toEpochMilli()
         val doses = combine(
-            medications.observeForMember(memberId),
+            medications.observeHistoryForMember(memberId),
             medications.observeSchedulesForMember(memberId),
             coach.observeDosesForDay(dayStartMs),
-        ) { meds, schedules, recorded ->
-            deriveTodayDoses(meds, schedules, recorded, window.date, dayStartMs) to meds.isNotEmpty()
+            medications.observeDoseRevisions(memberId, dayStartMs),
+        ) { meds, schedules, recorded, snapshots ->
+            deriveTodayDoses(meds, schedules, recorded, window.date, dayStartMs, snapshots) to meds.isNotEmpty()
         }
         val loading = TodayUiState(memberId = memberId, today = window.date)
         combine(
@@ -289,18 +312,7 @@ class TodayViewModel(
      */
     fun toggleDose(dose: TodayMedDose, taken: Boolean) {
         viewModelScope.launch {
-            coach.upsertDose(
-                MedicationDoseEntity(
-                    id = dose.id,
-                    dayStart = dose.dayStart,
-                    medicationId = dose.medicationId,
-                    scheduledHour = dose.hour,
-                    scheduledMinute = dose.minute,
-                    scheduleId = dose.scheduleId,
-                    taken = taken,
-                    updatedAt = System.currentTimeMillis(),
-                ),
-            )
+            coach.upsertDose(dose.toLog(taken, System.currentTimeMillis()))
         }
     }
 }

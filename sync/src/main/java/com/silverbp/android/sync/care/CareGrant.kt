@@ -80,23 +80,38 @@ object CarePolicy {
         }
     }
 
+    private val legacyMedicationFields = setOf("name", "dose", "taken", "scheduledHour", "scheduledMinute", "current")
+
     val fields: Map<CareDataType, Set<String>> = mapOf(
         CareDataType.BloodPressure to setOf("systolic", "diastolic", "pulse", "irregularHeartbeat"),
         CareDataType.Glucose to setOf("valueMgdl", "measureContext"),
         CareDataType.Weight to setOf("valueKg"),
-        CareDataType.Medication to setOf("name", "dose", "taken", "scheduledHour", "scheduledMinute", "current"),
+        CareDataType.Medication to legacyMedicationFields + setOf("changeType", "snapshot"),
         CareDataType.Diet to setOf("caloriesKcal", "proteinG", "carbsG", "fatG", "sodiumMg", "sodiumLevelRaw", "vegServings"),
         CareDataType.Exercise to setOf("activityKind", "activeDurationMillis", "distanceMeters", "stepCount", "caloriesKcal", "durationMillis"),
         CareDataType.Sleep to setOf("durationMin"),
     )
 
-    fun filter(grant: CareGrant, records: List<CareRecord>, now: Long): List<CareRecord> {
+    fun filter(
+        grant: CareGrant,
+        records: List<CareRecord>,
+        now: Long,
+        supportsPrescriptionHistory: Boolean = true,
+    ): List<CareRecord> {
         grant.validate()
         validateRecords(records)
         if (!grant.isActive(now)) return emptyList()
         return records.filter {
             it.memberId == grant.memberId && grant.includes(it.type) &&
                 it.timestamp >= grant.from && it.timestamp < grant.until
-        }.map { it.copy(values = it.values.filterKeys { key -> key in fields.getValue(it.type) }) }
+        }.mapNotNull { record ->
+            // Pre-v26 receivers reject an entire grant if even one field
+            // falls outside their allowlist. Send only their original rows.
+            val allowed = if (record.type == CareDataType.Medication && !supportsPrescriptionHistory) {
+                if ("changeType" in record.values) return@mapNotNull null
+                legacyMedicationFields
+            } else fields.getValue(record.type)
+            record.copy(values = record.values.filterKeys { key -> key in allowed })
+        }
     }
 }
