@@ -118,6 +118,36 @@ class BackupCodecTest {
     }
 
 
+    @Test fun framedSessionGroupSurvivesIndexedReadAlongsideOlderReadings() {
+        val group = (1L..3L).map { sequence ->
+            val reading = sampleBpRecord("group-$sequence")
+            reading.copy(payload = reading.payload + mapOf(
+                17 to SyncValue.Text("owner"), 18 to SyncValue.Text("session"),
+                19 to SyncValue.Int64(sequence), 20 to SyncValue.Int64(3),
+                21 to SyncValue.Int64(60), 22 to SyncValue.Int64(1_700_000_123_000L),
+            ))
+        }
+        val all = group + sampleBpRecord("legacy")
+        val bytes = BackupCodec.encodePayload(sampleManifest().copy(schemaVersion = 25), all)
+        val offsets = mutableListOf<Int>()
+        val summary = BackupCodec.scanPayload(bytes, bytes.size) { offset, _ -> offsets.add(offset) }
+        assertEquals(4, summary.recordCounts[SyncEntityType.BP_READING])
+        assertEquals(all, offsets.map { BackupCodec.recordAt(bytes, it, bytes.size) })
+    }
+
+    @Test fun oversizedClaimsFailBeforePayloadAllocationOrKeyDerivation() {
+        for (header in listOf(
+            validImportHeader(payloadSize = BackupCrypto.MAX_PAYLOAD_BYTES + 1),
+            validImportHeader().copy(recordCount = BackupCodec.MAX_RECORDS + 1),
+        )) {
+            val out = ByteArrayOutputStream()
+            BackupContainer.write(out, BackupCodec.encodeHeader(header), ByteArray(0))
+            org.junit.Assert.assertThrows(BackupLimitException::class.java) {
+                BackupContainer.readForRestore(out.toByteArray().inputStream())
+            }
+        }
+    }
+
     private fun sampleHlc(): Hlc =
         Hlc.of(physicalMs = 1_700_000_000_000L, logical = 0, nodeId = 0x1ABCDEF012345678L)
 
@@ -212,6 +242,8 @@ class BackupCodecTest {
         assertEquals(1, decoded.skippedUnknownRecordCount)
         assertEquals(2, decoded.knownRecordCount + decoded.skippedUnknownRecordCount)
         assertEquals("known-row", decoded.records.single().pk)
+        assertEquals(mapOf(9999 to 1), decoded.unknownRecords)
+        assertEquals(mapOf(SyncEntityType.BP_READING to 1), decoded.recordCounts)
     }
 
     @Test

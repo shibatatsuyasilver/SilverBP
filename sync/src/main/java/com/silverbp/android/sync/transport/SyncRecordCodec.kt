@@ -63,7 +63,10 @@ object SyncRecordCodec {
      * yet; a forward-compatible reader skips them rather than aborting the whole
      * sync/restore. Malformed frames (missing required fields) still throw.
      */
-    fun decodeOrNull(bytes: ByteArray): SyncRecord? {
+    fun decodeOrNull(bytes: ByteArray): SyncRecord? = decodeOrNull(bytes) {}
+
+    /** Expose the numeric tag to backup inspection without re-parsing untrusted CBOR. */
+    fun decodeOrNull(bytes: ByteArray, onUnknown: (Int) -> Unit): SyncRecord? {
         val r = CborReader(bytes)
         val mapEntries = r.readMapHeader()
 
@@ -95,9 +98,11 @@ object SyncRecordCodec {
 
         require(r.remaining == 0) { "Trailing SyncRecord data" }
         require(pk != null && pk!!.length in 1..256 && pk!!.none { it.isISOControl() }) { "Invalid record identifier" }
-        val type = SyncEntityType.fromTag(
-            requireNotNull(typeTag) { "SyncRecord missing type" },
-        ) ?: return null
+        val tag = requireNotNull(typeTag) { "SyncRecord missing type" }
+        val type = SyncEntityType.fromTag(tag) ?: run {
+            onUnknown(tag)
+            return null
+        }
         return SyncRecord(
             type = type,
             pk = requireNotNull(pk) { "SyncRecord missing pk" },

@@ -97,7 +97,11 @@ class CareGrantRepository internal constructor(
 
     suspend fun revoke(id: String) = store.withTransaction { dao.find(id)?.let { revokeRow(it) }; Unit }
 
-    suspend fun revokeAll() = store.withTransaction { dao.getAll().forEach { revokeRow(it) } }
+    internal suspend fun revocationCount(): Int = dao.getAll().count { needsRevocation(it, decode(it)) }
+
+    suspend fun revokeAll(): Int = store.withTransaction {
+        dao.getAll().count { revokeRow(it) }
+    }
 
     suspend fun forgetPeer(peerId: String) = store.withTransaction {
         dao.forPeer(peerId).forEach { revokeRow(it) }
@@ -117,12 +121,16 @@ class CareGrantRepository internal constructor(
             previous?.lastHlcSeen ?: Hlc.ZERO.packed))
     }
 
-    private suspend fun revokeRow(row: CareGrantEntity) {
+    private fun needsRevocation(row: CareGrantEntity, grant: CareGrant): Boolean =
+        grant.revokedAt == null || row.accepted || row.snapshotJson != null
+
+    private suspend fun revokeRow(row: CareGrantEntity): Boolean {
         val grant = decode(row)
-        if (grant.revokedAt != null && !row.accepted && row.snapshotJson == null) return
+        if (!needsRevocation(row, grant)) return false
         val revoked = if (grant.revokedAt == null) grant.copy(revision = grant.revision + 1,
             revokedAt = maxOf(now(), grant.createdAt)) else grant
         dao.upsert(row.copy(scopeJson = Json.encodeToString(revoked), accepted = false, snapshotJson = null))
+        return true
     }
 
     /** Called by the UI timer and every transfer. Retain tombstones to reject offline replay. */

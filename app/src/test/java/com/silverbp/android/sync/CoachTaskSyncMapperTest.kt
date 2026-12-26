@@ -97,6 +97,7 @@ class CoachTaskSyncMapperTest {
         fun seedPlan(plan: CoachPlanEntity) { plans[plan.id] = plan }
 
         override suspend fun insertPlan(plan: CoachPlanEntity) { plans[plan.id] = plan }
+        override suspend fun mergePlan(plan: CoachPlanEntity) { plans[plan.id] = plan }
         override suspend fun insertTasks(tasks: List<CoachTaskEntity>) { inserted += tasks }
         override suspend fun findPlanById(id: String): CoachPlanEntity? = plans[id]
 

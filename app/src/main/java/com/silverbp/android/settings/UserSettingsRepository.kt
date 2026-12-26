@@ -1,6 +1,7 @@
 package com.silverbp.android.settings
 
 import android.content.Context
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
@@ -375,15 +376,16 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
     // 把 DataStore 變成可被 backup snapshot 攜帶的 type-erased KV map.
     //
     // 敏感欄位(Gemini API key, system prompt, chat persona, nickname) 在 snapshot
-    // 時 reveal 為明文(AES-GCM 容器保護整體機密性);在 applyKvSingle 時走 protect
+    // 時 reveal 為明文(AES-GCM 容器保護整體機密性);在 applyKvBatch 時走 protect
     // 重新包裝為目標裝置的 Keystore 加密格式.
 
     /**
      * 抓 DataStore 目前的非預設值,以鍵名 → [KvValue] 的形式回傳.
      * 預設值的鍵不會出現在輸出中(備份體積、跨版本 schema 兼容性).
      */
-    suspend fun snapshotKv(): Map<String, KvValue> {
-        val prefs = context.dataStore.data.first()
+    suspend fun snapshotKv(): Map<String, KvValue> = snapshotKv(context.dataStore.data.first())
+
+    private fun snapshotKv(prefs: Preferences): Map<String, KvValue> {
         val out = LinkedHashMap<String, KvValue>()
 
         // strings
@@ -461,71 +463,46 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
      * 未知鍵安靜忽略(跨版本 forward-compat).
      */
     suspend fun applyKvSingle(keyName: String, value: KvValue) {
-        if (!PortableSettingsPolicy.allows(keyName)) return
-        context.dataStore.edit { prefs ->
-            when (keyName) {
-                // strings
-                Keys.GUIDELINE.name -> if (value is KvValue.T) prefs[Keys.GUIDELINE] = value.value
-                Keys.APP_THEME_MODE.name -> if (value is KvValue.T) prefs[Keys.APP_THEME_MODE] = value.value
-                Keys.BACKEND.name -> if (value is KvValue.T) prefs[Keys.BACKEND] = value.value
-                Keys.MODEL_ID.name -> if (value is KvValue.T) prefs[Keys.MODEL_ID] = value.value
-                Keys.GEMINI_MODEL.name -> if (value is KvValue.T) prefs[Keys.GEMINI_MODEL] = value.value
-                Keys.VISION_OVERRIDE.name -> if (value is KvValue.T) prefs[Keys.VISION_OVERRIDE] = value.value
-                Keys.AUTO_BACKUP_FREQ.name -> if (value is KvValue.T) prefs[Keys.AUTO_BACKUP_FREQ] = value.value
-                Keys.PRIMARY_GOAL.name -> if (value is KvValue.T) prefs[Keys.PRIMARY_GOAL] = value.value
-                Keys.EXPERIENCE_LEVEL.name -> if (value is KvValue.T) prefs[Keys.EXPERIENCE_LEVEL] = value.value
-                Keys.TRAINING_STYLE.name -> if (value is KvValue.T) prefs[Keys.TRAINING_STYLE] = value.value
-                Keys.GLUCOSE_UNIT.name -> if (value is KvValue.T) prefs[Keys.GLUCOSE_UNIT] = value.value
-                Keys.WEIGHT_UNIT.name -> if (value is KvValue.T) prefs[Keys.WEIGHT_UNIT] = value.value
-
-                // sensitive strings — re-protect with this device's Keystore alias.
-                Keys.GEMINI_KEY.name -> if (value is KvValue.T) prefs[Keys.GEMINI_KEY] = protect(value.value)
-                Keys.SYSTEM_PROMPT.name -> if (value is KvValue.T) prefs[Keys.SYSTEM_PROMPT] = protect(value.value)
-                Keys.CHAT_PERSONA.name -> if (value is KvValue.T) prefs[Keys.CHAT_PERSONA] = protect(value.value)
-                Keys.USER_NICKNAME.name -> if (value is KvValue.T) {
-                    prefs[Keys.USER_NICKNAME] = protect(value.value.trim().take(MAX_NICKNAME_LEN))
-                }
-
-                // booleans
-                Keys.HC.name -> if (value is KvValue.B) prefs[Keys.HC] = value.value
-                Keys.ONBOARD.name -> if (value is KvValue.B) prefs[Keys.ONBOARD] = value.value
-                Keys.SKIPPED_GOOGLE_LINK.name -> if (value is KvValue.B) prefs[Keys.SKIPPED_GOOGLE_LINK] = value.value
-                Keys.MODEL_DOWNLOADED.name -> if (value is KvValue.B) prefs[Keys.MODEL_DOWNLOADED] = value.value
-                Keys.SPECULATIVE_DECODING.name -> if (value is KvValue.B) prefs[Keys.SPECULATIVE_DECODING] = value.value
-                Keys.ALLOW_CELLULAR_DOWNLOAD.name -> if (value is KvValue.B) prefs[Keys.ALLOW_CELLULAR_DOWNLOAD] = value.value
-                Keys.NOTIFY_MEDAL_UNLOCK.name -> if (value is KvValue.B) prefs[Keys.NOTIFY_MEDAL_UNLOCK] = value.value
-                Keys.DID_OFFER_NOTIF_PROMPT.name -> if (value is KvValue.B) prefs[Keys.DID_OFFER_NOTIF_PROMPT] = value.value
-                Keys.CHAT_INCLUDE_RECORDS.name -> if (value is KvValue.B) prefs[Keys.CHAT_INCLUDE_RECORDS] = value.value
-                Keys.ENABLE_COACH.name -> if (value is KvValue.B) prefs[Keys.ENABLE_COACH] = value.value
-                Keys.REMINDER_ENABLED.name -> if (value is KvValue.B) prefs[Keys.REMINDER_ENABLED] = value.value
-                Keys.SLEEP_TRACKING.name -> if (value is KvValue.B) prefs[Keys.SLEEP_TRACKING] = value.value
-                Keys.DIET_TRACKING.name -> if (value is KvValue.B) prefs[Keys.DIET_TRACKING] = value.value
-
-                // ints
-                Keys.MAX_NUM_TOKENS.name -> if (value is KvValue.I) prefs[Keys.MAX_NUM_TOKENS] = value.value.coerceIn(512, 8192)
-                Keys.DAILY_STEP_GOAL.name -> if (value is KvValue.I) prefs[Keys.DAILY_STEP_GOAL] = value.value.coerceIn(2_000, 30_000)
-                Keys.REMINDER_HOUR.name -> if (value is KvValue.I) prefs[Keys.REMINDER_HOUR] = value.value.coerceIn(0, 23)
-                Keys.REMINDER_MINUTE.name -> if (value is KvValue.I) prefs[Keys.REMINDER_MINUTE] = value.value.coerceIn(0, 59)
-                Keys.REMINDER_DAYS_MASK.name -> if (value is KvValue.I) prefs[Keys.REMINDER_DAYS_MASK] = value.value and DayOfWeekMask.ALL
-                Keys.WEEKLY_AEROBIC_MIN.name -> if (value is KvValue.I) prefs[Keys.WEEKLY_AEROBIC_MIN] = value.value.coerceIn(60, 600)
-                Keys.DAILY_SODIUM_MG.name -> if (value is KvValue.I) prefs[Keys.DAILY_SODIUM_MG] = value.value.coerceIn(1000, 4000)
-                Keys.ACCEPTED_POLICY_VERSION.name -> if (value is KvValue.I) prefs[Keys.ACCEPTED_POLICY_VERSION] = value.value
-                Keys.WEEKLY_AVAILABILITY_DAYS.name -> if (value is KvValue.I) prefs[Keys.WEEKLY_AVAILABILITY_DAYS] = value.value.coerceIn(0, 7)
-
-                // floats
-                Keys.TARGET_SLEEP_HOURS.name -> if (value is KvValue.F && value.value.isFinite()) prefs[Keys.TARGET_SLEEP_HOURS] = value.value.coerceIn(4f, 12f)
-
-                // 未知鍵: 跨版本 forward-compat,安靜忽略.
-            }
-        }
+        val normalized = PortableSettingsPolicy.normalize(keyName, value) ?: return
+        applyKvBatch(mapOf(keyName to normalized))
     }
 
-    /** 刪除單一鍵 — 等於把該欄位重設為預設值(因為 Settings flow 內所有讀取都有 `?: default`). */
     suspend fun removeKv(keyName: String) {
-        if (!PortableSettingsPolicy.allows(keyName)) return
+        if (PortableSettingsPolicy.allows(keyName)) applyKvBatch(mapOf(keyName to null))
+    }
+
+    /**
+     * One edit for the whole portable batch. Null means reset to default.
+     * Check the original values inside DataStore's serialized edit, so even a
+     * delayed retry cannot overwrite intervening changes to the affected keys.
+     */
+    internal suspend fun applyKvBatch(
+        changes: Map<String, KvValue?>,
+        expectedFingerprint: String? = null,
+    ) {
+        if (changes.isEmpty()) return
+        require(changes.all { (key, value) ->
+            PortableSettingsPolicy.allows(key) &&
+                (value == null || PortableSettingsPolicy.normalize(key, value) == value)
+        })
         context.dataStore.edit { prefs ->
-            val key = prefs.asMap().keys.firstOrNull { it.name == keyName } ?: return@edit
-            prefs.remove(key)
+            if (expectedFingerprint != null) {
+                val current = snapshotKv(prefs).filterKeys { it in changes }
+                check(PortableSettingsPolicy.fingerprint(current) == expectedFingerprint) {
+                    "Portable settings changed during restore"
+                }
+            }
+            for ((key, value) in changes) {
+                when (value) {
+                    null -> prefs.asMap().keys.firstOrNull { it.name == key }?.let { prefs.remove(it) }
+                    is KvValue.B -> prefs[booleanPreferencesKey(key)] = value.value
+                    is KvValue.I -> prefs[intPreferencesKey(key)] = value.value
+                    is KvValue.F -> prefs[floatPreferencesKey(key)] = value.value
+                    is KvValue.T -> prefs[stringPreferencesKey(key)] =
+                        if (PortableSettingsPolicy.isSensitive(key)) protect(value.value) else value.value
+                    is KvValue.L -> error("Unsupported portable setting type")
+                }
+            }
         }
     }
 

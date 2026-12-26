@@ -5,6 +5,8 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 
+internal class BackupLimitException : IOException("Backup exceeds the size limit")
+
 /**
  * `.sbpbk` 檔案外層 framing — pure bytes, 不認識加密內容.
  *
@@ -46,7 +48,7 @@ object BackupContainer {
 
     /** Header CBOR 最大長度 — u16 上限,留 32 KB 緩衝給未來欄位擴充. */
     const val MAX_HEADER_LEN: Int = 32 * 1024
-    const val MAX_CIPHERTEXT_BYTES: Int = 128 * 1024 * 1024 + 16
+    const val MAX_CIPHERTEXT_BYTES: Int = BackupCrypto.MAX_PAYLOAD_BYTES.toInt() + BackupCrypto.GCM_TAG_BYTES
     const val MAX_CONTAINER_BYTES: Int = 12 + MAX_HEADER_LEN + MAX_CIPHERTEXT_BYTES
 
     /** 解析後的容器(header + 加密 payload bytes). */
@@ -94,6 +96,30 @@ object BackupContainer {
      * @throws IOException magic 不符 / version 不支援 / header 超長 / 截斷
      */
     fun read(input: InputStream): Parsed {
+        val (version, header) = readHeader(input)
+        val payload = input.readBounded(MAX_CIPHERTEXT_BYTES)
+        if (payload.isEmpty()) throw IOException("Payload is empty")
+        return Parsed(version, header, payload)
+    }
+
+    /** Check the declared limits before allocation. A single exact-size buffer avoids
+     * ByteArrayOutputStream growth and an extra full ciphertext copy on large imports. */
+    internal fun readForRestore(input: InputStream): Pair<BackupCodec.Header, Parsed> {
+        val (version, headerBytes) = readHeader(input)
+        val header = BackupCodec.decodeHeader(headerBytes)
+        if (header.payloadSize > BackupCrypto.MAX_PAYLOAD_BYTES || header.recordCount > BackupCodec.MAX_RECORDS) {
+            throw BackupLimitException()
+        }
+        require(header.payloadSize >= 0) { "Invalid backup length" }
+        val length = header.payloadSize.toInt() + BackupCrypto.GCM_TAG_BYTES
+        BackupCodec.validateHeaderForImport(header, length, version)
+        val payload = ByteArray(length)
+        input.readFullyOrThrow(payload, "payload")
+        if (input.read() != -1) throw IOException("Unexpected data after backup payload")
+        return header to Parsed(version, headerBytes, payload)
+    }
+
+    private fun readHeader(input: InputStream): Pair<Int, ByteArray> {
         val magic = ByteArray(MAGIC.size)
         input.readFullyOrThrow(magic, "magic")
         if (!magic.contentEquals(MAGIC)) {
@@ -114,9 +140,7 @@ object BackupContainer {
         }
         val header = ByteArray(headerLen)
         input.readFullyOrThrow(header, "header")
-        val payload = input.readBounded(MAX_CIPHERTEXT_BYTES)
-        if (payload.isEmpty()) throw IOException("Payload is empty")
-        return Parsed(version, header, payload)
+        return version to header
     }
 
     // ---- internals ----
@@ -138,7 +162,11 @@ object BackupContainer {
         while (read < dst.size) {
             val n = read(dst, read, dst.size - read)
             if (n < 0) throw EOFException("unexpected EOF reading $field (got $read/${dst.size})")
-            read += n
+            if (n == 0) {
+                val byte = read()
+                if (byte < 0) throw EOFException("unexpected EOF reading $field")
+                dst[read++] = byte.toByte()
+            } else read += n
         }
     }
 

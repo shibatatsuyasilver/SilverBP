@@ -20,9 +20,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -34,7 +33,6 @@ import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -46,7 +44,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,6 +59,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -90,17 +89,18 @@ import com.silverbp.android.ui.theme.AppSpacing
  *    觸發任一動作前若沒設恢復碼, 先彈出 ShowCode → VerifyCode gate.
  *  - **手動匯出**: 若沒存過恢復碼 → 先生成 + 讓使用者抄寫並驗證一組 → 寫入 store →
  *    SAF CreateDocument → 呼 BackupManager.export.
- *  - **匯入**: 來自 SAF 檔案或 Drive 列表 → 走 BackupManager.import.
+ *  - **匯入**: 來自 SAF 檔案或 Drive 列表 → 還原前檢查 → 確認 → 結果核對。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BackupScreen(
     onBack: () -> Unit,
+    onPreview: () -> Unit,
     vm: BackupViewModel = viewModel(),
 ) {
     val context = LocalContext.current
     val exportPhase by vm.exportPhase.collectAsStateWithLifecycle()
-    val importPhase by vm.importPhase.collectAsStateWithLifecycle()
+    val operation by vm.operation.collectAsStateWithLifecycle()
     val pending by vm.pendingRecoveryCode.collectAsStateWithLifecycle()
     val userSettings by ServiceLocator.userSettings.flow.collectAsStateWithLifecycle(initialValue = null)
     val pendingConsent by vm.pendingConsentIntent.collectAsStateWithLifecycle()
@@ -326,8 +326,10 @@ fun BackupScreen(
                     text = stringResource(R.string.backup_export_button),
                     onClick = { dialog = Dialog.Export },
                     icon = Icons.Filled.FileUpload,
+                    enabled = !operation.busy,
                     fillWidth = true,
                 )
+                operation.exportProgress(exportPhase)?.let { PhaseRow(it) }
                 Text(
                     stringResource(R.string.backup_export_first_time_note),
                     style = MaterialTheme.typography.bodySmall,
@@ -344,6 +346,7 @@ fun BackupScreen(
                     text = stringResource(R.string.backup_import_button),
                     onClick = { dialog = Dialog.Import },
                     icon = Icons.Filled.FileDownload,
+                    enabled = !operation.busy,
                     fillWidth = true,
                 )
                 if (hasAccount) {
@@ -354,11 +357,12 @@ fun BackupScreen(
                             dialog = Dialog.DriveRestore
                         },
                         icon = Icons.Filled.CloudDownload,
+                        enabled = !operation.busy,
                         fillWidth = true,
                     )
                 }
                 Text(
-                    stringResource(R.string.backup_restore_description),
+                    stringResource(R.string.restore_entry_description),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -388,13 +392,6 @@ fun BackupScreen(
                 )
             }
 
-            // 進度狀態
-            val activePhase: BackupManager.Phase? = when {
-                exportPhase !is BackupManager.Phase.Idle -> exportPhase
-                importPhase !is BackupManager.Phase.Idle -> importPhase
-                else -> null
-            }
-            activePhase?.let { PhaseRow(it) }
         }
 
         when (dialog) {
@@ -406,6 +403,7 @@ fun BackupScreen(
             )
             Dialog.Import -> ImportDialog(
                 vm = vm,
+                onPreview = onPreview,
                 onDismiss = { dialog = Dialog.None },
             )
             Dialog.ViewRecovery -> ViewRecoveryDialog(
@@ -487,6 +485,7 @@ fun BackupScreen(
             }
             Dialog.DriveRestore -> DriveRestoreDialog(
                 vm = vm,
+                onPreview = onPreview,
                 onDismiss = {
                     vm.resetDriveListings()
                     dialog = Dialog.None
@@ -544,7 +543,7 @@ private sealed class GateTarget {
 }
 
 @Composable
-private fun PhaseRow(phase: BackupManager.Phase) {
+internal fun PhaseRow(phase: BackupManager.Phase) {
     StandardCard {
         when (phase) {
             is BackupManager.Phase.Collecting -> {
@@ -594,7 +593,7 @@ private fun formatSize(bytes: Long): String = when {
     else -> "%.2f MB".format(bytes / 1024.0 / 1024.0)
 }
 
-private fun formatTimestamp(ms: Long): String {
+internal fun formatTimestamp(ms: Long): String {
     if (ms <= 0L) return ""
     val cal = java.util.Calendar.getInstance().apply { timeInMillis = ms }
     return "%04d/%02d/%02d %02d:%02d".format(
@@ -611,7 +610,7 @@ private fun formatTimestamp(ms: Long): String {
 // ============================================================
 
 @Composable
-private fun ExportDialog(
+internal fun ExportDialog(
     pendingCode: String?,
     vm: BackupViewModel,
     onDismiss: () -> Unit,
@@ -898,18 +897,18 @@ private fun nowFileTimestamp(): String {
 }
 
 // ============================================================
-// Import dialog (SAF) — unchanged behaviour
+// Import dialog (SAF) — unlock only. Choose merge or replace after inspection.
 // ============================================================
 
 @Composable
 private fun ImportDialog(
     vm: BackupViewModel,
+    onPreview: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var step: ImportStep by remember { mutableStateOf(ImportStep.PickFile) }
     var pickedUri: android.net.Uri? by remember { mutableStateOf(null) }
     var passphrase by remember { mutableStateOf("") }
-    var mode by remember { mutableStateOf(BackupManager.ImportMode.Merge) }
 
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -932,24 +931,22 @@ private fun ImportDialog(
             title = { Text(stringResource(R.string.backup_import_dialog_title)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
-                    ImportOptions(
+                    RecoveryCodeField(
                         passphrase = passphrase,
                         onPassphraseChange = { passphrase = it.uppercase() },
-                        mode = mode,
-                        onModeChange = { mode = it },
                     )
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
                     val uri = pickedUri ?: return@TextButton
-                    vm.import(
+                    vm.previewFile(
                         uri = uri,
                         passphrase = passphrase.trim().ifBlank { null },
-                        mode = mode,
                     )
                     onDismiss()
-                }) { Text(stringResource(R.string.backup_start_import)) }
+                    onPreview()
+                }) { Text(stringResource(R.string.restore_check)) }
             },
             dismissButton = {
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
@@ -961,49 +958,21 @@ private fun ImportDialog(
 private enum class ImportStep { PickFile, Confirm }
 
 @Composable
-private fun ImportOptions(
+internal fun RecoveryCodeField(
     passphrase: String,
     onPassphraseChange: (String) -> Unit,
-    mode: BackupManager.ImportMode,
-    onModeChange: (BackupManager.ImportMode) -> Unit,
 ) {
-    Text(stringResource(R.string.backup_recovery_instruction))
+    Text(stringResource(R.string.restore_code_help))
     OutlinedTextField(
         value = passphrase,
         onValueChange = onPassphraseChange,
         textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
         singleLine = true,
-        label = { Text(stringResource(R.string.backup_recovery_placeholder)) },
+        label = { Text(stringResource(R.string.backup_recovery_code_title)) },
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        modifier = Modifier.fillMaxWidth(),
     )
-    HorizontalDivider()
-    Text(stringResource(R.string.backup_import_mode_title), style = MaterialTheme.typography.titleSmall)
-    Column(Modifier.selectableGroup()) {
-        listOf(BackupManager.ImportMode.Merge, BackupManager.ImportMode.Replace).forEach { option ->
-            val destructive = option == BackupManager.ImportMode.Replace
-            val selected = mode == option
-            val colors = MaterialTheme.colorScheme
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(if (destructive) colors.errorContainer else colors.surface, MaterialTheme.shapes.small)
-                    .selectable(selected = selected, role = Role.RadioButton) { onModeChange(option) }
-                    .heightIn(min = AppSpacing.touchTarget)
-                    .padding(AppSpacing.itemGap),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-            ) {
-                RadioButton(selected = selected, onClick = null)
-                if (destructive) {
-                    Icon(Icons.Filled.Warning, contentDescription = null, tint = colors.onErrorContainer)
-                }
-                Text(
-                    stringResource(if (destructive) R.string.backup_import_mode_replace else R.string.backup_import_mode_merge),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (destructive) colors.onErrorContainer else colors.onSurface,
-                )
-            }
-        }
-    }
 }
 
 // ============================================================
@@ -1013,12 +982,12 @@ private fun ImportOptions(
 @Composable
 private fun DriveRestoreDialog(
     vm: BackupViewModel,
+    onPreview: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val state by vm.driveListings.collectAsStateWithLifecycle()
     var selected: GoogleDriveBackupClient.DriveBackupFile? by remember { mutableStateOf(null) }
     var passphrase by remember { mutableStateOf("") }
-    var mode by remember { mutableStateOf(BackupManager.ImportMode.Merge) }
 
     val sel = selected
     if (sel == null) {
@@ -1077,23 +1046,21 @@ private fun DriveRestoreDialog(
                         stringResource(R.string.backup_drive_restore_size, formatRfc3339(sel.createdTime), formatSize(sel.sizeBytes)),
                         style = MaterialTheme.typography.titleSmall,
                     )
-                    ImportOptions(
+                    RecoveryCodeField(
                         passphrase = passphrase,
                         onPassphraseChange = { passphrase = it.uppercase() },
-                        mode = mode,
-                        onModeChange = { mode = it },
                     )
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    vm.importFromDrive(
+                    vm.previewDrive(
                         fileId = sel.id,
                         passphrase = passphrase.trim().ifBlank { null },
-                        mode = mode,
                     )
                     onDismiss()
-                }) { Text(stringResource(R.string.backup_start_import)) }
+                    onPreview()
+                }) { Text(stringResource(R.string.restore_check)) }
             },
             dismissButton = {
                 TextButton(onClick = { selected = null }) { Text(stringResource(R.string.backup_back_to_list)) }

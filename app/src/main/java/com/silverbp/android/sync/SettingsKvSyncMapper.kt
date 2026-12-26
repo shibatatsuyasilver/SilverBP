@@ -1,12 +1,16 @@
 package com.silverbp.android.sync
 
+import com.silverbp.android.backup.RestoreDecision
 import com.silverbp.android.settings.KvValue
+import com.silverbp.android.settings.PortableSettingsPolicy
 import com.silverbp.android.settings.UserSettingsRepository
 import com.silverbp.android.sync.engine.Hlc
 import com.silverbp.android.sync.engine.HlcClock
 import com.silverbp.android.sync.engine.SyncEntityType
 import com.silverbp.android.sync.engine.SyncRecord
 import com.silverbp.android.sync.engine.SyncValue
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * 實作預留的 [SyncEntityType.SETTINGS_KV] (tag 64).
@@ -27,12 +31,15 @@ import com.silverbp.android.sync.engine.SyncValue
  *
  * **敏感欄位**(Gemini API key、system prompt、chat persona、user nickname)
  * 透過 [UserSettingsRepository.snapshotKv] 已經以明文形式吐出 — AES-GCM 容器
- * 保護整個載荷的機密性. 匯入時透過 [UserSettingsRepository.applyKvSingle] 寫回,
- * 該 setter 會視目標裝置的 `appLockEnabled` 重新走 Keystore 加密包裝.
+ * 保護整個載荷的機密性. 匯入時透過 [UserSettingsRepository.applyKvBatch] 寫回,
+ * 敏感欄位會以目標裝置的 Keystore 重新加密.
  */
-class SettingsKvSyncMapper(
-    private val settings: UserSettingsRepository,
+class SettingsKvSyncMapper internal constructor(
+    private val snapshot: suspend () -> Map<String, KvValue>,
+    private val applyBatch: suspend (Map<String, KvValue?>, String?) -> Unit,
 ) {
+    constructor(settings: UserSettingsRepository) : this(settings::snapshotKv, settings::applyKvBatch)
+
     private object Field {
         const val TYPE_TAG = 1
         const val VALUE = 2
@@ -48,7 +55,7 @@ class SettingsKvSyncMapper(
 
     /** 抓 DataStore snapshot,把每個非預設鍵編成一筆 SyncRecord. */
     suspend fun snapshotRecords(clock: HlcClock): List<SyncRecord> {
-        val kv = settings.snapshotKv()
+        val kv = snapshot()
         return kv.map { (key, value) ->
             SyncRecord(
                 type = SyncEntityType.SETTINGS_KV,
@@ -61,18 +68,79 @@ class SettingsKvSyncMapper(
     }
 
     suspend fun apply(record: SyncRecord) {
-        require(record.type == SyncEntityType.SETTINGS_KV) {
-            "SettingsKvSyncMapper applied to wrong entity type: ${record.type}"
-        }
-        if (record.isTombstone) {
-            // 刪鍵 = 重設回預設. snapshotKv 是稀疏(只含非預設值),所以刪掉鍵
-            // 後 UI 流會 fallback 到該欄位的預設.
-            settings.removeKv(record.pk)
-            return
-        }
-        val value = decodeValue(record.payload) ?: return
-        settings.applyKvSingle(record.pk, value)
+        require(record.type == SyncEntityType.SETTINGS_KV)
+        if (!PortableSettingsPolicy.allows(record.pk)) return
+        val value = if (record.isTombstone) null else normalizedValue(record) ?: return
+        applyBatch(mapOf(record.pk to value), null)
     }
+
+    /**
+     * DataStore has no persisted per-key HLC. Compare normalized values without
+     * calling snapshotRecords(), which would advance the live sync clock.
+     * Keep at most one valid value per allowlisted key, even for repeated frames.
+     */
+    internal suspend fun planRestore(records: Sequence<SyncRecord>): SettingsRestorePlan {
+        val local = snapshot()
+        val winners = mutableMapOf<String, Pair<Hlc, KvValue?>>()
+        val counts = mutableMapOf<RestoreDecision, Int>()
+        fun count(decision: RestoreDecision) {
+            counts[decision] = counts.getOrDefault(decision, 0) + 1
+        }
+
+        val context = currentCoroutineContext()
+        for (record in records) {
+            context.ensureActive()
+            if (record.type != SyncEntityType.SETTINGS_KV) continue
+            val key = record.pk
+            if (!PortableSettingsPolicy.allows(key)) {
+                count(RestoreDecision.SkipUnsupported)
+                continue
+            }
+            val value = if (record.isTombstone) null else normalizedValue(record)
+            if (!record.isTombstone && value == null) {
+                count(RestoreDecision.SkipInvalid)
+                continue
+            }
+            val previous = winners[key]
+            if (previous != null) {
+                count(RestoreDecision.Duplicate)
+                if (previous.first >= record.hlc) continue
+            }
+            winners[key] = record.hlc to value
+        }
+
+        val changes = mutableMapOf<String, KvValue?>()
+        for ((key, winner) in winners) {
+            val value = winner.second
+            val existing = local[key]
+            // snapshotKv omits empty sensitive strings, which represent the default.
+            val emptyDefault = existing == null && PortableSettingsPolicy.isSensitive(key) &&
+                value == KvValue.T("")
+            val decision = when {
+                existing == value || emptyDefault -> RestoreDecision.Duplicate
+                PortableSettingsPolicy.keepLocalOnRestore(key) -> RestoreDecision.SkipUnsupported
+                value == null -> RestoreDecision.Delete
+                existing == null -> RestoreDecision.Insert
+                else -> RestoreDecision.Update
+            }
+            count(decision)
+            if (decision.writesData) changes[key] = value
+        }
+        return SettingsRestorePlan(
+            localFingerprint = PortableSettingsPolicy.fingerprint(local),
+            counts = counts,
+            changes = changes,
+            expectedFingerprint = PortableSettingsPolicy.fingerprint(local.filterKeys { it in changes }),
+        )
+    }
+
+    /** Run only after the Room transaction commits. An edit failure leaves all settings intact. */
+    internal suspend fun applyRestore(plan: SettingsRestorePlan) {
+        if (plan.changeCount > 0) applyBatch(plan.changes, plan.expectedFingerprint)
+    }
+
+    private fun normalizedValue(record: SyncRecord): KvValue? =
+        decodeValue(record.payload)?.let { PortableSettingsPolicy.normalize(record.pk, it) }
 
     // ---- encode / decode ----
 
@@ -100,14 +168,27 @@ class SettingsKvSyncMapper(
     }
 
     private fun decodeValue(p: Map<Int, SyncValue>): KvValue? {
-        val tag = (p[Field.TYPE_TAG] as? SyncValue.Int64)?.value?.toInt() ?: return null
-        return when (tag) {
+        val tag = (p[Field.TYPE_TAG] as? SyncValue.Int64)?.value ?: return null
+        if (tag !in TypeTag.BOOL.toLong()..TypeTag.TEXT.toLong()) return null
+        return when (tag.toInt()) {
             TypeTag.BOOL -> (p[Field.VALUE] as? SyncValue.Bool)?.let { KvValue.B(it.value) }
-            TypeTag.INT -> (p[Field.VALUE] as? SyncValue.Int64)?.let { KvValue.I(it.value.toInt()) }
+            TypeTag.INT -> (p[Field.VALUE] as? SyncValue.Int64)?.value
+                ?.takeIf { it in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() }
+                ?.let { KvValue.I(it.toInt()) }
             TypeTag.LONG -> (p[Field.VALUE] as? SyncValue.Int64)?.let { KvValue.L(it.value) }
             TypeTag.FLOAT -> (p[Field.VALUE] as? SyncValue.Double)?.let { KvValue.F(it.value.toFloat()) }
             TypeTag.TEXT -> (p[Field.VALUE] as? SyncValue.Text)?.let { KvValue.T(it.value) }
             else -> null
         }
     }
+}
+
+/** Keep the private changes only while applying or retrying, never in preview/UI state. */
+internal class SettingsRestorePlan(
+    val localFingerprint: String,
+    val counts: Map<RestoreDecision, Int>,
+    internal val changes: Map<String, KvValue?>,
+    internal val expectedFingerprint: String,
+) {
+    val changeCount: Int get() = changes.size
 }

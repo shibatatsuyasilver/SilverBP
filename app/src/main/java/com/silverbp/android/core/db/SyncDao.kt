@@ -1,5 +1,6 @@
 package com.silverbp.android.core.db
 
+import android.database.Cursor
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -7,11 +8,50 @@ import androidx.room.Query
 import androidx.room.RawQuery
 import androidx.room.Upsert
 import androidx.sqlite.db.SimpleSQLiteQuery
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteQuery
+import com.silverbp.android.sync.engine.SyncEntityType
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface SyncDao {
+
+    companion object {
+        /**
+         * Run on the caller's Room transaction connection. Stream bounded pages of versions
+         * (including tombstones) and fingerprint the remaining columns while the cursor is
+         * open. This catches edits without a fresh HLC, including unversioned chat. Avoids
+         * both per-record queries and materializing a second set of local health entities.
+         */
+        internal suspend fun forEachRestoreRow(
+            db: SupportSQLiteDatabase,
+            table: String,
+            consume: (Cursor) -> Unit,
+        ) {
+            require(table == "tombstone" || table == "care_grant" || SyncEntityType.entries.any { it.tableName == table })
+            var lastRow: Long? = null
+            val pageSize = 512
+            do {
+                currentCoroutineContext().ensureActive()
+                val after = lastRow
+                val where = if (after == null) "" else "WHERE rowid > ?"
+                val query = SimpleSQLiteQuery(
+                    "SELECT rowid AS restoreRow, * FROM `$table` $where ORDER BY rowid LIMIT $pageSize",
+                    if (after == null) emptyArray() else arrayOf<Any>(after),
+                )
+                var count = 0
+                db.query(query).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        lastRow = cursor.getLong(0)
+                        consume(cursor)
+                        count++
+                    }
+                }
+            } while (count == pageSize)
+        }
+    }
 
     // ----- Tombstone -----
 

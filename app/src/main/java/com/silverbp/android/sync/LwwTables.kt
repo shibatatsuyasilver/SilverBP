@@ -1,5 +1,6 @@
 package com.silverbp.android.sync
 
+import com.silverbp.android.backup.RestoreDecision
 import com.silverbp.android.sync.engine.Hlc
 import com.silverbp.android.sync.engine.SyncEntityType
 
@@ -53,6 +54,28 @@ internal object LwwTables {
     }
 
     /**
+     * Every table cleared by Replace, including the three local-only tables with no
+     * mapper. The reading/tag link has a composite key and cannot be restored, so its
+     * cursor row id is sufficient for counting the local links that would be lost.
+     */
+    fun restoreKey(type: SyncEntityType): String? = when (type) {
+        SyncEntityType.USER_PROFILE, SyncEntityType.TAG, SyncEntityType.CHAT_SESSION,
+        SyncEntityType.CHAT_MESSAGE, SyncEntityType.ROUTE_POINT, SyncEntityType.MEDICATION_DOSE -> "id"
+        SyncEntityType.READING_TAG -> "restoreRow"
+        else -> pkColumnFor(type)?.second
+    }
+
+    /** The same strict `incoming > max(live, tombstone)` gate used by the LAN LwwMerger. */
+    fun preserved(incoming: Hlc, live: String?, tombstone: String?): RestoreDecision? {
+        val local = resolveLocalHlc(live, tombstone) ?: return null
+        return when {
+            incoming < local -> RestoreDecision.KeepNewerLocal
+            incoming == local -> RestoreDecision.Duplicate
+            else -> null
+        }
+    }
+
+    /**
      * Folds the live row's `hlcUpdatedAt` ([live]) and any tombstone hlc
      * ([tombstone]) into the single local high-water HLC the LWW gate compares
      * against. A pre-sync sentinel ("0" or all-zeros) is treated as "no local
@@ -61,8 +84,12 @@ internal object LwwTables {
      * HLC, in which case the gate always applies the incoming record.
      */
     fun resolveLocalHlc(live: String?, tombstone: String?): Hlc? {
-        val best = listOfNotNull(live, tombstone).maxOrNull() ?: return null
-        if (best == "0" || best == "0".repeat(Hlc.HEX_LEN)) return null
+        val best = when {
+            live == null -> tombstone ?: return null
+            tombstone == null -> live
+            else -> maxOf(live, tombstone)
+        }
+        if (best == "0" || best == Hlc.ZERO.packed) return null
         return Hlc(best)
     }
 }

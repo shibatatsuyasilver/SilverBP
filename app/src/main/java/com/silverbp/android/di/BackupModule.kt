@@ -3,6 +3,7 @@ package com.silverbp.android.di
 import com.silverbp.android.core.db.SilverBpDatabase
 import com.silverbp.android.BuildConfig
 import com.silverbp.android.backup.BackupManager
+import com.silverbp.android.backup.RestorePreviewRepository
 import com.silverbp.android.backup.auto.AutoBackupScheduler
 import com.silverbp.android.backup.auto.GoogleAuthClient
 import com.silverbp.android.backup.auto.GoogleDriveBackupClient
@@ -63,7 +64,7 @@ internal class BackupModule(private val services: ServiceLocator) {
             val glucoseReadingSyncMapper = services.glucoseReadingSyncMapper
             val weightReadingSyncMapper = services.weightReadingSyncMapper
             val memberRepository = services.memberRepository
-            val medicationRepository = services.medicationRepository
+            val settingsMapper = services.settingsKvSyncMapper
             BackupManager(
                 database = database,
                 sourceFactory = {
@@ -131,7 +132,7 @@ internal class BackupModule(private val services: ServiceLocator) {
                         setLogMapper = setLogSyncMapper,
                         chatSessionMapper = chatSessionSyncMapper,
                         chatMessageMapper = chatMessageSyncMapper,
-                        settingsKvMapper = settingsKvSyncMapper,
+                        settingsKvMapper = settingsMapper,
                         bpWorkoutAssociationMapper = bpWorkoutAssociationSyncMapper,
                         foodLogMapper = foodLogSyncMapper,
                         memberMapper = memberSyncMapper,
@@ -142,7 +143,7 @@ internal class BackupModule(private val services: ServiceLocator) {
                         syncDao = database.syncDao(),
                     )
                 },
-                settingsKvMapper = settingsKvSyncMapper,
+                settingsKvMapper = settingsMapper,
                 hlcClock = syncCoordinator.clock,
                 localNodeIdHex = "%016x".format(pairingKeyStore.loadOrCreateNodeId()),
                 appVersionName = BuildConfig.VERSION_NAME,
@@ -154,9 +155,7 @@ internal class BackupModule(private val services: ServiceLocator) {
                 // Replace 模式清空 member 表後,丟掉 MemberRepository 記憶體中的
                 // owner id 快取,否則冷啟動暖好的舊 id 會繼續被回傳(findings 1 & 4)。
                 invalidateOwnerCache = { memberRepository.invalidateOwnerCache() },
-                // 匯入後把「memberId 對應不到任何成員」的孤兒用藥歸回本機擁有者,
-                // 避免匯入把用藥卡在看不到、也刪不掉的外來成員底下。
-                reconcileOrphanMedications = { medicationRepository.reconcileOrphans() },
+                previews = RestorePreviewRepository(database, settingsMapper, careGrantRepository),
                 careGrants = careGrantRepository,
                 cancelForSchedule = { MedicationReminderScheduler.cancelForSchedule(context, it) },
             )

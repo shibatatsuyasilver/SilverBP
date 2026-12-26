@@ -1,48 +1,101 @@
 package com.silverbp.android.settings
 
-/** Imported snapshots may edit only portable settings, including tombstones. */
-internal object PortableSettingsPolicy {
-    private val keys = setOf(
-        "accepted_policy_version",
-        "allow_cellular_download",
-        "app_theme_mode",
-        "auto_backup_frequency",
-        "chat_include_records",
-        "chat_persona",
-        "coach_reminder_days_mask",
-        "coach_reminder_enabled",
-        "coach_reminder_hour",
-        "coach_reminder_minute",
-        "daily_sodium_mg",
-        "daily_step_goal",
-        "did_offer_notif_prompt",
-        "did_onboard",
-        "diet_tracking_enabled",
-        "enable_coach",
-        "enable_health_connect",
-        "enable_speculative_decoding",
-        "experience_level",
-        "gemini_api_key",
-        "gemini_model",
-        "glucose_unit",
-        "guideline",
-        "max_num_tokens",
-        "model_downloaded",
-        "notify_medal_unlock",
-        "primary_goal",
-        "recognition_backend",
-        "selected_model_id",
-        "skipped_google_link",
-        "sleep_tracking_enabled",
-        "system_prompt",
-        "target_sleep_hours",
-        "training_style",
-        "user_nickname",
-        "vision_backend_override",
-        "weekly_aerobic_min",
-        "weekly_availability_days",
-        "weight_unit",
-    )
+import com.silverbp.android.backup.auto.AutoBackupFrequency
+import com.silverbp.android.coach.DayOfWeekMask
+import com.silverbp.android.core.GlucoseUnit
+import com.silverbp.android.core.HypertensionGuideline
+import com.silverbp.android.core.WeightUnit
+import com.silverbp.android.recognition.RecognitionBackend
+import com.silverbp.android.recognition.VisionBackendOverride
+import java.nio.ByteBuffer
+import java.security.MessageDigest
 
-    fun allows(key: String): Boolean = key in keys
+/** The same typed allowlist guards restore planning, writes and tombstones. */
+internal object PortableSettingsPolicy {
+    private val booleans = setOf(
+        "allow_cellular_download", "chat_include_records", "coach_reminder_enabled",
+        "did_offer_notif_prompt", "did_onboard", "diet_tracking_enabled", "enable_coach",
+        "enable_health_connect", "enable_speculative_decoding", "model_downloaded",
+        "notify_medal_unlock", "skipped_google_link", "sleep_tracking_enabled",
+    )
+    private val integers = mapOf(
+        "accepted_policy_version" to 0..Int.MAX_VALUE,
+        "coach_reminder_days_mask" to 0..DayOfWeekMask.ALL,
+        "coach_reminder_hour" to 0..23,
+        "coach_reminder_minute" to 0..59,
+        "daily_sodium_mg" to 1000..4000,
+        "daily_step_goal" to 2000..30000,
+        "max_num_tokens" to 512..8192,
+        "weekly_aerobic_min" to 60..600,
+        "weekly_availability_days" to 0..7,
+    )
+    private val options = mapOf(
+        "app_theme_mode" to AppThemeMode.entries.map { it.raw },
+        "auto_backup_frequency" to AutoBackupFrequency.entries.map { it.raw },
+        "experience_level" to ExperienceLevel.entries.map { it.raw } + "",
+        "glucose_unit" to GlucoseUnit.entries.map { it.raw },
+        "guideline" to HypertensionGuideline.entries.map { it.raw },
+        "primary_goal" to PrimaryGoal.entries.map { it.raw } + "",
+        "recognition_backend" to RecognitionBackend.entries.map { it.raw },
+        "training_style" to TrainingStyle.entries.map { it.raw } + "",
+        "vision_backend_override" to VisionBackendOverride.entries.map { it.raw },
+        "weight_unit" to WeightUnit.entries.map { it.raw },
+    )
+    private val sensitive = setOf("chat_persona", "gemini_api_key", "system_prompt", "user_nickname")
+    private val strings = sensitive + setOf("gemini_model", "selected_model_id") + options.keys
+
+    fun allows(key: String): Boolean =
+        key in booleans || key in integers || key in strings || key == "target_sleep_hours"
+
+    fun isSensitive(key: String): Boolean = key in sensitive
+
+    // Older snapshots carry these keys. Applying them can dismiss the restore
+    // result via an onboarding redirect or silently record consent on a new device.
+    fun keepLocalOnRestore(key: String): Boolean = when (key) {
+        "accepted_policy_version", "did_onboard", "skipped_google_link" -> true
+        else -> false
+    }
+
+    /** Match local setter normalization before comparing, including on repeated merges. */
+    fun normalize(key: String, value: KvValue): KvValue? = when (value) {
+        is KvValue.B -> value.takeIf { key in booleans }
+        is KvValue.I -> integers[key]?.let { range ->
+            val v = if (key == "coach_reminder_days_mask") value.value and DayOfWeekMask.ALL
+            else value.value.coerceIn(range)
+            KvValue.I(v)
+        }
+        is KvValue.F -> if (key == "target_sleep_hours" && value.value.isFinite()) {
+            KvValue.F(value.value.coerceIn(4f, 12f))
+        } else null
+        is KvValue.T -> when {
+            key !in strings -> null
+            key == "user_nickname" -> KvValue.T(
+                value.value.trim().take(UserSettingsRepository.MAX_NICKNAME_LEN).trimEnd(),
+            )
+            options[key]?.contains(value.value) == false -> null
+            else -> value
+        }
+        is KvValue.L -> null
+    }
+
+    /** Order-independent snapshot ID. Length prefixes keep arbitrary free text unambiguous. */
+    fun fingerprint(snapshot: Map<String, KvValue>): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        fun field(text: String) {
+            val bytes = text.toByteArray(Charsets.UTF_8)
+            digest.update(ByteBuffer.allocate(Int.SIZE_BYTES).putInt(bytes.size).array())
+            digest.update(bytes)
+        }
+        for ((key, value) in snapshot.toSortedMap()) {
+            field(key)
+            field(when (value) {
+                is KvValue.B -> value.value.toString()
+                is KvValue.I -> value.value.toString()
+                is KvValue.L -> value.value.toString()
+                is KvValue.F -> value.value.toString()
+                is KvValue.T -> value.value
+            })
+        }
+        return digest.digest().toHexString()
+    }
 }

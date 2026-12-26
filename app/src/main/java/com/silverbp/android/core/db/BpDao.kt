@@ -103,7 +103,8 @@ interface BpDao {
     @Query("SELECT * FROM bp_reading WHERE id = :id LIMIT 1")
     suspend fun findById(id: String): BpReadingEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // Keep reading_tag links on a sync/backup update to the same reading.
+    @Upsert
     suspend fun insert(r: BpReadingEntity)
 
     @Update

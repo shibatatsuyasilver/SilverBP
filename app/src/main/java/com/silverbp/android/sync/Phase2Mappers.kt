@@ -469,6 +469,28 @@ class DailyStepLogSyncMapper(
     }
 }
 
+/** Cross-platform dose identity. Old records carried only the time of day. */
+internal data class DoseIdentity(
+    val dayStart: Long,
+    val medicationId: String,
+    val hour: Int,
+    val minute: Int,
+    val scheduleId: String?,
+) {
+    val androidId: String get() = "med-$dayStart-$scheduleId"
+}
+
+internal fun SyncRecord.doseIdentity(): DoseIdentity? {
+    val medicationId = (payload[2] as? SyncValue.Text)?.value ?: return null
+    return DoseIdentity(
+        dayStart = (payload[1] as? SyncValue.Int64)?.value ?: 0L,
+        medicationId = medicationId,
+        hour = (payload[3] as? SyncValue.Int64)?.value?.toInt() ?: 0,
+        minute = (payload[6] as? SyncValue.Int64)?.value?.toInt() ?: 0,
+        scheduleId = (payload[7] as? SyncValue.Text)?.value?.takeIf { it.isNotBlank() },
+    )
+}
+
 class MedicationDoseSyncMapper(
     private val dao: MedicationDoseDao,
 ) : SyncRecordMapper<MedicationDoseEntity> {
@@ -496,29 +518,29 @@ class MedicationDoseSyncMapper(
         require(record.type == SyncEntityType.MEDICATION_DOSE)
         // dose has no native delete-by-id today; tombstones unsupported.
         if (record.isTombstone) return
-        val p = record.payload
-        val dayStart = (p[1] as? SyncValue.Int64)?.value ?: 0L
-        val medicationId = (p[2] as? SyncValue.Text)?.value ?: return
-        val scheduledHour = ((p[3] as? SyncValue.Int64)?.value ?: 0L).toInt()
-        val scheduledMinute = ((p[6] as? SyncValue.Int64)?.value ?: 0L).toInt()
-        val scheduleId = (p[7] as? SyncValue.Text)?.value?.takeIf { it.isNotBlank() }
-        // pk is platform-defined (Android: "med-{dayMs}-{scheduleId}", iOS:
-        // UUID string). Prefer scheduleId when present so Android's
-        // deterministic id survives; fall back to hour+minute for older peers.
-        val existing = if (scheduleId != null) {
-            dao.findById(record.pk)
-                ?: dao.findBySchedule(dayStart, medicationId, scheduleId)
-                ?: dao.findById(androidDoseId(dayStart, scheduleId))
+        val key = record.doseIdentity() ?: return
+        val (dayStart, medicationId, scheduledHour, scheduledMinute, scheduleId) = key
+        // An exact ID wins even for a legacy record: two schedules can share a time.
+        // Cross-platform IDs can differ, so then match schedule or the legacy tuple.
+        val existing = dao.findById(record.pk) ?: if (scheduleId != null) {
+            dao.findBySchedule(dayStart, medicationId, scheduleId)
+                ?: dao.findById(key.androidId)
         } else {
             dao.findByContent(dayStart, medicationId, scheduledHour, scheduledMinute)
         }
         // B6 LWW gate (in-mapper because dose is content-keyed, not pk-keyed, so
         // the sink-level pk lookup can't find the local row). Drop stale/equal
         // records: a pre-sync local row ("0") always loses to a real inbound HLC.
-        val localHlc = existing?.hlcUpdatedAt
-        if (localHlc != null && localHlc != "0" && record.hlc.packed <= localHlc) return
+        if (LwwTables.preserved(record.hlc, existing?.hlcUpdatedAt, null) != null) return
+        save(record, existing?.id ?: record.pk)
+    }
+
+    /** Restore resolves the same identity and version from its transaction-local batch. */
+    internal suspend fun save(record: SyncRecord, id: String) {
+        val p = record.payload
+        val (dayStart, medicationId, scheduledHour, scheduledMinute, scheduleId) = requireNotNull(record.doseIdentity())
         val entity = MedicationDoseEntity(
-            id = existing?.id ?: record.pk,
+            id = id,
             dayStart = dayStart,
             medicationId = medicationId,
             scheduledHour = scheduledHour,
@@ -530,9 +552,6 @@ class MedicationDoseSyncMapper(
         )
         dao.upsert(entity)
     }
-
-    private fun androidDoseId(dayStart: Long, scheduleId: String): String =
-        "med-$dayStart-$scheduleId"
 }
 
 /**
@@ -606,7 +625,7 @@ class CoachPlanSyncMapper(
             goalsJson = (p[5] as? SyncValue.Text)?.value ?: "{}",
             hlcUpdatedAt = record.hlc.packed,
         )
-        dao.insertPlan(entity)
+        dao.mergePlan(entity)
     }
 }
 

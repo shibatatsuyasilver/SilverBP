@@ -17,7 +17,7 @@ import com.silverbp.android.sync.mapping.SyncRecordMapper
  *
  *  - **Encode**: 由 caller 傳入 [Hlc] — 通常是 [com.silverbp.android.sync.engine.HlcClock.next].
  *    Entity 內沒有持久的 HLC 可以回填,所以每次 encode 都是新鮮 HLC.
- *  - **Apply**: 走標準 `upsertSession` / `insertMessage`(`OnConflictStrategy.REPLACE`).
+ *  - **Apply**: 走標準 `upsertSession` / `insertMessage`，避免更新對話時連帶刪除訊息。
  *    HLC 不持久化 — 等於每次有新的 record 進來,直接覆寫. 對「備份還原」的場景
  *    這是正確語意:source-of-truth 是備份檔.
  *  - **Tombstone**: tag-11 session 刪除走 `deleteSession(pk)`(CASCADE 帶走 messages);

@@ -1,6 +1,7 @@
 package com.silverbp.android.backup
 
 import com.silverbp.android.core.db.SilverBpDatabase
+import com.silverbp.android.sync.engine.SyncEntityType
 import com.silverbp.android.sync.engine.SyncRecord
 import com.silverbp.android.sync.transport.CborReader
 import com.silverbp.android.sync.transport.CborWriter
@@ -114,9 +115,18 @@ object BackupCodec {
         val records: List<SyncRecord>,
         val rawRecordBlockCount: Int,
         val skippedUnknownRecordCount: Int,
+        val recordCounts: Map<SyncEntityType, Int>,
+        val unknownRecords: Map<Int, Int>,
     ) {
         val knownRecordCount: Int get() = records.size
     }
+
+    internal class PayloadSummary(
+        val manifest: Manifest,
+        val rawRecordBlockCount: Int,
+        val recordCounts: Map<SyncEntityType, Int>,
+        val unknownRecords: Map<Int, Int>,
+    )
 
     // ---------------- header ----------------
 
@@ -368,40 +378,46 @@ object BackupCodec {
 
     /** 解碼明文載荷,回傳 manifest + 解出的 record 列表(包含 tombstones). */
     fun decodePayload(bytes: ByteArray): DecodedPayload {
-        require(bytes.size <= BackupCrypto.MAX_PAYLOAD_BYTES) { "Backup exceeds the size limit" }
-        var pos = 0
-        // 1) manifest
-        val (manifestBytes, after1) = readBlock(bytes, pos)
-            ?: error("Backup payload missing manifest block")
-        pos = after1
-        val manifest = decodeManifest(manifestBytes)
-
-        // 2) records...
         val records = ArrayList<SyncRecord>()
-        var rawRecordBlockCount = 0
-        var skippedUnknownRecordCount = 0
-        while (pos < bytes.size) {
-            require(rawRecordBlockCount < MAX_RECORDS) { "Too many backup records" }
-            val (recBytes, after) = readBlock(bytes, pos)
+        val summary = scanPayload(bytes, bytes.size) { _, record -> records += record }
+        return DecodedPayload(
+            summary.manifest, records, summary.rawRecordBlockCount,
+            summary.unknownRecords.values.sum(), summary.recordCounts, summary.unknownRecords,
+        )
+    }
+
+    /** Validate every block, but let restore retain offsets instead of 100k payload maps. */
+    internal fun scanPayload(
+        bytes: ByteArray,
+        length: Int,
+        onRecord: (offset: Int, record: SyncRecord) -> Unit,
+    ): PayloadSummary {
+        require(length in 0..bytes.size && length <= BackupCrypto.MAX_PAYLOAD_BYTES) { "Backup exceeds the size limit" }
+        val (manifestBytes, afterManifest) = readBlock(bytes, 0, length)
+            ?: error("Backup payload missing manifest block")
+        val manifest = decodeManifest(manifestBytes)
+        val counts = mutableMapOf<SyncEntityType, Int>()
+        val unknown = mutableMapOf<Int, Int>()
+        var pos = afterManifest
+        var blocks = 0
+        while (pos < length) {
+            require(++blocks <= MAX_RECORDS) { "Too many backup records" }
+            val (block, after) = readBlock(bytes, pos, length)
                 ?: error("Truncated record block at offset $pos")
-            // Skip record types this build doesn't know (forward-compat with a
-            // backup written by a newer app) rather than failing the whole restore.
-            rawRecordBlockCount++
-            val decoded = SyncRecordCodec.decodeOrNull(recBytes)
-            if (decoded != null) {
-                records += decoded
-            } else {
-                skippedUnknownRecordCount++
+            val record = SyncRecordCodec.decodeOrNull(block) { tag ->
+                unknown[tag] = (unknown[tag] ?: 0) + 1
+            }
+            if (record != null) {
+                counts[record.type] = (counts[record.type] ?: 0) + 1
+                onRecord(pos, record)
             }
             pos = after
         }
-        return DecodedPayload(
-            manifest = manifest,
-            records = records,
-            rawRecordBlockCount = rawRecordBlockCount,
-            skippedUnknownRecordCount = skippedUnknownRecordCount,
-        )
+        return PayloadSummary(manifest, blocks, counts, unknown)
     }
+
+    internal fun recordAt(bytes: ByteArray, offset: Int, length: Int): SyncRecord =
+        SyncRecordCodec.decode(requireNotNull(readBlock(bytes, offset, length)).first)
 
     // ---------------- block framing helpers ----------------
 
@@ -417,14 +433,14 @@ object BackupCodec {
     }
 
     /** 從 [pos] 讀取一個 length-prefixed block;回傳 (blockBytes, nextPos). */
-    private fun readBlock(bytes: ByteArray, pos: Int): Pair<ByteArray, Int>? {
-        if (pos + 4 > bytes.size) return null
+    private fun readBlock(bytes: ByteArray, pos: Int, length: Int): Pair<ByteArray, Int>? {
+        if (pos + 4 > length) return null
         val len =
             ((bytes[pos].toInt() and 0xFF) shl 24) or
                 ((bytes[pos + 1].toInt() and 0xFF) shl 16) or
                 ((bytes[pos + 2].toInt() and 0xFF) shl 8) or
                 (bytes[pos + 3].toInt() and 0xFF)
-        if (len < 0 || len > bytes.size - pos - 4) return null
+        if (len < 0 || len > length - pos - 4) return null
         require(len <= com.silverbp.android.sync.transport.SyncFraming.MAX_FRAME_BYTES) { "Backup block is too large" }
         val block = bytes.copyOfRange(pos + 4, pos + 4 + len)
         return block to (pos + 4 + len)

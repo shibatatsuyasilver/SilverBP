@@ -1,6 +1,7 @@
 package com.silverbp.android.sync
 
 import android.util.Log
+import com.silverbp.android.backup.RestoreDecision
 import com.silverbp.android.core.db.AchievementDao
 import com.silverbp.android.core.db.BpDao
 import com.silverbp.android.core.db.BpWorkoutAssociationDao
@@ -781,8 +782,24 @@ class CombinedRoomSyncSink(
 ) : SyncRecordSink {
     private val perTypeCount = java.util.concurrent.ConcurrentHashMap<SyncEntityType, Int>()
 
-    /** Per-type write dispatch — runs only after the LWW gate accepts. */
-    private suspend fun dispatch(record: SyncRecord) {
+    /**
+     * The transaction-local index is also the preview's gate. An exception from a
+     * mapper leaves it untouched and propagates to the caller's rollback policy.
+     */
+    internal suspend fun applyRestore(record: SyncRecord, versions: RestoreVersions): RestoreDecision {
+        val decision = versions.decide(record)
+        if (!decision.writesData) return decision
+        if (record.type == SyncEntityType.MEDICATION_DOSE) {
+            medicationDoseMapper.save(record, versions.doseId(record))
+        } else if (dispatch(record) == null) {
+            return RestoreDecision.SkipUnsupported
+        }
+        versions.accept(record, decision)
+        return decision
+    }
+
+    /** Null only if the optional mapper was not wired. */
+    private suspend fun dispatch(record: SyncRecord): Unit? =
         when (record.type) {
             SyncEntityType.BP_READING -> bpMapper.apply(record)
             SyncEntityType.EXERCISE_SESSION -> exerciseSessionMapper.apply(record)
@@ -818,7 +835,6 @@ class CombinedRoomSyncSink(
                 )
             }
         }
-    }
 
     /**
      * Local high-water HLC for [record]'s identity: max(live row hlc, tombstone

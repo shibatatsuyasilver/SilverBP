@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -40,7 +41,8 @@ interface ChatDao {
     )
     fun observeAllSessions(): Flow<List<SessionWithLastMessage>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // REPLACE deletes the old parent, cascading to messages absent from a Merge backup.
+    @Upsert
     suspend fun upsertSession(session: ChatSessionEntity)
 
     @Query("UPDATE chat_session SET updatedAt = :updatedAt WHERE id = :id")

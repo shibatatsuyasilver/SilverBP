@@ -39,6 +39,52 @@ class BackupRestoreValidationTest {
         assertEquals(Hlc.ZERO, clock.lastSeen)
     }
 
+    @Test fun encryptedInputRequiresMatchingCodeAndUnchangedSource() = runTest {
+        val backup = RestoreTestBackup(listOf(record(10)))
+        val fingerprint = backup.read(recovery = RecoveryCode.formatGrouped(backup.code)).use {
+            assertEquals(record(10), it.roomRecords().single())
+            it.fingerprint
+        }
+        for (badCode in listOf(null, "invalid", RecoveryCode.generate())) {
+            val failure = runCatching { backup.read(recovery = badCode).close() }.exceptionOrNull()
+            assertTrue(failure is InvalidRecoveryCodeException)
+        }
+        val changed = RestoreTestBackup(listOf(record(10)))
+        val failure = runCatching { changed.read(expected = fingerprint).close() }.exceptionOrNull()
+        assertTrue(failure is StaleRestorePreviewException)
+        assertEquals(Hlc.ZERO, backup.clock.lastSeen)
+    }
+
+    @Test fun malformedOrIncompleteBackupCannotBePreviewed() = runTest {
+        val backup = RestoreTestBackup(listOf(record(1)))
+        val bytes = backup.bytes
+        for (invalid in listOf(
+            bytes.copyOf(bytes.size - 1),
+            bytes + byteArrayOf(0),
+            bytes.copyOf().apply { this[lastIndex] = (last() + 1).toByte() },
+            bytes.copyOf().apply { this[0] = 0 },
+        )) assertTrue(runCatching { backup.read(input = invalid).close() }.isFailure)
+        for (invalid in listOf(
+            RestoreTestBackup(listOf(record(1)), declaredCount = 0),
+            RestoreTestBackup(listOf(record(1)), declaredCount = 2),
+            RestoreTestBackup(listOf(record(1)), manifestChat = true),
+            RestoreTestBackup(listOf(record(1).copy(type = SyncEntityType.CHAT_MESSAGE))),
+            RestoreTestBackup(listOf(record(1), record(2_000_000))),
+        )) {
+            assertTrue(runCatching { invalid.read().close() }.isFailure)
+            assertEquals(Hlc.ZERO, invalid.clock.lastSeen)
+        }
+    }
+
+    @Test fun preMemberBackupRetainsMissingFieldsAndVersion() = runTest {
+        RestoreTestBackup(listOf(record(1)), version = 1).read().use {
+            assertEquals(1, it.header.formatVersion)
+            assertEquals(17, it.header.schemaVersion)
+            assertTrue(it.members().none())
+            assertNull(it.roomRecords().single().payload[17])
+        }
+    }
+
     private fun record(physicalMs: Long) = SyncRecord(
         type = SyncEntityType.BP_READING,
         pk = "reading",

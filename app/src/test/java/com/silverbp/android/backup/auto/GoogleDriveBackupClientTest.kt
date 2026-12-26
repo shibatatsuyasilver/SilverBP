@@ -21,6 +21,19 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class GoogleDriveBackupClientTest {
+    @Test fun `preview and confirmation each open a fresh Drive response`() = runBlocking {
+        var reads = 0
+        val client = driveClient { request ->
+            assertEquals("media", request.url.queryParameter("alt"))
+            jsonResponse(request, (++reads).toString())
+        }
+        val preview = client.withBackupStream("valid-id", "token") { it.read() }
+        val confirmation = client.withBackupStream("valid-id", "token") { it.read() }
+        assertEquals('1'.code, preview)
+        assertEquals('2'.code, confirmation)
+        assertEquals(2, reads)
+    }
+
     @Test fun `Drive metadata endpoints bound unknown length responses and close them on failure`() = runBlocking {
         var closedCount = 0
         val client = driveClient { request ->

@@ -38,7 +38,8 @@ interface StrengthWorkoutDao {
     @Query("SELECT id FROM set_log WHERE workoutSessionId = :id")
     suspend fun setIdsForSession(id: String): List<String>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // Merge must preserve local sets until each set passes its own version check.
+    @Upsert
     suspend fun insertSession(session: StrengthWorkoutSessionEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

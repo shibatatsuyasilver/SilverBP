@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -44,6 +45,10 @@ interface CoachPlanDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPlan(plan: CoachPlanEntity)
+
+    // Sync applies tasks independently. Only a full local plan save replaces them all.
+    @Upsert
+    suspend fun mergePlan(plan: CoachPlanEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTasks(tasks: List<CoachTaskEntity>)

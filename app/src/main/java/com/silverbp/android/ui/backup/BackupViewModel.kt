@@ -10,20 +10,27 @@ import android.content.IntentSender
 import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
+import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.silverbp.android.R
+import com.silverbp.android.backup.BackupLimitException
 import com.silverbp.android.backup.BackupManager
 import com.silverbp.android.backup.RecoveryCode
 import com.silverbp.android.backup.RecoveryCodeStore
+import com.silverbp.android.backup.InvalidRecoveryCodeException
+import com.silverbp.android.backup.StaleRestorePreviewException
 import com.silverbp.android.backup.auto.AutoBackupFrequency
 import com.silverbp.android.backup.auto.AutoBackupWorker
 import com.silverbp.android.backup.auto.GoogleAuthClient
 import com.silverbp.android.backup.auto.GoogleDriveBackupClient
 import com.silverbp.android.di.ServiceLocator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -36,7 +43,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayInputStream
+import java.io.IOException
+import java.io.InputStream
 
 /**
  * Backs the expanded BackupScreen — handles both the existing manual
@@ -51,7 +59,7 @@ import java.io.ByteArrayInputStream
  *    record the linked email + permission id.
  *  - [setFrequency] persists the cadence and reschedules WorkManager.
  *  - [backupNow] kicks an immediate one-shot upload through the same worker.
- *  - [refreshDriveListings] / [importFromDrive] back the new Drive restore
+ *  - [refreshDriveListings] / [previewDrive] back the new Drive restore
  *    sub-flow that's required because `drive.appdata` is invisible in the
  *    user's regular Drive UI.
  */
@@ -67,7 +75,6 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
     private val settings = ServiceLocator.userSettings
 
     val exportPhase: StateFlow<BackupManager.Phase> get() = backupManager.exportPhase
-    val importPhase: StateFlow<BackupManager.Phase> get() = backupManager.importPhase
 
     private val _pendingRecoveryCode = MutableStateFlow<String?>(null)
     /**
@@ -124,49 +131,163 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // ============================================================
-    // Manual export / import (existing flows — unchanged behaviour)
-    // ============================================================
+    // One manual operation at a time. No recovery code, URI or decoded record goes
+    // into saved state, a navigation argument, or a worker request.
+    private val _operation = MutableStateFlow<BackupOperation>(BackupOperation.Idle)
+    internal val operation = _operation.asStateFlow()
+    private var inspection: Job? = null
+    private var restoreSource: RestoreSource? = null
+    private var restoreCode: String? = null
+
+    private sealed interface RestoreSource {
+        class Local(val uri: Uri) : RestoreSource
+        class Drive(val fileId: String) : RestoreSource
+    }
+
+    private class DriveLinkRequired : IOException()
 
     fun export(
         uri: Uri,
         passphrase: String,
         options: BackupManager.ExportOptions = BackupManager.ExportOptions(),
     ) {
+        val current = _operation.value
+        if (current.busy) return
+        val review = current as? BackupOperation.Review
+        _operation.value = BackupOperation.Exporting
         viewModelScope.launch {
-            // Swallow exceptions — BackupManager has already published the
-            // failure to exportPhase, so the UI's PhaseRow will render the
-            // error. Letting the exception escape would crash the process.
-            runCatching {
+            val phase = try {
                 withContext(Dispatchers.IO) {
-                    ctx.contentResolver.openOutputStream(uri)?.use { os ->
-                        backupManager.export(os, passphrase, options)
-                    } ?: error(ctx.getString(R.string.backup_err_open_export))
+                    check(uri != (restoreSource as? RestoreSource.Local)?.uri)
+                    val out = ctx.contentResolver.openOutputStream(uri) ?: throw IOException()
+                    out.use { backupManager.export(it, passphrase, options) }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                BackupManager.Phase.Failure(IOException(ctx.getString(R.string.restore_export_failed)))
+            }
+            // Backup first never implies permission to replace. A second explicit
+            // confirmation is required, and restore will still check for changes.
+            _operation.value = review?.copy(backupSucceeded = phase is BackupManager.Phase.Success)
+                ?: BackupOperation.Exported(phase)
+        }
+    }
+
+    fun previewFile(uri: Uri, passphrase: String?) = checkBackup(RestoreSource.Local(uri), passphrase)
+
+    fun previewDrive(fileId: String, passphrase: String?) = checkBackup(RestoreSource.Drive(fileId), passphrase)
+
+    fun recheckBackup(passphrase: String?) {
+        restoreSource?.let { checkBackup(it, passphrase) }
+    }
+
+    private fun checkBackup(source: RestoreSource, passphrase: String?) {
+        if (_operation.value.busy) return
+        restoreSource = source
+        restoreCode = null
+        _operation.value = BackupOperation.Checking
+        inspection = viewModelScope.launch {
+            try {
+                val previews = readBackup(source) { backupManager.preview(it, passphrase) }
+                restoreCode = passphrase
+                _operation.value = BackupOperation.Review(previews)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ensureActive()
+                _operation.value = restoreError(e, R.string.restore_check_failed)
             }
         }
     }
 
-    fun import(
-        uri: Uri,
-        passphrase: String?,
-        mode: BackupManager.ImportMode = BackupManager.ImportMode.Merge,
-    ) {
-        // 還原跑在 applicationScope — 離開畫面不會取消匯入,避免 Replace 模式
-        // 中途取消導致回滾整批還原. 進度仍經由 importPhase StateFlow 回到 UI.
+    fun chooseMode(mode: BackupManager.ImportMode) {
+        val review = _operation.value as? BackupOperation.Review ?: return
+        _operation.value = review.copy(mode = mode)
+    }
+
+    fun confirmRestore() {
+        val review = _operation.value as? BackupOperation.Review ?: return
+        val source = restoreSource ?: return
+        val preview = review.previews.forMode(review.mode)
+        if (!preview.canRestore) return
+        val code = restoreCode
+        restoreCode = null
+        _operation.value = BackupOperation.Restoring
+        // The confirmed transaction must finish even if the view disappears.
         ServiceLocator.applicationScope.launch {
-            // See note on export() — BackupManager already surfaces failure
-            // via importPhase + PhaseRow; the rethrow from BackupManager.import
-            // would otherwise crash the process when keystore unwrap fails
-            // and the user left the passphrase blank.
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    ctx.contentResolver.openInputStream(uri)?.use { input ->
-                        backupManager.import(input, passphrase, mode)
-                    } ?: error(ctx.getString(R.string.backup_err_open_import))
+            try {
+                val result = readBackup(source) {
+                    backupManager.restore(it, code, preview)
                 }
+                _operation.value = BackupOperation.Complete(result)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _operation.value = restoreError(e, R.string.restore_apply_failed)
             }
         }
     }
+
+    fun retrySettings() {
+        val complete = _operation.value as? BackupOperation.Complete ?: return
+        if (complete.retrying || !complete.result.settingsRetryable) return
+        _operation.value = complete.copy(retrying = true, retryFailed = false)
+        viewModelScope.launch {
+            _operation.value = try {
+                val result = withContext(Dispatchers.IO) { backupManager.retrySettings(complete.result) }
+                BackupOperation.Complete(result, retryFailed = result.settingsRetryable)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                complete.copy(retryFailed = true)
+            }
+        }
+    }
+
+    fun closeRestore(): Boolean {
+        val state = _operation.value
+        if (state.busy && state != BackupOperation.Checking) return false
+        inspection?.cancel()
+        inspection = null
+        restoreSource = null
+        restoreCode = null
+        _operation.value = BackupOperation.Idle
+        return true
+    }
+
+    private fun restoreError(error: Exception, @StringRes fallback: Int) = BackupOperation.Error(
+        when (error) {
+            is BackupLimitException -> R.string.restore_limit
+            is InvalidRecoveryCodeException -> R.string.backup_err_unwrap_key
+            is StaleRestorePreviewException -> R.string.restore_stale
+            is DriveLinkRequired -> R.string.backup_need_relink
+            else -> fallback
+        },
+    )
+
+    /** Always reopen the selected file or download a fresh response, including at confirmation. */
+    private suspend fun <T> readBackup(source: RestoreSource, read: suspend (InputStream) -> T): T =
+        withContext(Dispatchers.IO) {
+            when (source) {
+                is RestoreSource.Local -> {
+                    val input = ctx.contentResolver.openInputStream(source.uri) ?: throw IOException()
+                    try {
+                        read(input)
+                    } finally {
+                        // A failing provider close must not turn a committed restore into a failure.
+                        try { input.close() } catch (_: IOException) { }
+                    }
+                }
+                is RestoreSource.Drive -> {
+                    val email = settings.flow.first().googleAccountEmail
+                    if (email.isBlank()) throw DriveLinkRequired()
+                    val grant = auth.requestDriveToken(email) as? GoogleAuthClient.TokenResult.Granted
+                        ?: throw DriveLinkRequired()
+                    drive.withBackupStream(source.fileId, grant.accessToken, read)
+                }
+            }
+        }
 
     // ============================================================
     // Auto-backup state
@@ -341,42 +462,6 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
 
     fun resetDriveListings() {
         _driveListings.value = DriveListingState.Idle
-    }
-
-    fun importFromDrive(
-        fileId: String,
-        passphrase: String?,
-        mode: BackupManager.ImportMode = BackupManager.ImportMode.Merge,
-    ) {
-        // 同 import() — 還原必須跑完,用 applicationScope.
-        ServiceLocator.applicationScope.launch {
-            val email = settings.flow.first().googleAccountEmail
-            if (email.isBlank()) {
-                emitError(ctx.getString(R.string.backup_not_linked))
-                return@launch
-            }
-            val token = when (val r = auth.requestDriveToken(email)) {
-                is GoogleAuthClient.TokenResult.Granted -> r.accessToken
-                else -> {
-                    emitError(ctx.getString(R.string.backup_need_relink))
-                    return@launch
-                }
-            }
-            // BackupManager.import sets Phase.Failure (→ PhaseRow) before it
-            // rethrows. But a failure BEFORE import — most importantly
-            // drive.downloadFile() throwing — would otherwise be swallowed here
-            // with no Phase update and no message, so the restore silently does
-            // nothing. Surface + log it so it's visible and diagnosable.
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    val bytes = drive.downloadFile(fileId, token)
-                    backupManager.import(ByteArrayInputStream(bytes), passphrase, mode)
-                }
-            }.onFailure { t ->
-                android.util.Log.e("BackupViewModel", "Drive restore failed")
-                emitError(t.localizedMessage ?: ctx.getString(R.string.backup_read_failed))
-            }
-        }
     }
 
     private fun emitError(msg: String) {

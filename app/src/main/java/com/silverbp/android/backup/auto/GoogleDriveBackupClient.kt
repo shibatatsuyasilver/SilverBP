@@ -1,6 +1,7 @@
 package com.silverbp.android.backup.auto
 
 import com.silverbp.android.backup.BackupContainer
+import com.silverbp.android.backup.BackupLimitException
 import com.silverbp.android.backup.readBounded
 import com.silverbp.android.core.network.readLimitedText
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +15,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.io.InputStream
 
 /**
  * Minimal Drive v3 REST client for the SilverBP backup feature.
@@ -155,7 +157,15 @@ class GoogleDriveBackupClient(private val http: OkHttpClient) {
         }
     }
 
-    suspend fun downloadFile(fileId: String, accessToken: String): ByteArray = withContext(Dispatchers.IO) {
+    suspend fun downloadFile(fileId: String, accessToken: String): ByteArray =
+        withBackupStream(fileId, accessToken) { it.readBounded(BackupContainer.MAX_CONTAINER_BYTES) }
+
+    /** Open a fresh response each time. BackupContainer bounds the stream even without Content-Length. */
+    internal suspend fun <T> withBackupStream(
+        fileId: String,
+        accessToken: String,
+        read: suspend (InputStream) -> T,
+    ): T = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(fileUrl(fileId).newBuilder().addQueryParameter("alt", "media").build())
             .header("Authorization", "Bearer $accessToken")
@@ -167,9 +177,9 @@ class GoogleDriveBackupClient(private val http: OkHttpClient) {
             }
             val body = resp.body ?: throw IOException("Drive download empty body")
             if (body.contentLength() > BackupContainer.MAX_CONTAINER_BYTES) {
-                throw IOException("Backup exceeds the size limit")
+                throw BackupLimitException()
             }
-            body.byteStream().readBounded(BackupContainer.MAX_CONTAINER_BYTES)
+            read(body.byteStream())
         }
     }
 

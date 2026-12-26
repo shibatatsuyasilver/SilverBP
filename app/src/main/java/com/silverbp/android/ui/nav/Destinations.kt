@@ -164,6 +164,8 @@ object Routes {
     // Backup / restore — encrypted .sbpbk snapshot export/import flow.
     // Opened from SettingsScreen's "資料備份" row.
     const val BACKUP = "backup"
+    const val RESTORE_PREVIEW = "backup/preview"
+    const val RESTORE_RESULT = "backup/result"
 
     // First-launch nickname capture. Routed from AppNavHost when
     // UserSettings.didOnboard is false; clears itself from the back stack on

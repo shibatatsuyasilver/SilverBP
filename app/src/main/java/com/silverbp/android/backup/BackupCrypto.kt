@@ -177,6 +177,14 @@ object BackupCrypto {
     fun decryptPayload(ciphertextWithTag: ByteArray, dek: ByteArray, nonce: ByteArray, aad: ByteArray?): ByteArray =
         aesGcmDecrypt(ciphertextWithTag, SecretKeySpec(dek, "AES"), nonce, aad)
 
+    /** JCA permits overlapping input/output. Only the authenticated prefix is plaintext. */
+    internal fun decryptPayloadInPlace(buffer: ByteArray, dek: ByteArray, nonce: ByteArray, aad: ByteArray): Int {
+        val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(dek, "AES"), GCMParameterSpec(GCM_TAG_BITS, nonce))
+        cipher.updateAAD(aad)
+        return cipher.doFinal(buffer, 0, buffer.size, buffer, 0)
+    }
+
     fun validateKdfInputs(salt: ByteArray, params: KdfParams) {
         require(salt.size == KDF_SALT_BYTES) { "KDF salt must be $KDF_SALT_BYTES bytes" }
         require(params.alg == KDF_ALG_ARGON2ID) { "Unsupported KDF algorithm: ${params.alg}" }

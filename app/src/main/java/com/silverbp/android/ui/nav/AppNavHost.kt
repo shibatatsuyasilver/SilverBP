@@ -55,6 +55,10 @@ import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.exercise.RunState
 import com.silverbp.android.legal.CURRENT_PRIVACY_POLICY_VERSION
 import com.silverbp.android.ui.achievements.MedalsScreen
+import com.silverbp.android.ui.backup.BackupScreen
+import com.silverbp.android.ui.backup.BackupViewModel
+import com.silverbp.android.ui.backup.RestorePreviewScreen
+import com.silverbp.android.ui.backup.RestoreResultScreen
 import com.silverbp.android.ui.calendar.MeasurementCalendarScreen
 import com.silverbp.android.ui.capture.CaptureScreen
 import com.silverbp.android.ui.capture.GlucoseCaptureScreen
@@ -537,9 +541,32 @@ fun AppNavHost() {
                 onClose = { rootNav.popBackStack() },
             )
         }
-        composable(Routes.BACKUP) {
-            com.silverbp.android.ui.backup.BackupScreen(
+        composable(Routes.BACKUP) { entry ->
+            BackupScreen(
                 onBack = { rootNav.popBackStack() },
+                onPreview = {
+                    if (rootNav.currentBackStackEntry == entry) rootNav.navigate(Routes.RESTORE_PREVIEW)
+                },
+            )
+        }
+        // Keep the source, recovery code and summaries in memory on the backup entry only.
+        composable(Routes.RESTORE_PREVIEW) { entry ->
+            val parent = remember(entry) { rootNav.getBackStackEntry(Routes.BACKUP) }
+            RestorePreviewScreen(
+                vm = viewModel<BackupViewModel>(parent),
+                onBack = { rootNav.popBackStack(Routes.BACKUP, false) },
+                onResult = {
+                    if (rootNav.currentBackStackEntry == entry) {
+                        rootNav.navigate(Routes.RESTORE_RESULT) { popUpTo(Routes.BACKUP) }
+                    }
+                },
+            )
+        }
+        composable(Routes.RESTORE_RESULT) { entry ->
+            val parent = remember(entry) { rootNav.getBackStackEntry(Routes.BACKUP) }
+            RestoreResultScreen(
+                vm = viewModel<BackupViewModel>(parent),
+                onBack = { rootNav.popBackStack(Routes.BACKUP, false) },
             )
         }
         reportRoutes(rootNav)

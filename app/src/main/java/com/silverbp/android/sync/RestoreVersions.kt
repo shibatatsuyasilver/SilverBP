@@ -1,0 +1,290 @@
+package com.silverbp.android.sync
+
+import android.database.Cursor
+import com.silverbp.android.backup.RestoreDecision
+import com.silverbp.android.backup.RestoreDecision.*
+import com.silverbp.android.core.db.SilverBpDatabase
+import com.silverbp.android.core.db.SyncDao
+import com.silverbp.android.sync.engine.SyncEntityType
+import com.silverbp.android.sync.engine.SyncEntityType.*
+import com.silverbp.android.sync.engine.SyncRecord
+import com.silverbp.android.sync.engine.SyncValue
+import java.nio.ByteBuffer
+import java.security.MessageDigest
+import java.util.Base64
+
+/**
+ * Short-lived version index for one restore pass. Preview advances the index alone.
+ * The sink advances it only after the mapper succeeds, in the very same transaction
+ * that read it. Neither pass retains the local health rows or backup payloads.
+ */
+internal class RestoreVersions {
+    private val live = mutableMapOf<SyncEntityType, MutableMap<String, String>>()
+    private val tombstones = mutableMapOf<SyncEntityType, MutableMap<String, String>>()
+    private val doses = DoseIndex()
+    private val discontinued = mutableSetOf<String>()
+    private val scheduleParents = mutableMapOf<String, String>()
+    private val owners = mutableSetOf<String>()
+    // Both indexes reference the same child sets, avoiding one parent UUID per route point.
+    private val byParent = mutableMapOf<SyncEntityType, MutableMap<String, MutableSet<String>>>()
+    private val byChild = mutableMapOf<SyncEntityType, MutableMap<String, MutableSet<String>>>()
+    private val cascades = mutableMapOf<SyncEntityType, Int>()
+
+    /** Extra rows deleted by Room foreign keys, separate from the decision per input record. */
+    val cascadeDeletes: Map<SyncEntityType, Int> get() = cascades.toMap()
+
+    var fingerprint: String = ""
+        private set
+    var initialCounts: Map<SyncEntityType, Int> = emptyMap()
+        private set
+
+    fun ids(type: SyncEntityType): Set<String> = live[type]?.keys.orEmpty()
+
+    fun simulate(record: SyncRecord): RestoreDecision = decide(record).also { accept(record, it) }
+
+    fun decide(record: SyncRecord): RestoreDecision {
+        val type = record.type
+        if (LwwTables.restoreKey(type) == null || type == TAG || type == USER_PROFILE || type == READING_TAG) {
+            return SkipUnsupported
+        }
+        if (record.pk.isBlank()) return SkipInvalid
+        if (type == DAILY_STEP_LOG || type == DIET_CHECK || type == SLEEP_LOG) {
+            if (record.pk.toLongOrNull()?.toString() != record.pk) return SkipInvalid
+        }
+        val id = if (type == MEDICATION_DOSE && !record.isTombstone) doseId(record) else record.pk
+        val local = live[type]?.get(id)
+        if (type == CHAT_SESSION || type == CHAT_MESSAGE) {
+            // Chat mappers do not store HLCs. Compare the portable fields only, so
+            // re-merging an identical message also preserves its local image path.
+            if (record.isTombstone) return if (local == null) Duplicate else Delete
+            if (local != null && local == record.chatDigest()) return Duplicate
+        } else {
+            LwwTables.preserved(record.hlc, local, tombstones[type]?.get(id))?.let { return it }
+        }
+        if (record.isTombstone) return deletion(record, local != null)
+        if (record.payload.isEmpty() || !record.hasRequiredFields()) return SkipInvalid
+        // These mappers skip empty parent keys, or throw for an absent parent.
+        val parent = when (type) {
+            MEDICATION_SCHEDULE, MEDICATION_DOSE -> MEDICATION
+            ROUTE_POINT -> EXERCISE_SESSION
+            SET_LOG -> STRENGTH_WORKOUT_SESSION
+            COACH_TASK -> COACH_PLAN
+            CHAT_MESSAGE -> CHAT_SESSION
+            else -> null
+        }
+        if (parent != null) {
+            val parentId = record.text(if (type == MEDICATION_DOSE) 2 else 1)
+            if (parentId.isBlank() || parentId !in ids(parent)) return SkipInvalid
+        }
+        // AchievementDao uses INSERT OR IGNORE even if the incoming HLC is newer.
+        if (type == ACHIEVEMENT && local != null) return Duplicate
+        return if (local == null) Insert else Update
+    }
+
+    private fun deletion(record: SyncRecord, exists: Boolean): RestoreDecision {
+        // Keep a marker even if there was no live row. Counting it as a deleted
+        // measurement would overstate data loss on a fresh install or Replace.
+        val remove = if (exists) Delete else RecordTombstone
+        return when (record.type) {
+            BP_READING, GLUCOSE_READING, WEIGHT_LOG, FOOD_LOG, EXERCISE_SESSION,
+            STRENGTH_WORKOUT_SESSION -> remove
+            MEMBER -> if (record.pk in owners) SkipInvalid else remove
+            MEDICATION -> if (exists) Update else RecordTombstone
+            MEDICATION_SCHEDULE -> {
+                // A paired v23 medication/schedule delete is a discontinuation in v24+.
+                val parent = scheduleParents[record.pk]
+                if (parent in discontinued && live[MEDICATION]?.get(parent) == record.hlc.packed) Update else remove
+            }
+            EXERCISE_CATALOG_ITEM, BP_WORKOUT_ASSOCIATION -> RecordTombstone
+            else -> SkipUnsupported
+        }
+    }
+
+    internal fun doseId(record: SyncRecord): String =
+        record.doseIdentity()?.let { doses.match(record.pk, it) } ?: record.pk
+
+    fun accept(record: SyncRecord, decision: RestoreDecision) {
+        if (!decision.writesData) return
+        val type = record.type
+        val id = record.pk
+        if (decision == Delete || decision == RecordTombstone) {
+            if (type != CHAT_SESSION && type != CHAT_MESSAGE) {
+                tombstones.getOrPut(type) { HashMap() }[id] = record.hlc.packed
+            }
+            if (decision == Delete) remove(type, id)
+            return
+        }
+        val localId = if (type == MEDICATION_DOSE) doseId(record) else id
+        val version = if (type == CHAT_SESSION || type == CHAT_MESSAGE) record.chatDigest() else record.hlc.packed
+        live.getOrPut(type) { HashMap() }[localId] = version
+        when (type) {
+            MEDICATION_DOSE -> doses.put(localId, requireNotNull(record.doseIdentity()))
+            MEDICATION -> when {
+                record.isTombstone || record.payload[5] is SyncValue.Int64 -> discontinued.add(id)
+                5 in record.payload -> discontinued.remove(id)
+            }
+            MEDICATION_SCHEDULE -> if (!record.isTombstone) scheduleParents[id] = record.text(1)
+            MEMBER -> if ((record.payload[2] as? SyncValue.Bool)?.value == true) owners.add(id)
+            CHAT_MESSAGE, ROUTE_POINT, SET_LOG -> link(type, record.text(1), id)
+            else -> Unit
+        }
+    }
+
+    private fun link(type: SyncEntityType, parent: String, id: String) {
+        val group = byParent.getOrPut(type) { HashMap() }.getOrPut(parent) { HashSet() }
+        val previous = byChild.getOrPut(type) { HashMap() }.put(id, group)
+        if (previous === group) return
+        previous?.remove(id)
+        group.add(id)
+    }
+
+    private fun remove(type: SyncEntityType, id: String) {
+        live[type]?.remove(id)
+        if (type == MEDICATION_SCHEDULE) scheduleParents.remove(id)
+        byChild[type]?.remove(id)?.remove(id)
+        val child = when (type) {
+            CHAT_SESSION -> CHAT_MESSAGE
+            EXERCISE_SESSION -> ROUTE_POINT
+            STRENGTH_WORKOUT_SESSION -> SET_LOG
+            BP_READING -> READING_TAG
+            else -> return
+        }
+        val removed = byParent[child]?.remove(id) ?: return
+        if (removed.isEmpty()) return
+        removed.forEach {
+            live[child]?.remove(it)
+            byChild[child]?.remove(it)
+        }
+        cascades[child] = (cascades[child] ?: 0) + removed.size
+    }
+
+    private fun load(type: SyncEntityType, key: String, row: Cursor) {
+        val id = row.text(key)
+        val version = when (type) {
+            CHAT_SESSION -> digest(row.text("title"), row.text("createdAt"), row.text("updatedAt"))
+            CHAT_MESSAGE -> digest(row.text("sessionId"), row.text("role"), row.text("text"), row.text("createdAt"))
+            TAG, USER_PROFILE, READING_TAG -> "0"
+            else -> row.text("hlcUpdatedAt")
+        }
+        live.getOrPut(type) { HashMap() }[id] = version
+        when (type) {
+            MEMBER -> if (row.text("isOwner") == "1") owners.add(id)
+            MEDICATION -> if (!row.isNull(row.getColumnIndexOrThrow("discontinuedAt"))) discontinued.add(id)
+            MEDICATION_SCHEDULE -> scheduleParents[id] = row.text("medicationId")
+            MEDICATION_DOSE -> doses.put(
+                id, DoseIdentity(
+                    row.text("dayStart").toLong(), row.text("medicationId"),
+                    row.text("scheduledHour").toInt(), row.text("scheduledMinute").toInt(),
+                    row.text("scheduleId").takeIf { it.isNotBlank() },
+                ),
+            )
+            CHAT_MESSAGE, ROUTE_POINT -> link(type, row.text("sessionId"), id)
+            SET_LOG -> link(type, row.text("workoutSessionId"), id)
+            READING_TAG -> link(type, row.text("readingId"), id)
+            else -> Unit
+        }
+    }
+
+    companion object {
+        /** Caller holds SilverBpDatabase.withGatedTransaction across the snapshot and any writes. */
+        suspend fun read(db: SilverBpDatabase): RestoreVersions {
+            val versions = RestoreVersions()
+            val database = db.openHelper.readableDatabase
+            val hash = MessageDigest.getInstance("SHA-256")
+            val number = ByteBuffer.allocate(Long.SIZE_BYTES)
+            suspend fun scan(table: String, load: (Cursor) -> Unit) {
+                hash.update(0x10.toByte())
+                hash.field(table)
+                SyncDao.forEachRestoreRow(database, table) { row ->
+                    // Include edits made without advancing the HLC. Hash numbers directly:
+                    // no string allocation per numeric field, no loss of floating precision.
+                    hash.update(0x11.toByte())
+                    for (i in 1 until row.columnCount) {
+                        val type = row.getType(i)
+                        hash.update(type.toByte())
+                        when (type) {
+                            Cursor.FIELD_TYPE_NULL -> Unit
+                            Cursor.FIELD_TYPE_INTEGER -> hash.update(number.putLong(0, row.getLong(i)).array())
+                            Cursor.FIELD_TYPE_FLOAT -> hash.update(number.putDouble(0, row.getDouble(i)).array())
+                            Cursor.FIELD_TYPE_STRING -> hash.field(row.getString(i))
+                            else -> error("Unexpected restore column type")
+                        }
+                    }
+                    load(row)
+                }
+            }
+            for (type in SyncEntityType.entries) {
+                val key = LwwTables.restoreKey(type) ?: continue
+                scan(type.tableName) { versions.load(type, key, it) }
+            }
+            val byTable = SyncEntityType.entries.associateBy { it.tableName }
+            scan("tombstone") { row ->
+                val type = byTable[row.text("entityType")] ?: return@scan
+                versions.tombstones.getOrPut(type) { HashMap() }[row.text("pk")] = row.text("hlc")
+            }
+            scan("care_grant") {}
+            versions.initialCounts = versions.live.mapValues { it.value.size }
+            versions.fingerprint = Base64.getEncoder().encodeToString(hash.digest())
+            return versions
+        }
+    }
+}
+
+private fun Cursor.text(name: String): String = getString(getColumnIndexOrThrow(name)).orEmpty()
+
+private fun SyncRecord.text(tag: Int) = (payload[tag] as? SyncValue.Text)?.value.orEmpty()
+private fun SyncRecord.millis(tag: Int) = ((payload[tag] as? SyncValue.Int64)?.value ?: 0L).toString()
+
+/** Don't let a mapper default a missing measurement to zero or synthesize a blank medication. */
+private fun SyncRecord.hasRequiredFields(): Boolean = when (type) {
+    BP_READING -> payload[1] is SyncValue.Int64 && payload[2] is SyncValue.Int64
+    GLUCOSE_READING, WEIGHT_LOG -> when (val value = payload[1]) {
+        is SyncValue.Int64 -> true
+        is SyncValue.Double -> value.value.isFinite()
+        else -> false
+    }
+    MEDICATION -> payload[1] is SyncValue.Text
+    else -> true
+}
+
+private fun SyncRecord.chatDigest() = when (type) {
+    CHAT_SESSION -> digest(text(1), millis(2), millis(3))
+    CHAT_MESSAGE -> digest(text(1), text(2), text(3), millis(5))
+    else -> error("Expected a chat record")
+}
+
+private fun digest(vararg values: String): String {
+    val hash = MessageDigest.getInstance("SHA-256")
+    values.forEach { hash.field(it) }
+    return Base64.getEncoder().encodeToString(hash.digest())
+}
+
+private fun MessageDigest.field(value: String) {
+    val bytes = value.toByteArray()
+    for (shift in 24 downTo 0 step 8) update((bytes.size ushr shift).toByte())
+    update(bytes)
+}
+
+/** Mirrors MedicationDoseSyncMapper's schedule / deterministic Android / legacy time lookups. */
+private class DoseIndex {
+    private val byId = HashMap<String, DoseIdentity>()
+    private val bySchedule = HashMap<Triple<Long, String, String>, MutableList<String>>()
+    private val byTime = HashMap<DoseIdentity, MutableList<String>>()
+
+    private fun DoseIdentity.scheduleKey() = scheduleId?.let { Triple(dayStart, medicationId, it) }
+
+    fun put(id: String, key: DoseIdentity) {
+        byId.put(id, key)?.let { previous ->
+            previous.scheduleKey()?.let { bySchedule[it]?.remove(id) }
+            byTime[previous.copy(scheduleId = null)]?.remove(id)
+        }
+        key.scheduleKey()?.let { bySchedule.getOrPut(it) { ArrayList(1) }.add(id) }
+        byTime.getOrPut(key.copy(scheduleId = null)) { ArrayList(1) }.add(id)
+    }
+
+    fun match(id: String, key: DoseIdentity): String {
+        if (id in byId) return id
+        val schedule = key.scheduleKey() ?: return byTime[key]?.firstOrNull() ?: id
+        return bySchedule[schedule]?.firstOrNull() ?: key.androidId.takeIf { it in byId } ?: id
+    }
+}
