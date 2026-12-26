@@ -150,16 +150,20 @@ class CoachRepository(
      * ending just before [until]. An unlogged dose still counts toward the
      * target. A discontinued schedule counts only until its last active time.
      */
-    suspend fun medicationAdherence(memberId: String, until: Instant, zone: ZoneId): Float {
+    suspend fun medicationAdherence(memberId: String, until: Instant, zone: ZoneId): Float =
+        medicationProgress(memberId, until, zone).ratio
+
+    /** Share only aggregate counts with AI. No prescription names, reasons or dose text. */
+    internal suspend fun medicationProgress(memberId: String, until: Instant, zone: ZoneId): MedicationProgress {
         val firstDay = until.minusMillis(1).atZone(zone).toLocalDate().minusDays(6)
         val from = firstDay.atStartOfDay(zone).toInstant().toEpochMilli()
         val rows = medicationSchedules.forAdherence(memberId, from)
         val history = revisions?.observeForMember(memberId)?.first().orEmpty()
         val targets = weeklyMedicationTargets(firstDay, zone, rows, history, until.toEpochMilli())
-        if (targets.isEmpty()) return 0f
+        if (targets.isEmpty()) return MedicationProgress(0, 0)
         val taken = if (history.isEmpty()) doses.countTakenInRange(memberId, from, until.toEpochMilli())
         else targets.takenCount(doses.observeForRange(from, until.toEpochMilli()).first())
-        return medicationAdherenceRatio(taken, targets.size)
+        return MedicationProgress(taken.coerceAtMost(targets.size), targets.size)
     }
 
     /**
@@ -260,6 +264,10 @@ class CoachRepository(
         fun medicationAdherenceRatio(taken: Int, scheduled: Int): Float =
             if (scheduled == 0) 0f else (taken.toFloat() / scheduled).coerceIn(0f, 1f)
     }
+}
+
+internal data class MedicationProgress(val taken: Int, val scheduled: Int) {
+    val ratio: Float get() = CoachRepository.medicationAdherenceRatio(taken, scheduled)
 }
 
 data class MedicationPerMedProgress(

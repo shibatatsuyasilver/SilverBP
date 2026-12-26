@@ -3,6 +3,7 @@ package com.silverbp.android.ui.coach
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.silverbp.android.chat.chatOptional
 import com.silverbp.android.coach.CoachEngine
 import com.silverbp.android.coach.CoachNarrator
 import com.silverbp.android.coach.CoachPlan
@@ -95,7 +96,7 @@ internal fun countSleepDoneDays(sleepDays: List<SleepLogEntity>, targetMin: Int)
 class CoachViewModel(
     private val coachRepo: CoachRepository = ServiceLocator.coachRepository,
     private val engine: CoachEngine = ServiceLocator.coachEngine,
-    private val narrator: CoachNarrator = ServiceLocator.coachNarrator,
+    internal val narrator: CoachNarrator = ServiceLocator.coachNarrator,
     private val taskGenerator: TodayExerciseTaskGenerator = ServiceLocator.todayExerciseTaskGenerator,
     private val exerciseRepo: ExerciseRepository = ServiceLocator.exerciseRepository,
     private val userSettings: UserSettingsRepository = ServiceLocator.userSettings,
@@ -106,9 +107,7 @@ class CoachViewModel(
 
     private val nowMillis: Long get() = clock.millis()
 
-    private val _narration = MutableStateFlow(NarrationUi(text = "", isStreaming = false))
-    private var narrationJob: Job? = null
-    private var lastNarratedTaskId: String? = null
+    internal val feedback = CoachFeedbackController(viewModelScope, userSettings)
 
     private data class KeyedOverlay(val key: String, val overlay: TodayTaskOverlay)
 
@@ -205,30 +204,21 @@ class CoachViewModel(
         coachRepo.observeCurrentPlan(nowMillis),
         exerciseRepo.observeRange(weekStart(), weekEnd()),
         lifestyleLogsFlow,
-        _narration,
         _overlay,
-    ) { plan, weekSessions, lifestyleLogs, narration, overlay ->
+    ) { plan, weekSessions, lifestyleLogs, overlay ->
         if (plan == null) {
             CoachUiState.Loading
         } else {
             val ready = buildReadyState(plan, weekSessions, lifestyleLogs, overlay)
-            ready.todayTaskId?.let { id ->
-                if (id != lastNarratedTaskId) {
-                    lastNarratedTaskId = id
-                    val today = plan.tasks.firstOrNull { it.id == id }
-                    if (today != null) startTodayNarration(plan, today)
-                }
-                val key = overlayKey(plan.id, id)
-                if (key != lastOverlayKey) {
-                    lastOverlayKey = key
-                    // Clear so the UI shows the deterministic fallback while the
-                    // new overlay is being generated, rather than yesterday's title.
-                    _overlay.value = null
-                    val today = plan.tasks.firstOrNull { it.id == id }
-                    if (today != null) refreshOverlay(plan, today)
-                }
+            val key = ready.task?.let { overlayKey(plan.id, it.id) }
+            if (key != lastOverlayKey) {
+                lastOverlayKey = key
+                feedback.reset()
+                overlayJob?.cancel()
+                _overlay.value = null
+                if (key != null) refreshOverlay(key, ready.task)
             }
-            ready.copy(narration = narration)
+            ready
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CoachUiState.Loading)
 
@@ -280,28 +270,9 @@ class CoachViewModel(
         viewModelScope.launch { coachRepo.markSkipped(taskId, skipped) }
     }
 
-    private fun startTodayNarration(plan: CoachPlan, today: CoachTask) {
-        narrationJob?.cancel()
-        _narration.value = NarrationUi(text = "", isStreaming = true)
-        narrationJob = viewModelScope.launch {
-            val sb = StringBuilder()
-            runCatching {
-                narrator.narrateDailyTask(plan, today).collect { delta ->
-                    sb.append(delta)
-                    _narration.value = NarrationUi(text = sb.toString(), isStreaming = true)
-                }
-            }
-            _narration.value = _narration.value.copy(isStreaming = false)
-        }
-    }
-
-    private fun refreshOverlay(plan: CoachPlan, today: CoachTask) {
-        overlayJob?.cancel()
-        val key = overlayKey(plan.id, today.id)
+    private fun refreshOverlay(key: String, today: CoachTask) {
         overlayJob = viewModelScope.launch {
-            val settings = userSettings.flow.first()
-            val produced = runCatching { taskGenerator.generate(plan, today, settings) }
-                .getOrNull()
+            val produced = chatOptional { taskGenerator.generate(today) }
             if (produced != null) _overlay.value = KeyedOverlay(key, produced)
         }
     }
@@ -414,11 +385,7 @@ class CoachViewModel(
                 placeholderText = "Charts will appear once 7 days of data are available.",
                 hasData = false,
             ),
-            narration = NarrationUi(
-                text = "Once data is collected, your coach will explain your plan here.",
-                isStreaming = false,
-            ),
-            todayTaskId = priorityToday?.id,
+            task = priorityToday,
         )
     }
 

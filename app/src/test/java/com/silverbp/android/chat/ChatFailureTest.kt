@@ -1,11 +1,7 @@
 package com.silverbp.android.chat
 
 import com.silverbp.android.R
-import com.silverbp.android.recognition.chat.ChatRecognizer
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.SerializationException
 import org.junit.Assert.*
 import org.junit.Test
@@ -28,17 +24,11 @@ class ChatFailureTest {
     }
 
     @Test
-    fun `title generation propagates cancellation but tolerates network failure`() = runTest {
-        fun recognizer(error: Exception) = object : ChatRecognizer {
-            override fun isReady() = true
-            override fun supportsImages() = false
-            override fun chat(messages: List<ChatMessage>): Flow<String> = flow { throw error }
-        }
-        val cancelled = CancellationException("stop")
-        try {
-            ChatTitleGenerator.generate("question", "answer", recognizer(cancelled))
-            fail("Cancellation was swallowed")
-        } catch (error: CancellationException) { assertSame(cancelled, error) }
-        assertNull(ChatTitleGenerator.generate("question", "answer", recognizer(IOException())))
+    fun `titles use the first message locally and truncate at a code point boundary`() {
+        assertEquals("Hello", ChatTitleGenerator.generate("\n  # Hello?\nsecond line"))
+        assertNull(ChatTitleGenerator.generate("  "))
+        assertNull(ChatTitleGenerator.generate("？？"))
+        val title = "a".repeat(19) + "🙂"
+        assertEquals(title, ChatTitleGenerator.generate(title + "extra"))
     }
 }

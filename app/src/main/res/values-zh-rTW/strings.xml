@@ -458,7 +458,7 @@
     <string name="onboarding_nickname_title">想讓教練怎麼稱呼您？</string>
     <string name="onboarding_nickname_subtitle">之後可以在設定中修改。留空則教練不會稱呼您。</string>
     <string name="onboarding_nickname_hint">例:阿公、王先生、小明、你</string>
-    <string name="onboarding_nickname_footnote">僅用於教練回饋。稱呼只儲存在這台裝置。</string>
+    <string name="onboarding_nickname_footnote">預設不會向 AI 提供暱稱。可在「設定」中分別授權一般聊天和生活教練。</string>
     <string name="onboarding_skip">略過</string>
     <string name="onboarding_done">完成</string>
     <string name="onboarding_continue">繼續</string>
@@ -488,9 +488,9 @@
     <string name="settings_language_zh_tw">繁體中文</string>
 
     <!-- 設定頁:暱稱(已併入個人檔案區塊) -->
-    <string name="settings_user_nickname_label">教練如何稱呼您</string>
+    <string name="settings_user_nickname_label">偏好的暱稱</string>
     <string name="settings_user_nickname_placeholder">留空則不稱呼</string>
-    <string name="settings_user_nickname_help">套用於每日教練回饋、週報、異常提醒以及今日任務標題。</string>
+    <string name="settings_user_nickname_help">僅在「AI 健康資料授權」允許附加暱稱後，聊天或教練才會使用。</string>
 
     <!-- 設定頁:隱私政策操作 -->
     <string name="settings_privacy_policy">隱私政策</string>
@@ -502,7 +502,7 @@
     <string name="settings_backend_local_title">本機模型 (LiteRT-LM)</string>
     <string name="settings_backend_local_desc">離線運作,無 API 費用,首次需下載</string>
     <string name="settings_backend_cloud_title">雲端 API (Google Gemini)</string>
-    <string name="settings_backend_cloud_desc">會將您選用的 AI 任務傳送至 Google Gemini:血壓計、食物、運動器材、血糖機與體重計照片;聊天文字/圖片;以及啟用聊天紀錄脈絡時的血壓、血糖、運動與獎章摘要。需 API key + 網路。</string>
+    <string name="settings_backend_cloud_desc">Google Gemini 會在雲端處理辨識照片、聊天訊息及圖片。一般聊天和生活教練會依個別授權傳送健康摘要。需有 API 金鑰及網路連線。</string>
     <string name="settings_backend_aicore_title">AICore (Gemini Nano,Pixel 9/10 only)</string>
     <string name="settings_backend_aicore_desc">系統內建 Gemini Nano + Tensor TPU 加速。模型由 Android 管理,APK 不增重。</string>
 
@@ -535,7 +535,7 @@
     <!-- 設定頁:Gemini 雲端 -->
     <string name="settings_gemini_section">Gemini 設定</string>
     <string name="settings_gemini_api_label">API Key (AIza…)</string>
-    <string name="settings_gemini_help">至 https://aistudio.google.com/app/apikey 取得 API key。\n雲端 AI 可處理辨識照片、聊天文字/圖片,以及在相關設定啟用時的聊天紀錄脈絡。Flash 適合大多數情況,Pro 用於模糊或反光的照片。</string>
+    <string name="settings_gemini_help">至 https://aistudio.google.com/app/apikey 取得 API 金鑰。\n雲端 AI 可處理辨識照片、聊天訊息及圖片，以及您分別授權給一般聊天或生活教練的健康資料。Flash 適合大多數情況，Pro 適用於模糊或反光的照片。</string>
     <string name="settings_gemini_model_label">Gemini 模型</string>
 
     <!-- 設定頁:AICore (Gemini Nano) -->
@@ -550,12 +550,10 @@
     <string name="settings_aicore_check_button">檢查 / 下載 Gemini Nano</string>
     <string name="settings_aicore_unavailable_help">若顯示「unavailable」表示這台裝置或 Play 服務還沒提供 Gemini Nano。請在系統設定 → 系統 → 開發人員選項 → AICore Settings 確認模型已啟用,並把帳號加入 aicore-experimental Google Group + Play Store tester 計畫。</string>
 
-    <!-- 設定頁:聊天 persona + 紀錄開關 -->
+    <!-- 設定頁:聊天角色提示 -->
     <string name="settings_chat_section">聊天設定</string>
     <string name="settings_chat_persona_label">聊天 persona</string>
     <string name="settings_chat_persona_help">留空 = 使用內建預設 persona。下一輪訊息即套用,不需重新載入模型。</string>
-    <string name="settings_chat_include_records">包含個人健康紀錄</string>
-    <string name="settings_chat_include_records_help">啟用時會把最新血壓 / 7 日 30 日統計 / 運動 / 徽章摘要附在 system prompt 中讓 LLM 參考。若選用 Cloud API,這份摘要會傳送至 Google Gemini。關閉適合測試模型對中性問題的回應。</string>
 
     <!-- 設定頁:跨裝置同步 -->
     <string name="settings_sync_section">跨裝置同步</string>
@@ -604,11 +602,11 @@
     <string name="chat_input_placeholder">輸入訊息…</string>
     <string name="chat_image_attached">已附加圖片</string>
     <string name="chat_empty_title">問問你的健康紀錄</string>
-    <string name="chat_empty_subtitle">可用文字、語音、照片提問。回答以你的紀錄為主。</string>
+    <string name="chat_empty_subtitle">可用文字、語音或照片提問。點選上方的資料授權，選擇要附加的紀錄。</string>
     <string name="chat_suggestion_latest">我最新的血壓是多少?</string>
     <string name="chat_suggestion_weekly_avg">本週血壓的平均</string>
     <string name="chat_suggestion_last_exercise">上次運動表現如何?</string>
-    <string name="chat_suggestion_badges">我達成了什麼徽章?</string>
+    <string name="chat_suggestion_weight">我最近的體重有什麼變化？</string>
     <string name="chat_voice_prompt">請說話</string>
 
     <!-- Insights 圖表空狀態與圖例 -->

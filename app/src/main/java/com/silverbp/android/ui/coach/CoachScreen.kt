@@ -19,6 +19,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -91,6 +92,13 @@ fun CoachScreen(
             }
             is CoachUiState.Ready -> ReadyContent(
                 state = s,
+                feedback = {
+                    NarrationBlock(
+                        controller = vm.feedback,
+                        request = remember(s.task) { vm.narrator.dailyTask(s.task) },
+                        canGenerate = !s.todayTask.safetyHold,
+                    )
+                },
                 onStartExercise = ::startWalk,
                 onOpenWeeklyReport = onOpenWeeklyReport,
                 onOpenWeeklyPlan = onOpenWeeklyPlan,
@@ -108,6 +116,7 @@ fun CoachScreen(
 @Composable
 private fun ReadyContent(
     state: CoachUiState.Ready,
+    feedback: @Composable () -> Unit,
     onStartExercise: () -> Unit,
     onOpenWeeklyReport: () -> Unit,
     onOpenWeeklyPlan: () -> Unit,
@@ -124,6 +133,7 @@ private fun ReadyContent(
     ) {
         // Today's primary task / safety-hold alert lives at the top of the tab.
         TodayTaskCard(task = state.todayTask, onStartExercise = onStartExercise)
+        feedback()
 
         // Switch to one column before scaled labels would crowd the goal rings.
         val config = LocalConfiguration.current
@@ -179,7 +189,5 @@ private fun ReadyContent(
                 fillWidth = true,
             )
         }
-
-        NarrationBlock(state = state.narration)
     }
 }

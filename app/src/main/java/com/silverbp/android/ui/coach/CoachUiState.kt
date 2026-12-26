@@ -1,14 +1,9 @@
 package com.silverbp.android.ui.coach
 
-/**
- * Lightweight UI state for the Coach screen.
- *
- * PR1 ships placeholder content — `CoachEngine` does not yet exist and there
- * is no plan persistence. Once PR2 lands the real CoachPlan / CoachTask
- * domain types will replace these placeholder fields, but the screen contract
- * (TodayTask + 4 ModuleRows + Weekly + Narration) is intentionally stable
- * so later PRs can swap data sources without UI churn.
- */
+import com.silverbp.android.coach.CoachAuthorization
+import com.silverbp.android.coach.CoachTask
+
+/** Local plan and progress, independent of optional AI feedback. */
 sealed interface CoachUiState {
     data object Loading : CoachUiState
 
@@ -16,9 +11,8 @@ sealed interface CoachUiState {
         val todayTask: TodayTaskUi,
         val modules: List<ModuleRowUi>,
         val weeklyProgress: WeeklyProgressUi,
-        val narration: NarrationUi,
-        /** Persistence id of the task surfaced as today's primary action; null when there is no actionable task today. */
-        val todayTaskId: String? = null,
+        /** The engine task, never a free-text title produced by the model. */
+        val task: CoachTask?,
     ) : CoachUiState
 }
 
@@ -62,14 +56,14 @@ data class WeeklyProgressUi(
     val hasData: Boolean = false,
 )
 
-/**
- * Streaming-friendly narration block. PR1 leaves it static; PR3 introduces
- * real LLM streaming via [com.silverbp.android.coach.CoachNarrator].
- */
-data class NarrationUi(
-    val text: String,
-    val isStreaming: Boolean = false,
-)
+/** Transient model output and a safe, localized error resource. */
+internal data class NarrationUi(
+    val text: String = "",
+    val sending: CoachAuthorization? = null,
+    val error: Int? = null,
+) {
+    val isStreaming: Boolean get() = sending != null
+}
 
 /**
  * Weekly calendar view of the current [com.silverbp.android.coach.CoachPlan].

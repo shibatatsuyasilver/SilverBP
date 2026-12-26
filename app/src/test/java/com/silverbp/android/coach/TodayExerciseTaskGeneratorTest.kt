@@ -1,6 +1,10 @@
 package com.silverbp.android.coach
 
 import com.silverbp.android.chat.ChatMessage
+import com.silverbp.android.chat.HealthCategory
+import com.silverbp.android.chat.HealthContextPolicy
+import com.silverbp.android.chat.HealthContextPreview
+import com.silverbp.android.chat.HealthContextSection
 import com.silverbp.android.core.BpReading
 import com.silverbp.android.core.BpRepository
 import com.silverbp.android.core.db.BpDao
@@ -9,8 +13,6 @@ import com.silverbp.android.core.db.MemberDao
 import com.silverbp.android.core.db.MemberEntity
 import com.silverbp.android.core.db.toEntity
 import com.silverbp.android.core.member.MemberRepository
-import com.silverbp.android.exercise.ActivityKind
-import com.silverbp.android.exercise.ExerciseSession
 import com.silverbp.android.recognition.chat.ChatRecognizer
 import com.silverbp.android.settings.UserSettings
 import kotlinx.coroutines.flow.Flow
@@ -20,7 +22,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -29,11 +30,9 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
-import java.util.UUID
 
 class TodayExerciseTaskGeneratorTest {
 
-    private val zone = ZoneId.of("Asia/Taipei")
     private val previousLocale: Locale = Locale.getDefault()
 
     @Before fun setUp() {
@@ -58,34 +57,44 @@ class TodayExerciseTaskGeneratorTest {
         safetyHold = false,
     )
 
-    private val plan = CoachPlan(
-        id = "plan-1",
-        weekStartMillis = 0L,
-        generatedAtMillis = 0L,
-        ruleVersion = 1,
-        phase = Phase.Baseline,
-        goals = emptyList(),
-        tasks = listOf(baseTask),
+    private val settings = UserSettings(
+        coachHealthPolicy = HealthContextPolicy(
+            includeHealthContext = true,
+            categories = HealthCategory.entries.toSet(),
+            reviewBeforeSend = false,
+        ),
     )
 
-    private val settings = UserSettings()
-
-    private val emptySummary = RecentExerciseSummary(
-        daysWithExerciseLast7 = 0,
-        totalMinutesLast7 = 0,
-        lastSessionMinutesAgo = null,
-        lastKind = null,
-        weeklyTargetMin = settings.weeklyAerobicMinTarget,
-        weeklyAchievedMin = 0,
+    private fun generator(
+        chatFactory: () -> ChatRecognizer,
+        userSettings: UserSettings = settings,
+        bp: BpRepository? = null,
+        clock: Clock = Clock.systemUTC(),
+        measureHint: () -> String = { error("Unexpected BP hint") },
+    ) = TodayExerciseTaskGenerator(
+        narrator = CoachNarrator(
+            recordsBuilder = { policy, backend ->
+                HealthContextPreview(
+                    policy, backend,
+                    policy.enabledCategories.map { HealthContextSection(it, 1, it.raw) },
+                    userSettings.userNickname,
+                )
+            },
+            settings = flowOf(userSettings),
+            recognizer = { _, _ -> chatFactory() },
+            label = { _, args -> "Walk ${args.first()} min" },
+        ),
+        bp = bp,
+        clock = clock,
+        measureHint = measureHint,
     )
 
     @Test
     fun `safetyHold short-circuits the LLM and returns deterministic title`() = runTest {
-        val gen = TodayExerciseTaskGenerator(
-            summaryProvider = { error("summary should not be requested for safety-hold task") },
+        val gen = generator(
             chatFactory = { error("chat should not be invoked for safety-hold task") },
         )
-        val result = gen.generate(plan, baseTask.copy(safetyHold = true), settings)
+        val result = gen.generate(baseTask.copy(safetyHold = true))
         assertEquals(baseTask.title, result.title)
         assertNull(result.subtitle)
         assertFalse(result.isLlmGenerated)
@@ -93,11 +102,10 @@ class TodayExerciseTaskGeneratorTest {
 
     @Test
     fun `valid JSON yields parsed title and subtitle`() = runTest {
-        val gen = TodayExerciseTaskGenerator(
-            summaryProvider = { emptySummary },
+        val gen = generator(
             chatFactory = { fakeRecognizer("""{"title":"今天先 18 分鐘暖身","subtitle":"從家門口開始"}""") },
         )
-        val result = gen.generate(plan, baseTask, settings)
+        val result = gen.generate(baseTask)
         assertEquals("今天先 18 分鐘暖身", result.title)
         assertEquals("從家門口開始", result.subtitle)
         assertTrue(result.isLlmGenerated)
@@ -105,13 +113,12 @@ class TodayExerciseTaskGeneratorTest {
 
     @Test
     fun `markdown fence around JSON is stripped`() = runTest {
-        val gen = TodayExerciseTaskGenerator(
-            summaryProvider = { emptySummary },
+        val gen = generator(
             chatFactory = {
                 fakeRecognizer("```json\n{\"title\":\"動起來\",\"subtitle\":\"\"}\n```")
             },
         )
-        val result = gen.generate(plan, baseTask, settings)
+        val result = gen.generate(baseTask)
         assertEquals("動起來", result.title)
         // Empty subtitle string should be normalised to null.
         assertNull(result.subtitle)
@@ -120,73 +127,65 @@ class TodayExerciseTaskGeneratorTest {
 
     @Test
     fun `malformed JSON falls back to deterministic title`() = runTest {
-        val gen = TodayExerciseTaskGenerator(
-            summaryProvider = { emptySummary },
+        val gen = generator(
             chatFactory = { fakeRecognizer("definitely not json") },
         )
-        val result = gen.generate(plan, baseTask, settings)
+        val result = gen.generate(baseTask)
         assertEquals(baseTask.title, result.title)
         assertFalse(result.isLlmGenerated)
     }
 
     @Test
     fun `empty title falls back to deterministic title`() = runTest {
-        val gen = TodayExerciseTaskGenerator(
-            summaryProvider = { emptySummary },
+        val gen = generator(
             chatFactory = { fakeRecognizer("""{"title":"   ","subtitle":"x"}""") },
         )
-        val result = gen.generate(plan, baseTask, settings)
+        val result = gen.generate(baseTask)
         assertEquals(baseTask.title, result.title)
         assertFalse(result.isLlmGenerated)
     }
 
     @Test
     fun `recognizer not ready falls back to deterministic title`() = runTest {
-        val gen = TodayExerciseTaskGenerator(
-            summaryProvider = { emptySummary },
+        val gen = generator(
             chatFactory = { fakeRecognizer("ignored", ready = false) },
         )
-        val result = gen.generate(plan, baseTask, settings)
+        val result = gen.generate(baseTask)
         assertEquals(baseTask.title, result.title)
         assertFalse(result.isLlmGenerated)
     }
 
     @Test
     fun `chat throwing falls back to deterministic title`() = runTest {
-        val gen = TodayExerciseTaskGenerator(
-            summaryProvider = { emptySummary },
+        val gen = generator(
             chatFactory = { ThrowingRecognizer() },
         )
-        val result = gen.generate(plan, baseTask, settings)
+        val result = gen.generate(baseTask)
         assertEquals(baseTask.title, result.title)
         assertFalse(result.isLlmGenerated)
     }
 
     @Test
-    fun `non-blank nickname is injected into system prompt`() = runTest {
+    fun `nickname can be authorized in the exercise-only preview`() = runTest {
         val capturer = CapturingRecognizer("""{"title":"先走 18 分鐘","subtitle":""}""")
-        val gen = TodayExerciseTaskGenerator(
-            summaryProvider = { emptySummary },
+        val gen = generator(
             chatFactory = { capturer },
+            userSettings = settings.copy(
+                userNickname = "阿公",
+                coachHealthPolicy = settings.coachHealthPolicy.copy(includeIdentifiers = true),
+            ),
         )
-        gen.generate(plan, baseTask, settings.copy(userNickname = "阿公"))
-        val systemText = capturer.lastMessages
-            .first { it.role == ChatMessage.Role.System }
-            .text
-        assertTrue(
-            "system prompt should reference the nickname, was:\n$systemText",
-            systemText.contains("阿公"),
-        )
+        gen.generate(baseTask)
+        assertEquals("阿公\n\nexercise\nWalk 18 min", capturer.lastMessages.last().text)
     }
 
     @Test
     fun `blank nickname does not add nickname instruction`() = runTest {
         val capturer = CapturingRecognizer("""{"title":"散步 18 分鐘","subtitle":""}""")
-        val gen = TodayExerciseTaskGenerator(
-            summaryProvider = { emptySummary },
+        val gen = generator(
             chatFactory = { capturer },
         )
-        gen.generate(plan, baseTask, settings.copy(userNickname = ""))
+        gen.generate(baseTask)
         val systemText = capturer.lastMessages
             .first { it.role == ChatMessage.Role.System }
             .text
@@ -200,11 +199,10 @@ class TodayExerciseTaskGeneratorTest {
     fun `english locale produces english system prompt`() = runTest {
         Locale.setDefault(Locale.ENGLISH)
         val capturer = CapturingRecognizer("""{"title":"Walk 18 min","subtitle":""}""")
-        val gen = TodayExerciseTaskGenerator(
-            summaryProvider = { emptySummary },
+        val gen = generator(
             chatFactory = { capturer },
         )
-        gen.generate(plan, baseTask, settings)
+        gen.generate(baseTask)
         val systemText = capturer.lastMessages
             .first { it.role == ChatMessage.Role.System }
             .text
@@ -219,59 +217,32 @@ class TodayExerciseTaskGeneratorTest {
     }
 
     @Test
-    fun `summary aggregation - empty sessions`() {
-        val now = Instant.parse("2026-05-07T10:00:00Z")
-        val s = RecentExerciseSummary.from(emptyList(), now, zone, weeklyTargetMin = 150)
-        assertEquals(0, s.daysWithExerciseLast7)
-        assertEquals(0, s.totalMinutesLast7)
-        assertNull(s.lastSessionMinutesAgo)
-        assertNull(s.lastKind)
-        assertEquals(150, s.weeklyTargetMin)
-        assertEquals(0, s.weeklyAchievedMin)
+    fun `no automatic title when consent is revoked or review is required`() = runTest {
+        val capture = CapturingRecognizer("""{"title":"unexpected"}""")
+        for (policy in listOf(
+            settings.coachHealthPolicy.copy(includeHealthContext = false),
+            settings.coachHealthPolicy.copy(reviewBeforeSend = true),
+            settings.coachHealthPolicy.copy(categories = setOf(HealthCategory.Diet)),
+        )) {
+            val gen = generator(
+                chatFactory = { capture },
+                userSettings = settings.copy(coachHealthPolicy = policy),
+            )
+            assertFalse(gen.generate(baseTask).isLlmGenerated)
+            assertTrue(capture.lastMessages.isEmpty())
+        }
     }
 
     @Test
-    fun `summary aggregation - one session yesterday`() {
-        val now = Instant.parse("2026-05-07T10:00:00Z")
-        val yesterdayStart = Instant.parse("2026-05-06T08:00:00Z")
-        val yesterdayEnd = Instant.parse("2026-05-06T08:25:00Z")
-        val sessions = listOf(
-            session(yesterdayStart, yesterdayEnd, ActivityKind.Walking),
+    fun `exercise title omits unrelated categories nickname and raw title by default`() = runTest {
+        val capture = CapturingRecognizer("""{"title":"OK"}""")
+        val gen = generator(
+            chatFactory = { capture },
+            userSettings = settings.copy(userNickname = "PRIVATE"),
         )
-        val s = RecentExerciseSummary.from(sessions, now, zone, weeklyTargetMin = 150)
-        assertEquals(1, s.daysWithExerciseLast7)
-        assertEquals(25, s.totalMinutesLast7)
-        assertNotNull(s.lastSessionMinutesAgo)
-        // ~26 hours ago in minutes.
-        assertEquals(((26 * 60).toLong()) - 25, s.lastSessionMinutesAgo)
-        assertEquals(ActivityKind.Walking, s.lastKind)
-    }
-
-    @Test
-    fun `summary aggregation - multiple sessions across two days`() {
-        val now = Instant.parse("2026-05-07T20:00:00Z")
-        val sessions = listOf(
-            session(
-                Instant.parse("2026-05-05T07:00:00Z"),
-                Instant.parse("2026-05-05T07:30:00Z"),
-                ActivityKind.Walking,
-            ),
-            session(
-                // Stay on 2026-05-05 in Asia/Taipei (UTC+8) — this is 16:00–16:15 local.
-                Instant.parse("2026-05-05T08:00:00Z"),
-                Instant.parse("2026-05-05T08:15:00Z"),
-                ActivityKind.Walking,
-            ),
-            session(
-                Instant.parse("2026-05-07T06:00:00Z"),
-                Instant.parse("2026-05-07T06:40:00Z"),
-                ActivityKind.Running,
-            ),
-        )
-        val s = RecentExerciseSummary.from(sessions, now, zone, weeklyTargetMin = 150)
-        assertEquals(2, s.daysWithExerciseLast7)
-        assertEquals(30 + 15 + 40, s.totalMinutesLast7)
-        assertEquals(ActivityKind.Running, s.lastKind)
+        gen.generate(baseTask.copy(title = "PRIVATE"))
+        assertEquals("exercise\nWalk 18 min", capture.lastMessages.last().text)
+        assertFalse(capture.lastMessages.any { "PRIVATE" in it.text })
     }
 
     // --- BP-aware "measure first" hint (Phase 6) ---
@@ -282,14 +253,13 @@ class TodayExerciseTaskGeneratorTest {
     @Test
     fun `high recent BP forces measure-first hint and overrides LLM subtitle`() = runTest {
         // A crisis-level reading in the last 24h → gate BLOCK → hint shown.
-        val gen = TodayExerciseTaskGenerator(
-            summaryProvider = { emptySummary },
+        val gen = generator(
             chatFactory = { fakeRecognizer("""{"title":"今天先 18 分鐘","subtitle":"從家門口開始"}""") },
             bp = fakeBpRepo(listOf(reading(systolic = 190, diastolic = 120, at = fixedNow))),
             clock = fixedClock,
             measureHint = { "先量血壓再開始" },
         )
-        val result = gen.generate(plan, baseTask, settings)
+        val result = gen.generate(baseTask)
         assertEquals("今天先 18 分鐘", result.title)
         assertEquals("先量血壓再開始", result.subtitle)
         assertTrue(result.isLlmGenerated)
@@ -298,14 +268,13 @@ class TodayExerciseTaskGeneratorTest {
     @Test
     fun `no recent BP forces measure-first hint on fallback path`() = runTest {
         // Empty BP → gate CAUTION (measure first) → hint even when LLM not ready.
-        val gen = TodayExerciseTaskGenerator(
-            summaryProvider = { emptySummary },
+        val gen = generator(
             chatFactory = { fakeRecognizer("ignored", ready = false) },
             bp = fakeBpRepo(emptyList()),
             clock = fixedClock,
             measureHint = { "先量血壓再開始" },
         )
-        val result = gen.generate(plan, baseTask, settings)
+        val result = gen.generate(baseTask)
         assertEquals(baseTask.title, result.title)
         assertEquals("先量血壓再開始", result.subtitle)
         assertFalse(result.isLlmGenerated)
@@ -313,26 +282,24 @@ class TodayExerciseTaskGeneratorTest {
 
     @Test
     fun `normal recent BP keeps the LLM subtitle and adds no hint`() = runTest {
-        val gen = TodayExerciseTaskGenerator(
-            summaryProvider = { emptySummary },
+        val gen = generator(
             chatFactory = { fakeRecognizer("""{"title":"今天先 18 分鐘","subtitle":"從家門口開始"}""") },
             bp = fakeBpRepo(listOf(reading(systolic = 120, diastolic = 78, at = fixedNow))),
             clock = fixedClock,
         )
-        val result = gen.generate(plan, baseTask, settings)
+        val result = gen.generate(baseTask)
         assertEquals("從家門口開始", result.subtitle)
     }
 
     @Test
     fun `high recent BP shows hint even on safety-hold task`() = runTest {
-        val gen = TodayExerciseTaskGenerator(
-            summaryProvider = { error("summary should not be requested for safety-hold task") },
+        val gen = generator(
             chatFactory = { error("chat should not be invoked for safety-hold task") },
             bp = fakeBpRepo(listOf(reading(systolic = 190, diastolic = 120, at = fixedNow))),
             clock = fixedClock,
             measureHint = { "先量血壓再開始" },
         )
-        val result = gen.generate(plan, baseTask.copy(safetyHold = true), settings)
+        val result = gen.generate(baseTask.copy(safetyHold = true))
         assertEquals(baseTask.title, result.title)
         assertEquals("先量血壓再開始", result.subtitle)
         assertFalse(result.isLlmGenerated)
@@ -429,17 +396,4 @@ class TodayExerciseTaskGeneratorTest {
             return flowOf(response)
         }
     }
-
-    private fun session(
-        startedAt: Instant,
-        endedAt: Instant,
-        kind: ActivityKind,
-    ): ExerciseSession = ExerciseSession(
-        id = UUID.randomUUID(),
-        kind = kind,
-        startedAt = startedAt,
-        endedAt = endedAt,
-        activeDurationMillis = (endedAt.toEpochMilli() - startedAt.toEpochMilli()).coerceAtLeast(0L),
-        distanceMeters = 0.0,
-    )
 }

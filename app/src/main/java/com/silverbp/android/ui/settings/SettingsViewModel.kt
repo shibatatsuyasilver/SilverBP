@@ -8,6 +8,9 @@ import androidx.lifecycle.viewModelScope
 import com.silverbp.android.achievements.StepSyncScheduler
 import com.silverbp.android.billing.Entitlement
 import com.silverbp.android.billing.EntitlementManager
+import com.silverbp.android.chat.HealthContextPolicy
+import com.silverbp.android.chat.HealthContextScope
+import com.silverbp.android.chat.chatOptional
 import com.silverbp.android.coach.CoachReminderScheduler
 import com.silverbp.android.coach.NutritionBackfillWorker
 import com.silverbp.android.coach.SleepBackfillWorker
@@ -271,8 +274,13 @@ class SettingsViewModel(
     fun setUserNickname(v: String) {
         viewModelScope.launch { repo.setUserNickname(v) }
     }
-    fun setChatIncludeRecordsContext(v: Boolean) {
-        viewModelScope.launch { repo.setChatIncludeRecordsContext(v) }
+    private val policyErrors = Channel<Unit>(Channel.CONFLATED)
+    val policySaveErrors = policyErrors.receiveAsFlow()
+
+    fun setHealthContextPolicy(scope: HealthContextScope, policy: HealthContextPolicy) {
+        viewModelScope.launch {
+            chatOptional { repo.setHealthContextPolicy(scope, policy) } ?: policyErrors.send(Unit)
+        }
     }
     fun setEnableCoach(v: Boolean) {
         viewModelScope.launch {

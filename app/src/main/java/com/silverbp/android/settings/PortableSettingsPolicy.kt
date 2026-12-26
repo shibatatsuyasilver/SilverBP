@@ -1,6 +1,7 @@
 package com.silverbp.android.settings
 
 import com.silverbp.android.backup.auto.AutoBackupFrequency
+import com.silverbp.android.chat.HealthContextPolicy
 import com.silverbp.android.coach.DayOfWeekMask
 import com.silverbp.android.core.GlucoseUnit
 import com.silverbp.android.core.HypertensionGuideline
@@ -12,8 +13,12 @@ import java.security.MessageDigest
 
 /** The same typed allowlist guards restore planning, writes and tombstones. */
 internal object PortableSettingsPolicy {
+    const val CHAT_INCLUDE_RECORDS = "chat_include_records"
+    const val CHAT_HEALTH_POLICY = "chat_health_policy"
+    const val COACH_HEALTH_POLICY = "coach_health_policy"
+
     private val booleans = setOf(
-        "allow_cellular_download", "chat_include_records", "coach_reminder_enabled",
+        "allow_cellular_download", CHAT_INCLUDE_RECORDS, "coach_reminder_enabled",
         "did_offer_notif_prompt", "did_onboard", "diet_tracking_enabled", "enable_coach",
         "enable_health_connect", "enable_speculative_decoding", "model_downloaded",
         "notify_medal_unlock", "skipped_google_link", "sleep_tracking_enabled",
@@ -42,7 +47,9 @@ internal object PortableSettingsPolicy {
         "weight_unit" to WeightUnit.entries.map { it.raw },
     )
     private val sensitive = setOf("chat_persona", "gemini_api_key", "system_prompt", "user_nickname")
-    private val strings = sensitive + setOf("gemini_model", "selected_model_id") + options.keys
+    private val strings = sensitive + setOf(
+        "gemini_model", "selected_model_id", CHAT_HEALTH_POLICY, COACH_HEALTH_POLICY,
+    ) + options.keys
 
     fun allows(key: String): Boolean =
         key in booleans || key in integers || key in strings || key == "target_sleep_hours"
@@ -69,6 +76,8 @@ internal object PortableSettingsPolicy {
         } else null
         is KvValue.T -> when {
             key !in strings -> null
+            key == CHAT_HEALTH_POLICY || key == COACH_HEALTH_POLICY ->
+                HealthContextPolicy.decode(value.value)?.let { KvValue.T(it.encode()) }
             key == "user_nickname" -> KvValue.T(
                 value.value.trim().take(UserSettingsRepository.MAX_NICKNAME_LEN).trimEnd(),
             )

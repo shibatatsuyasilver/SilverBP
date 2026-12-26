@@ -1,6 +1,8 @@
 package com.silverbp.android.settings
 
 import com.silverbp.android.backup.auto.AutoBackupFrequency
+import com.silverbp.android.chat.HealthContextPolicy
+import com.silverbp.android.chat.HealthContextScope
 import com.silverbp.android.coach.DayOfWeekMask
 import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.recognition.GeminiCloudRecognizer
@@ -87,13 +89,8 @@ data class UserSettings(
      * sent turn — no model reload needed.
      */
     val chatPersona: String = "",
-    /**
-     * When true (default) the chat system prompt includes a markdown summary of
-     * the user's BP / exercise / medal records (see RecordsContextBuilder).
-     * Disable for "stateless" generic Q&A — useful when the records are noisy
-     * or when testing model behavior on neutral prompts.
-     */
-    val chatIncludeRecordsContext: Boolean = true,
+    val chatHealthPolicy: HealthContextPolicy = HealthContextPolicy.defaults(HealthContextScope.Chat),
+    val coachHealthPolicy: HealthContextPolicy = HealthContextPolicy.defaults(HealthContextScope.Coach),
 
     /**
      * Master toggle for the lifestyle Coach feature. When false the Coach tab
@@ -147,7 +144,7 @@ data class UserSettings(
      * How the coach should address the user (e.g. 阿公 / 王先生 / 小明 / 你).
      * Blank = no nickname; the coach will not address the user by name.
      * Captured in onboarding ([com.silverbp.android.ui.onboarding.OnboardingNicknameScreen])
-     * and editable later in Settings. Injected into all coach LLM prompts.
+     * and editable later in Settings. AI use requires identifier permission in the relevant scope.
      */
     val userNickname: String = "",
 
@@ -239,4 +236,12 @@ data class UserSettings(
      * mirroring [lastKnownEntitlement].
      */
     val liveMapUseCanvas: Boolean = false,
-)
+) {
+    /** Legacy readers see the effective Chat switch. The policy remains the only source of truth. */
+    val chatIncludeRecordsContext: Boolean get() = chatHealthPolicy.enabledCategories.isNotEmpty()
+
+    fun healthPolicy(scope: HealthContextScope): HealthContextPolicy = when (scope) {
+        HealthContextScope.Chat -> chatHealthPolicy
+        HealthContextScope.Coach -> coachHealthPolicy
+    }
+}

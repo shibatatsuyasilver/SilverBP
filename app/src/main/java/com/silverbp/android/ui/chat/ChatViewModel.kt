@@ -4,28 +4,36 @@ import android.content.Context
 import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.silverbp.android.chat.chatFailureMessage
-import com.silverbp.android.chat.chatOptional
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import com.silverbp.android.R
 import com.silverbp.android.chat.ChatMessage
 import com.silverbp.android.chat.ChatRepository
 import com.silverbp.android.chat.ChatSessionSummary
 import com.silverbp.android.chat.ChatTitleGenerator
 import com.silverbp.android.chat.ChatTranscriptBuilder
-import com.silverbp.android.R
-import com.silverbp.android.billing.EntitlementManager
+import com.silverbp.android.chat.HealthContextPolicy
+import com.silverbp.android.chat.HealthContextPreview
+import com.silverbp.android.chat.HealthContextScope
+import com.silverbp.android.chat.HealthContextSource
+import com.silverbp.android.chat.chatFailureMessage
+import com.silverbp.android.chat.chatOptional
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.recognition.ModelLoadPhase
 import com.silverbp.android.recognition.ModelLoadStatus
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.chat.ChatRecognizer
 import com.silverbp.android.recognition.chat.ChatRecognizerFactory
-import com.silverbp.android.settings.UserSettingsRepository
+import com.silverbp.android.settings.UserSettings
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,9 +47,32 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.FileOutputStream
-import java.util.UUID
+
+/** A new instance per review. A dismissed or superseded preview cannot authorize a send. */
+class ChatReview internal constructor(
+    val sending: Boolean,
+    val backend: RecognitionBackend,
+    val defaults: HealthContextPolicy,
+    private val source: HealthContextSource,
+) : HealthContextSource {
+    private var latest: HealthContextPreview? = null
+
+    override suspend fun build(policy: HealthContextPolicy, backend: RecognitionBackend): HealthContextPreview {
+        check(this.backend == backend)
+        latest = null
+        val preview = if (policy.enabledCategories.isEmpty()) {
+            HealthContextPreview(policy, backend)
+        } else {
+            source.build(policy, backend)
+        }
+        currentCoroutineContext().ensureActive()
+        check(preview.policy == policy && preview.backend == backend)
+        latest = preview
+        return preview
+    }
+
+    internal fun accepts(preview: HealthContextPreview) = preview === latest
+}
 
 data class ChatUiState(
     val sessionId: String? = null,
@@ -52,12 +83,18 @@ data class ChatUiState(
     val isGenerating: Boolean = false,
     val modelPhase: ModelLoadPhase = ModelLoadPhase.Idle,
     val backend: RecognitionBackend = RecognitionBackend.Local,
+    val policy: HealthContextPolicy = HealthContextPolicy.defaults(HealthContextScope.Chat),
+    val review: ChatReview? = null,
+    val savingPolicy: Boolean = false,
+    val draft: String = "",
+    val sendingPolicy: HealthContextPolicy? = null,
+    val sendingBackend: RecognitionBackend? = null,
     val stagedImagePath: String? = null,
     val errorMessage: String? = null,
 ) {
-    /** Send is allowed iff a non-empty text exists, no generation is in flight, and the backend is ready. */
+    /** A ready session can send either text or an image, one request at a time. */
     fun canSend(input: String): Boolean {
-        if (isGenerating) return false
+        if (isGenerating || savingPolicy || review != null || sessionId == null) return false
         if (input.isBlank() && stagedImagePath == null) return false
         return when (backend) {
             RecognitionBackend.Cloud -> true
@@ -70,9 +107,14 @@ data class ChatUiState(
 class ChatViewModel(
     private val repo: ChatRepository = ServiceLocator.chatRepository,
     private val modelStatus: ModelLoadStatus = ServiceLocator.modelLoadStatus,
-    private val settings: UserSettingsRepository = ServiceLocator.userSettings,
-    private val entitlements: EntitlementManager = ServiceLocator.entitlementManager,
-    private val recordsContextBuilder: RecordsContextBuilder = RecordsContextBuilder(),
+    private val settings: Flow<UserSettings> = ServiceLocator.userSettings.flow,
+    private val savePolicy: suspend (HealthContextPolicy) -> Unit = {
+        ServiceLocator.userSettings.setHealthContextPolicy(HealthContextScope.Chat, it)
+    },
+    private val isPremium: () -> Boolean = { ServiceLocator.entitlementManager.isPremium() },
+    private val recordsContextBuilder: HealthContextSource = RecordsContextBuilder(),
+    private val recognizerFor: (UserSettings) -> ChatRecognizer = { ChatRecognizerFactory.forSettings(it) },
+    private val string: (Int) -> String = { ServiceLocator.context.getString(it) },
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(ChatUiState())
@@ -127,10 +169,11 @@ class ChatViewModel(
                 messagesFlow,
                 sessionsFlow,
                 modelStatus.phase,
-                settings.flow.map { it.recognitionBackend }.distinctUntilChanged(),
-            ) { sid, msgs, sessions, phase, backend ->
-                Quint(sid, msgs, sessions, phase, backend)
-            }.collect { (sid, msgs, sessions, phase, backend) ->
+                settings.map { it.recognitionBackend to it.chatHealthPolicy }.distinctUntilChanged(),
+            ) { sid, msgs, sessions, phase, authorization ->
+                Quint(sid, msgs, sessions, phase, authorization)
+            }.collect { (sid, msgs, sessions, phase, authorization) ->
+                val (backend, policy) = authorization
                 _ui.update {
                     it.copy(
                         sessionId = sid,
@@ -138,18 +181,26 @@ class ChatViewModel(
                         sessions = sessions,
                         modelPhase = phase,
                         backend = backend,
+                        policy = policy,
+                        review = it.review?.takeIf { request ->
+                            request.backend == backend && request.defaults == policy && sid == it.sessionId
+                        },
                     )
                 }
             }
         }
     }
 
+    fun editDraft(text: String) {
+        _ui.update { it.copy(draft = text, review = null) }
+    }
+
     fun stageImage(path: String) {
-        _ui.update { it.copy(stagedImagePath = path, errorMessage = null) }
+        _ui.update { it.copy(stagedImagePath = path, errorMessage = null, review = null) }
     }
 
     fun clearStagedImage() {
-        _ui.update { it.copy(stagedImagePath = null) }
+        _ui.update { it.copy(stagedImagePath = null, review = null) }
     }
 
     fun dismissError() {
@@ -194,6 +245,7 @@ class ChatViewModel(
                 clearStreamingState()
             }
             repo.deleteSession(id)
+            historyWindows.remove(id)
             if (wasActive) {
                 val remaining = repo.observeSessions().first().firstOrNull()?.id
                 currentSessionId.value = remaining ?: repo.newSession()
@@ -201,71 +253,156 @@ class ChatViewModel(
         }
     }
 
+    /** With a draft, the badge offers a one-time send even if automatic review is off. */
+    fun openReview() {
+        val state = ui.value
+        if (state.isGenerating || state.savingPolicy || state.review != null || state.sessionId == null) return
+        val review = ChatReview(state.canSend(state.draft), state.backend, state.policy, recordsContextBuilder)
+        _ui.update { it.copy(review = review) }
+    }
+
+    fun dismissReview() {
+        _ui.update { it.copy(review = null) }
+    }
+
     fun send(text: String) {
-        val sessionId = currentSessionId.value ?: return
-        val image = _ui.value.stagedImagePath
-        val trimmed = text.trim()
-        if (trimmed.isBlank() && image == null) return
-        if (_ui.value.isGenerating) return
+        val state = ui.value
+        if (!state.canSend(text)) return
+        editDraft(text)
+        if (state.policy.reviewBeforeSend) openReview() else startSend()
+    }
 
-        currentJob?.cancel()
-        currentJob = viewModelScope.launch {
-            _ui.update {
-                it.copy(
-                    isGenerating = true,
-                    stagedImagePath = null,
-                    errorMessage = null,
-                )
+    fun confirmReview(preview: HealthContextPreview, remember: Boolean) {
+        val request = ui.value.review ?: return
+        if (!request.accepts(preview)) return
+        if (request.sending) {
+            startSend(preview, remember)
+        } else {
+            // Do not let a quick follow-up send use the old grant while a revocation is saving.
+            _ui.update { it.copy(review = null, savingPolicy = true) }
+            viewModelScope.launch {
+                try {
+                    persistPolicy(preview.policy)
+                } finally {
+                    _ui.update { it.copy(savingPolicy = false) }
+                }
             }
+        }
+    }
 
+    private suspend fun persistPolicy(policy: HealthContextPolicy): Boolean {
+        if (chatOptional { savePolicy(policy) } == null) {
+            _ui.update { it.copy(errorMessage = string(R.string.ai_data_save_error)) }
+            return false
+        }
+        _ui.update { it.copy(policy = policy) }
+        return true
+    }
+
+    fun sendWithoutContext() {
+        val request = ui.value.review?.takeIf { it.sending } ?: return
+        val off = request.defaults.copy(includeHealthContext = false)
+        startSend(HealthContextPreview(off, request.backend), isolated = true)
+    }
+
+    // An answer may quote the previous health block. Only replay turns known to
+    // have used the same permissions and destination during this chat session.
+    private data class HistoryWindow(
+        val policy: HealthContextPolicy,
+        val backend: RecognitionBackend,
+        val messageIds: List<String>,
+    )
+    private val historyWindows = mutableMapOf<String, HistoryWindow>()
+
+    private fun startSend(
+        reviewed: HealthContextPreview? = null,
+        remember: Boolean = false,
+        isolated: Boolean = false,
+    ) {
+        val state = ui.value
+        val sessionId = currentSessionId.value ?: return
+        if (state.sessionId != sessionId || state.isGenerating) return
+        val trimmed = state.draft.trim()
+        val image = state.stagedImagePath
+        if (trimmed.isBlank() && image == null) return
+        _ui.update {
+            it.copy(
+                isGenerating = true,
+                sendingPolicy = reviewed?.policy ?: state.policy,
+                sendingBackend = state.backend,
+                review = null,
+                errorMessage = null,
+            )
+        }
+        currentJob?.cancel()
+        currentJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
             val generationJob = currentCoroutineContext()[Job]
             var assistantId: String? = null
             val acc = StringBuilder()
             try {
-                // 1. Persist user turn.
-                repo.appendUser(sessionId, trimmed, image)
-
-                // 2. Build system block from settings (persona override + records toggle).
-                val settingsSnap = settings.flow.first()
-                val persona = settingsSnap.chatPersona.ifBlank { CHAT_SYSTEM_PERSONA }
-                val recordsContext = if (settingsSnap.chatIncludeRecordsContext) {
-                    chatOptional { recordsContextBuilder.build() }.orEmpty()
+                // Resolve the exact preview before writing a turn. Re-check consent
+                // after asynchronous reads, including a restore/backend change.
+                val preview = reviewed ?: if (state.policy.enabledCategories.isEmpty()) {
+                    HealthContextPreview(state.policy, state.backend)
                 } else {
-                    ""
+                    recordsContextBuilder.build(state.policy, state.backend)
                 }
-                val systemBlock = buildString {
-                    appendLine(persona)
-                    if (recordsContext.isNotBlank()) {
-                        appendLine()
-                        appendLine(recordsContext)
-                    }
-                }.trim()
+                check(preview.backend == state.backend && (reviewed != null || preview.policy == state.policy))
+                val settingsSnap = settings.first()
+                check(settingsSnap.recognitionBackend == state.backend && settingsSnap.chatHealthPolicy == state.policy)
+                if (remember && !persistPolicy(preview.policy)) return@launch
 
-                val historyDb = repo.messagesFor(sessionId)
+                val persona = if (isolated) CHAT_SYSTEM_PERSONA else settingsSnap.chatPersona.ifBlank { CHAT_SYSTEM_PERSONA }
+                val systemBlock = if (preview.renderedText.isEmpty()) {
+                    persona
+                } else {
+                    persona.trimEnd() + "\n\n" + preview.renderedText
+                }
+
+                val userId = repo.appendUser(sessionId, trimmed, image)
+                _ui.update {
+                    it.copy(
+                        draft = if (it.draft == state.draft) "" else it.draft,
+                        stagedImagePath = it.stagedImagePath?.takeUnless { path -> path == image },
+                    )
+                }
+                val prior = historyWindows[sessionId]?.takeIf {
+                    !isolated && it.policy == preview.policy && it.backend == preview.backend
+                }
+                // Rebuild in send order, ignoring rows from other devices or a restore.
+                // Images are explicit attachments to one turn only.
+                val history = repo.messagesFor(sessionId).associateBy { it.id }
+                val historyDb = prior?.messageIds.orEmpty().mapNotNull { id ->
+                    history[id]?.takeUnless { it.role == ChatMessage.Role.System }?.copy(imagePath = null)
+                } + history.getValue(userId)
                 // Premium tiering (Phase 3): Premium keeps the full context window;
                 // a free production user gets a narrower one. isPremium() is read here
                 // (not cached) so a runtime entitlement change is picked up on the next
                 // send and can never crash if settings shift. While not enforced this
                 // is always premium → identical budget to today.
                 val fullBudget = (settingsSnap.maxNumTokens - reservedOutputTokens).coerceAtLeast(256)
-                val budget = if (entitlements.isPremium()) {
+                val budget = if (isPremium()) {
                     fullBudget
                 } else {
                     (fullBudget / freeContextDivisor).coerceAtLeast(256)
                 }
                 val transcript = ChatTranscriptBuilder.build(systemBlock, historyDb, budget)
 
-                // 3. Insert assistant placeholder we'll stream into.
+                // Insert assistant placeholder we'll stream into.
                 val responseId = repo.appendAssistantPlaceholder(sessionId)
                 assistantId = responseId
                 _ui.update { it.copy(streamingAssistantId = assistantId, streamingText = "") }
 
-                // 4. Stream from the active backend.
-                val recognizer: ChatRecognizer = ChatRecognizerFactory.current()
+                val latest = settings.first()
+                check(latest.recognitionBackend == preview.backend)
+                val expectedPolicy = if (remember) preview.policy else state.policy
+                check(latest.chatHealthPolicy == expectedPolicy)
+                currentCoroutineContext().ensureActive()
+                val recognizer = recognizerFor(latest)
                 if (!recognizer.isReady()) {
-                    val msg = when (_ui.value.backend) {
-                        RecognitionBackend.Cloud -> ServiceLocator.context.getString(R.string.chat_err_no_api_key)
-                        else -> ServiceLocator.context.getString(R.string.chat_err_model_not_ready)
+                    val msg = when (preview.backend) {
+                        RecognitionBackend.Cloud -> string(R.string.chat_err_no_api_key)
+                        else -> string(R.string.chat_err_model_not_ready)
                     }
                     repo.updateAssistantText(responseId, msg)
                     _ui.update {
@@ -280,7 +417,7 @@ class ChatViewModel(
                 }
 
                 if (image != null && !recognizer.supportsImages()) {
-                    _ui.update { it.copy(errorMessage = ServiceLocator.context.getString(R.string.chat_err_images_unsupported)) }
+                    _ui.update { it.copy(errorMessage = string(R.string.chat_err_images_unsupported)) }
                 }
 
                 recognizer.chat(transcript).collect { delta ->
@@ -291,18 +428,23 @@ class ChatViewModel(
                     repo.updateAssistantText(responseId, snapshot)
                 }
                 if (acc.isEmpty()) {
-                    val fallback = ServiceLocator.context.getString(R.string.chat_empty_response)
+                    val fallback = string(R.string.chat_empty_response)
                     repo.updateAssistantText(responseId, fallback)
                 }
                 // Only complete answers may trigger title generation.
                 if (acc.isNotEmpty()) {
-                    maybeAutoTitle(sessionId, trimmed, acc.toString(), recognizer)
+                    // An image-only question would become an invalid empty turn without its photo.
+                    if (!isolated && trimmed.isNotEmpty()) {
+                        val ids = transcript.filter { it.id in history }.map { it.id } + responseId
+                        historyWindows[sessionId] = HistoryWindow(preview.policy, preview.backend, ids)
+                    }
+                    maybeAutoTitle(sessionId, trimmed)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
-                val msg = ServiceLocator.context.getString(chatFailureMessage(error))
+                val msg = string(chatFailureMessage(error))
                 // Keep the partial answer, clearly marked as incomplete; never append a retry.
                 assistantId?.let { id ->
                     repo.updateAssistantText(id, if (acc.isEmpty()) msg else "$acc\n\n$msg")
@@ -313,36 +455,16 @@ class ChatViewModel(
                 if (currentJob == generationJob) clearStreamingState()
             }
         }
+        currentJob?.start()
     }
 
-    /**
-     * Fire title generation as a detached child of viewModelScope (which uses a
-     * SupervisorJob, so a failure here can't cascade into the main chat
-     * stream). Re-checks session title + message count immediately before
-     * applying so a manual rename or follow-up turn racing against generation
-     * cancels the auto-title silently.
-     */
-    private fun maybeAutoTitle(
-        sessionId: String,
-        firstUserMsg: String,
-        firstAssistantMsg: String,
-        recognizer: ChatRecognizer,
-    ) {
+    /** Never forward an answer that could quote records to a second, unreviewed AI request. */
+    private fun maybeAutoTitle(sessionId: String, firstUserMsg: String) {
+        val title = ChatTitleGenerator.generate(firstUserMsg) ?: return
         viewModelScope.launch {
-            val before = repo.getSession(sessionId) ?: return@launch
-            if (before.title !in ChatRepository.DEFAULT_TITLES) return@launch
+            val session = repo.getSession(sessionId) ?: return@launch
+            if (session.title !in ChatRepository.DEFAULT_TITLES) return@launch
             if (repo.messagesFor(sessionId).size != 2) return@launch
-
-            val title = ChatTitleGenerator.generate(
-                userMsg = firstUserMsg,
-                assistantMsg = firstAssistantMsg,
-                recognizer = recognizer,
-            ) ?: return@launch
-
-            val after = repo.getSession(sessionId) ?: return@launch
-            if (after.title !in ChatRepository.DEFAULT_TITLES) return@launch
-            if (repo.messagesFor(sessionId).size != 2) return@launch
-
             repo.renameSession(sessionId, title)
         }
     }
@@ -351,6 +473,9 @@ class ChatViewModel(
         _ui.update {
             it.copy(
                 isGenerating = false,
+                sendingPolicy = null,
+                sendingBackend = null,
+                review = null,
                 streamingAssistantId = null,
                 streamingText = "",
             )

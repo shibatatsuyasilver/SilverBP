@@ -10,12 +10,10 @@ import com.silverbp.android.coach.BpWorkoutAssociationRepository
 import com.silverbp.android.coach.CoachEngine
 import com.silverbp.android.coach.CoachNarrator
 import com.silverbp.android.coach.CoachRepository
-import com.silverbp.android.coach.ExerciseRepoSummaryProvider
 import com.silverbp.android.coach.MedicationHistoryRepository
 import com.silverbp.android.coach.MedicationReminderScheduler
 import com.silverbp.android.coach.MedicationRepository
 import com.silverbp.android.coach.TodayExerciseTaskGenerator
-import com.silverbp.android.recognition.chat.ChatRecognizerFactory
 import com.silverbp.android.core.BpRepository
 import com.silverbp.android.core.GlucoseRepository
 import com.silverbp.android.core.WeightRepository
@@ -403,12 +401,11 @@ object ServiceLocator {
         )
     }
 
-    val coachNarrator: CoachNarrator by lazy { CoachNarrator() }
+    val coachNarrator: CoachNarrator by SilverBpDatabase.generationLazy { CoachNarrator() }
 
     val todayExerciseTaskGenerator: TodayExerciseTaskGenerator by SilverBpDatabase.generationLazy {
         TodayExerciseTaskGenerator(
-            summaryProvider = ExerciseRepoSummaryProvider(exerciseRepository),
-            chatFactory = { ChatRecognizerFactory.current() },
+            narrator = coachNarrator,
             bp = bpRepository,
         )
     }

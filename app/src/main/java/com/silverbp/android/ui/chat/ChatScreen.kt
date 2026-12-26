@@ -44,7 +44,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Menu
@@ -86,6 +86,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -95,6 +96,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
 import com.silverbp.android.chat.ChatMessage
+import com.silverbp.android.chat.HealthContextScope
 import com.silverbp.android.recognition.ModelLoadPhase
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.decodeFileWithExif
@@ -120,7 +122,7 @@ fun ChatScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    var input by remember { mutableStateOf("") }
+    val input = state.draft
     var showAttachSheet by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -163,7 +165,7 @@ fun ChatScreen(
                 ?.firstOrNull()
                 .orEmpty()
             if (text.isNotBlank()) {
-                input = if (input.isBlank()) text else "$input $text"
+                vm.editDraft(if (input.isBlank()) text else "$input $text")
             }
         }
     }
@@ -177,6 +179,21 @@ fun ChatScreen(
         val msg = state.errorMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
         vm.dismissError()
+    }
+
+    state.review?.let { review ->
+        val focus = LocalFocusManager.current
+        LaunchedEffect(review) { focus.clearFocus() }
+        HealthContextReviewSheet(
+            scope = HealthContextScope.Chat,
+            backend = review.backend,
+            initialPolicy = review.defaults,
+            onDismiss = vm::dismissReview,
+            onConfirm = vm::confirmReview,
+            source = review,
+            onSendWithoutContext = vm::sendWithoutContext,
+            send = review.sending,
+        )
     }
 
     if (showAttachSheet) {
@@ -294,6 +311,16 @@ fun ChatScreen(
                     }
                 },
             )
+            if (state.sessionId != null) {
+                HealthContextBadge(
+                    scope = HealthContextScope.Chat,
+                    backend = state.sendingBackend ?: state.backend,
+                    policy = state.sendingPolicy ?: state.policy,
+                    onClick = vm::openReview,
+                    modifier = Modifier.padding(horizontal = AppSpacing.screenH),
+                    enabled = !state.isGenerating && !state.savingPolicy,
+                )
+            }
             if (state.modelPhase != ModelLoadPhase.Ready &&
                 state.backend != RecognitionBackend.Cloud
             ) {
@@ -308,7 +335,7 @@ fun ChatScreen(
                     messages = state.messages,
                     streamingAssistantId = state.streamingAssistantId,
                     streamingText = state.streamingText,
-                    onSuggestion = { suggestion -> input = suggestion },
+                    onSuggestion = vm::editDraft,
                     modifier = Modifier.fillMaxSize(),
                 )
                 SnackbarHost(
@@ -318,7 +345,7 @@ fun ChatScreen(
             }
             ChatInputBar(
                 input = input,
-                onInputChange = { input = it },
+                onInputChange = vm::editDraft,
                 stagedImagePath = state.stagedImagePath,
                 onClearImage = vm::clearStagedImage,
                 onAttach = { showAttachSheet = true },
@@ -332,11 +359,7 @@ fun ChatScreen(
                         micPermission.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 },
-                onSend = {
-                    val toSend = input
-                    input = ""
-                    vm.send(toSend)
-                },
+                onSend = { vm.send(input) },
                 canSend = state.canSend(input),
                 isGenerating = state.isGenerating,
                 onCancel = vm::cancelGeneration,
@@ -519,7 +542,7 @@ private fun EmptyChatHero(onSuggestion: (String) -> Unit) {
             colors.onPrimaryContainer, colors.primaryContainer, onSuggestion)
         PromptRow(stringResource(R.string.chat_suggestion_last_exercise), Icons.AutoMirrored.Filled.DirectionsRun,
             semantic.glucose, semantic.glucoseContainer, onSuggestion)
-        PromptRow(stringResource(R.string.chat_suggestion_badges), Icons.Filled.EmojiEvents,
+        PromptRow(stringResource(R.string.chat_suggestion_weight), Icons.Filled.MonitorWeight,
             semantic.caution, semantic.cautionContainer, onSuggestion)
     }
 }

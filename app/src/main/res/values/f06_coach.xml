@@ -1,0 +1,10 @@
+<resources>
+    <string name="coach_ai_review">Review data for AI feedback</string>
+    <string name="coach_ai_generate">Get AI feedback</string>
+    <string name="coach_ai_target_minutes">- Today’s walking goal: %1$d min</string>
+    <string name="coach_ai_sbp_delta">- Change in average systolic BP from the previous 7 days: %1$+.1f mmHg</string>
+    <string name="coach_ai_week_minutes">- Weekly activity: %1$d of %2$d min</string>
+    <string name="coach_ai_gemma_unavailable">Local Gemma is not ready. Select the on-device Gemma model in Settings, download it if needed, then wait for it to load.</string>
+    <string name="coach_ai_aicore_unavailable">AICore is not ready. Check or download Gemini Nano in Settings.</string>
+    <string name="coach_ai_week_sbp">%1$.1f mmHg (%2$+.1f)</string>
+</resources>

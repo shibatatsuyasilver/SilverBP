@@ -195,7 +195,7 @@ class ChatRepository(private val dao: ChatDao, private val cacheDir: File) {
         /** Legacy default title from the single-session era. */
         const val DEFAULT_TITLE_LEGACY = "聊天"
 
-        /** Title used by the drawer "新對話" button and by [newSession] until LLM auto-titling overrides it. */
+        /** Title used by the drawer "新對話" button and by [newSession] until the first message supplies a title. */
         const val DEFAULT_TITLE_NEW = "新對話"
 
         /** Titles considered "untouched" — auto-title generation is allowed to overwrite these. */

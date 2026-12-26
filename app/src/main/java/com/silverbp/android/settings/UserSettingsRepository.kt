@@ -1,6 +1,7 @@
 package com.silverbp.android.settings
 
 import android.content.Context
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -13,6 +14,8 @@ import kotlinx.coroutines.flow.first
 import com.silverbp.android.backup.auto.AutoBackupFrequency
 import com.silverbp.android.billing.EntitlementSnapshot
 import com.silverbp.android.billing.EntitlementStore
+import com.silverbp.android.chat.HealthContextPolicy
+import com.silverbp.android.chat.HealthContextScope
 import com.silverbp.android.coach.DayOfWeekMask
 import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.recognition.GeminiCloudRecognizer
@@ -54,7 +57,9 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
         val NOTIFY_MEDAL_UNLOCK = booleanPreferencesKey("notify_medal_unlock")
         val DID_OFFER_NOTIF_PROMPT = booleanPreferencesKey("did_offer_notif_prompt")
         val CHAT_PERSONA = stringPreferencesKey("chat_persona")
-        val CHAT_INCLUDE_RECORDS = booleanPreferencesKey("chat_include_records")
+        val CHAT_INCLUDE_RECORDS = booleanPreferencesKey(PortableSettingsPolicy.CHAT_INCLUDE_RECORDS)
+        val CHAT_HEALTH_POLICY = stringPreferencesKey(PortableSettingsPolicy.CHAT_HEALTH_POLICY)
+        val COACH_HEALTH_POLICY = stringPreferencesKey(PortableSettingsPolicy.COACH_HEALTH_POLICY)
         val ENABLE_COACH = booleanPreferencesKey("enable_coach")
         val REMINDER_ENABLED = booleanPreferencesKey("coach_reminder_enabled")
         val REMINDER_HOUR = intPreferencesKey("coach_reminder_hour")
@@ -128,7 +133,10 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
             notifyOnMedalUnlock = prefs[Keys.NOTIFY_MEDAL_UNLOCK] ?: true,
             didOfferNotificationPrompt = prefs[Keys.DID_OFFER_NOTIF_PROMPT] ?: false,
             chatPersona = reveal(prefs[Keys.CHAT_PERSONA] ?: ""),
-            chatIncludeRecordsContext = prefs[Keys.CHAT_INCLUDE_RECORDS] ?: true,
+            chatHealthPolicy = prefs.chatPolicy(),
+            coachHealthPolicy = HealthContextPolicy.fromStored(
+                HealthContextScope.Coach, prefs[Keys.COACH_HEALTH_POLICY],
+            ),
             enableCoach = prefs[Keys.ENABLE_COACH] ?: true,
             reminderEnabled = prefs[Keys.REMINDER_ENABLED] ?: true,
             reminderHour = prefs[Keys.REMINDER_HOUR] ?: 7,
@@ -221,9 +229,30 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
     suspend fun setChatPersona(v: String) {
         context.dataStore.edit { it[Keys.CHAT_PERSONA] = protect(v) }
     }
-    suspend fun setChatIncludeRecordsContext(v: Boolean) {
-        context.dataStore.edit { it[Keys.CHAT_INCLUDE_RECORDS] = v }
+
+    private fun Preferences.chatPolicy() = HealthContextPolicy.fromStored(
+        HealthContextScope.Chat, this[Keys.CHAT_HEALTH_POLICY], this[Keys.CHAT_INCLUDE_RECORDS],
+    )
+
+    private fun MutablePreferences.writeChatPolicy(policy: HealthContextPolicy) {
+        this[Keys.CHAT_HEALTH_POLICY] = policy.encode()
+        this[Keys.CHAT_INCLUDE_RECORDS] = policy.enabledCategories.isNotEmpty()
     }
+
+    suspend fun setHealthContextPolicy(scope: HealthContextScope, policy: HealthContextPolicy) {
+        context.dataStore.edit { prefs ->
+            when (scope) {
+                HealthContextScope.Chat -> prefs.writeChatPolicy(policy)
+                HealthContextScope.Coach -> prefs[Keys.COACH_HEALTH_POLICY] = policy.encode()
+            }
+        }
+    }
+
+    /** Older callers only change Chat's master switch, preserving all other choices. */
+    suspend fun setChatIncludeRecordsContext(v: Boolean) {
+        context.dataStore.edit { it.writeChatPolicy(it.chatPolicy().copy(includeHealthContext = v)) }
+    }
+
     suspend fun setEnableCoach(v: Boolean) {
         context.dataStore.edit { it[Keys.ENABLE_COACH] = v }
     }
@@ -400,6 +429,8 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
         prefs[Keys.TRAINING_STYLE]?.let { out[Keys.TRAINING_STYLE.name] = KvValue.T(it) }
         prefs[Keys.GLUCOSE_UNIT]?.let { out[Keys.GLUCOSE_UNIT.name] = KvValue.T(it) }
         prefs[Keys.WEIGHT_UNIT]?.let { out[Keys.WEIGHT_UNIT.name] = KvValue.T(it) }
+        prefs[Keys.CHAT_HEALTH_POLICY]?.let { out[Keys.CHAT_HEALTH_POLICY.name] = KvValue.T(it) }
+        prefs[Keys.COACH_HEALTH_POLICY]?.let { out[Keys.COACH_HEALTH_POLICY.name] = KvValue.T(it) }
         // Auto-backup frequency is the only auto-backup key that's portable
         // across devices — restoring on a new phone should remember the user's
         // preferred cadence even though the Google account link must be redone.

@@ -73,12 +73,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.BuildConfig
 import com.silverbp.android.R
+import com.silverbp.android.chat.HealthContextScope
 import com.silverbp.android.coach.DayOfWeekMask
+import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.core.Member
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.settings.AppLanguage
 import com.silverbp.android.settings.AppThemeMode
 import com.silverbp.android.settings.LocaleHelper
+import com.silverbp.android.ui.chat.HealthContextBadge
+import com.silverbp.android.ui.chat.HealthContextReviewSheet
 import com.silverbp.android.ui.coach.formatTime
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressiveFilterChip
@@ -125,6 +129,23 @@ fun SettingsScreen(
     var profileOwner by remember { mutableStateOf<Member?>(null) }
     var showProfileEditor by remember { mutableStateOf(false) }
     var showLicenses by remember { mutableStateOf(false) }
+    var editingPolicy by remember { mutableStateOf<HealthContextScope?>(null) }
+    val policyError = stringResource(R.string.ai_data_save_error)
+    LaunchedEffect(vm) {
+        vm.policySaveErrors.collect { snackbarHostState.showSnackbar(policyError) }
+    }
+    editingPolicy?.let { selected ->
+        HealthContextReviewSheet(
+            scope = selected,
+            backend = state.recognitionBackend,
+            initialPolicy = state.healthPolicy(selected),
+            onDismiss = { editingPolicy = null },
+            onConfirm = { preview, _ ->
+                vm.setHealthContextPolicy(selected, preview.policy)
+                editingPolicy = null
+            },
+        )
+    }
     // The standard the user tapped but hasn't confirmed yet; non-null shows the
     // switch-confirmation dialog.
     var pendingStandard by remember { mutableStateOf<GuidelineStandard?>(null) }
@@ -299,14 +320,21 @@ fun SettingsScreen(
                 GuidelineOptions(GuidelineStandard.of(state.guideline)) { pendingStandard = it }
             }
 
-            // ===== Chat settings (applies to all backends) =====
-            SettingsGroup(title = stringResource(R.string.settings_chat_section)) {
-                SwitchListRow(
-                    title = stringResource(R.string.settings_chat_include_records),
-                    subtitle = stringResource(R.string.settings_chat_include_records_help),
-                    checked = state.chatIncludeRecordsContext,
-                    onCheckedChange = vm::setChatIncludeRecordsContext,
-                )
+            StandardCard(
+                title = stringResource(R.string.ai_data_title),
+                contentPadding = AppSpacing.compactCardPadding,
+            ) {
+                HealthContextScope.entries.forEach { policyScope ->
+                    HealthContextBadge(
+                        scope = policyScope,
+                        backend = state.recognitionBackend,
+                        policy = state.healthPolicy(policyScope),
+                        onClick = { editingPolicy = policyScope },
+                    )
+                }
+                if (state.recognitionBackend == RecognitionBackend.AICore) {
+                    Text(stringResource(R.string.ai_data_weekly_local), style = MaterialTheme.typography.bodyMedium)
+                }
             }
 
             // Coach

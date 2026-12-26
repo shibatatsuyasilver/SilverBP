@@ -458,7 +458,7 @@
     <string name="onboarding_nickname_title">How would you like the coach to address you?</string>
     <string name="onboarding_nickname_subtitle">You can change this later in Settings. Leave it blank if you\'d rather not be addressed by name.</string>
     <string name="onboarding_nickname_hint">e.g. Grandpa, Mr. Wang, Alex, you</string>
-    <string name="onboarding_nickname_footnote">Used in coach feedback only. Stays on your device.</string>
+    <string name="onboarding_nickname_footnote">Sharing your nickname with AI is off by default. Manage Chat and Coach separately in Settings.</string>
     <string name="onboarding_skip">Skip</string>
     <string name="onboarding_done">Done</string>
     <string name="onboarding_continue">Continue</string>
@@ -488,9 +488,9 @@
     <string name="settings_language_zh_tw">繁體中文</string>
 
     <!-- Settings nickname (merged into the Profile section) -->
-    <string name="settings_user_nickname_label">How the coach addresses you</string>
+    <string name="settings_user_nickname_label">Preferred nickname</string>
     <string name="settings_user_nickname_placeholder">Leave blank to disable</string>
-    <string name="settings_user_nickname_help">Used in daily, weekly, and anomaly coach feedback as well as today\'s task headline.</string>
+    <string name="settings_user_nickname_help">Chat and Coach can use this nickname only if you allow it in AI health data authorization.</string>
 
     <!-- Settings — privacy policy actions -->
     <string name="settings_privacy_policy">Privacy policy</string>
@@ -502,7 +502,7 @@
     <string name="settings_backend_local_title">Local model (LiteRT-LM)</string>
     <string name="settings_backend_local_desc">Runs offline, no API cost — initial download required</string>
     <string name="settings_backend_cloud_title">Cloud API (Google Gemini)</string>
-    <string name="settings_backend_cloud_desc">Sends selected AI tasks to Google Gemini: BP monitor, food, exercise-machine, glucose-meter and weight-scale photos; chat text/images; and, when chat record context is enabled, summaries of your BP, glucose, exercise and achievement records. Requires API key + internet.</string>
+    <string name="settings_backend_cloud_desc">Google Gemini processes recognition photos, chat messages and images in the cloud. Chat and Coach can send health summaries according to their separate permissions. An API key and internet access are required.</string>
     <string name="settings_backend_aicore_title">AICore (Gemini Nano, Pixel 9/10 only)</string>
     <string name="settings_backend_aicore_desc">System-installed Gemini Nano with Tensor TPU acceleration. Model is managed by Android — no extra APK weight.</string>
 
@@ -535,7 +535,7 @@
     <!-- Settings — Gemini cloud -->
     <string name="settings_gemini_section">Gemini settings</string>
     <string name="settings_gemini_api_label">API Key (AIza…)</string>
-    <string name="settings_gemini_help">Get an API key at https://aistudio.google.com/app/apikey.\nCloud AI can process recognition photos, chat text/images, and chat record context when that setting is enabled. Flash works for most cases — use Pro for blurry or reflective photos.</string>
+    <string name="settings_gemini_help">Get an API key at https://aistudio.google.com/app/apikey.\nCloud AI can process recognition photos, chat messages and images, and health data you authorize for Chat or Coach. Flash works for most cases. Use Pro for blurry or reflective photos.</string>
     <string name="settings_gemini_model_label">Gemini model</string>
 
     <!-- Settings — AICore (Gemini Nano) -->
@@ -550,12 +550,10 @@
     <string name="settings_aicore_check_button">Check / download Gemini Nano</string>
     <string name="settings_aicore_unavailable_help">If you see \"unavailable\", this device or Play services has not provisioned Gemini Nano yet. Go to system Settings → System → Developer options → AICore Settings to verify the model is enabled, and add your account to the aicore-experimental Google Group plus the Play Store tester program.</string>
 
-    <!-- Settings — chat persona + records toggle -->
+    <!-- Settings — chat persona -->
     <string name="settings_chat_section">Chat settings</string>
     <string name="settings_chat_persona_label">Chat persona</string>
     <string name="settings_chat_persona_help">Leave blank to use the built-in default persona. Applies to the next message — no reload needed.</string>
-    <string name="settings_chat_include_records">Include personal health records</string>
-    <string name="settings_chat_include_records_help">When on, the latest reading, 7-day and 30-day stats, exercise sessions, and badge summaries are appended to the system prompt for the LLM to reference. If Cloud API is selected, this summary is sent to Google Gemini. Turn off to test the model\'s response to neutral questions.</string>
 
     <!-- Settings — cross-device sync -->
     <string name="settings_sync_section">Cross-device sync</string>
@@ -604,11 +602,11 @@
     <string name="chat_input_placeholder">Type a message…</string>
     <string name="chat_image_attached">Image attached</string>
     <string name="chat_empty_title">Ask about your health records</string>
-    <string name="chat_empty_subtitle">Ask in text, voice, or photo. Answers reference your records first.</string>
+    <string name="chat_empty_subtitle">Ask by text, voice or photo. Tap the data review above to choose which records to share.</string>
     <string name="chat_suggestion_latest">What\'s my latest blood pressure?</string>
     <string name="chat_suggestion_weekly_avg">What\'s my weekly BP average?</string>
     <string name="chat_suggestion_last_exercise">How did my last workout go?</string>
-    <string name="chat_suggestion_badges">Which badges have I earned?</string>
+    <string name="chat_suggestion_weight">How has my weight changed recently?</string>
     <string name="chat_voice_prompt">Speak now</string>
 
     <!-- Insights chart empty-state and legend labels -->

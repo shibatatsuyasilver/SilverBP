@@ -1,0 +1,43 @@
+<resources>
+    <string name="f06_records_nickname">Preferred nickname “%1$s”</string>
+    <string name="f06_records_note">- Note “%1$s”</string>
+    <string name="f06_records_empty">- No records yet</string>
+    <string name="f06_records_empty_week">- No records in the last 7 days</string>
+
+    <string name="f06_records_bp">## Latest blood pressure</string>
+    <string name="f06_records_bp_latest">- %1$s — %2$d/%3$d mmHg (%4$s)%5$s</string>
+    <string name="f06_records_pulse">, pulse %1$d</string>
+    <string name="f06_records_bp_stats">## Blood pressure statistics</string>
+    <string name="f06_records_bp_week">- 7 days (n=%1$d) · Systolic %2$.1f±%3$.1f, diastolic %4$.1f±%5$.1f mmHg</string>
+    <string name="f06_records_bp_surge">- 30-day morning minus evening systolic average %1$+.1f mmHg (morning n=%2$d, evening n=%3$d)</string>
+    <string name="f06_records_bp_month">- Readings in 30 days (n=%1$d)</string>
+
+    <string name="f06_records_glucose">## Blood glucose (7 days)</string>
+    <string name="f06_records_glucose_latest">- Latest reading %2$.1f mg/dL (n=%1$d)</string>
+    <string name="f06_records_fasting">- Fasting or before meals, mean %1$.1f mg/dL (n=%2$d)</string>
+    <string name="f06_records_after_meal">- After meals, mean %1$.1f mg/dL (n=%2$d)</string>
+    <string name="f06_records_low">- Low glucose event count %1$d</string>
+
+    <string name="f06_records_weight">## Weight</string>
+    <string name="f06_records_weight_latest">- %1$s — %2$.1f kg</string>
+    <string name="f06_records_weight_average">- 7-day average %1$.1f kg (n=%2$d)</string>
+
+    <string name="f06_records_exercise">## Exercise (7 days)</string>
+    <string name="f06_records_exercise_count">- Sessions (n=%1$d)</string>
+    <string name="f06_records_exercise_minutes">- %1$d min of active exercise in 7 days</string>
+    <string name="f06_records_session">• %1$s %2$s · %3$.2f km / %4$d min%5$s%6$s</string>
+    <string name="f06_records_session_pace">, %1$.1f min/km</string>
+    <string name="f06_records_session_steps">, %1$d steps</string>
+
+    <string name="f06_records_sleep">## Sleep (7 days)</string>
+    <string name="f06_records_sleep_mean">- Average %1$.1f hours (n=%2$d)</string>
+
+    <string name="f06_records_diet">## Diet (7 days)</string>
+    <string name="f06_records_diet_sodium">- Sodium intake by day (low=%1$d, medium=%2$d, high=%3$d)</string>
+    <string name="f06_records_diet_veg">- Average vegetable servings per day %1$.1f</string>
+    <string name="f06_records_meals">- Logged meals (n=%1$d)</string>
+
+    <string name="f06_records_medication">## Medication (7 days)</string>
+    <string name="f06_records_doses">- Took %1$d of %2$d scheduled doses</string>
+    <string name="f06_records_adherence">- Adherence %1$d%%</string>
+</resources>

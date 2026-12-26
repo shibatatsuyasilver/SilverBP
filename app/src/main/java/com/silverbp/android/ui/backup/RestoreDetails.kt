@@ -34,6 +34,7 @@ import com.silverbp.android.R
 import com.silverbp.android.backup.MemberMapping
 import com.silverbp.android.backup.RestoreDecision
 import com.silverbp.android.backup.RestoreSummary
+import com.silverbp.android.settings.PortableSettingsPolicy
 import com.silverbp.android.sync.engine.SyncEntityType
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.StandardCard
@@ -263,7 +264,10 @@ internal fun SettingGroups(keys: Set<String>) {
             "user_nickname", "app_theme_mode" -> R.string.restore_settings_profile
             "glucose_unit", "weight_unit", "guideline", "enable_health_connect" -> R.string.restore_settings_health
             "gemini_api_key" -> R.string.restore_settings_api
-            "chat_persona", "chat_include_records", "system_prompt",
+            PortableSettingsPolicy.CHAT_INCLUDE_RECORDS,
+            PortableSettingsPolicy.CHAT_HEALTH_POLICY -> R.string.restore_settings_chat_health
+            PortableSettingsPolicy.COACH_HEALTH_POLICY -> R.string.restore_settings_coach_health
+            "chat_persona", "system_prompt",
             "gemini_model", "selected_model_id", "model_downloaded", "max_num_tokens",
             "enable_speculative_decoding", "recognition_backend", "vision_backend_override",
             "allow_cellular_download" -> R.string.restore_settings_ai

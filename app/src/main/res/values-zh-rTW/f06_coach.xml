@@ -1,0 +1,10 @@
+<resources>
+    <string name="coach_ai_review">檢閱資料並取得 AI 回饋</string>
+    <string name="coach_ai_generate">取得 AI 回饋</string>
+    <string name="coach_ai_target_minutes">- 今日散步目標：%1$d 分鐘</string>
+    <string name="coach_ai_sbp_delta">- 平均收縮壓與前 7 日相比：%1$+.1f mmHg</string>
+    <string name="coach_ai_week_minutes">- 本週運動：%1$d 分鐘，目標 %2$d 分鐘</string>
+    <string name="coach_ai_gemma_unavailable">Local Gemma 尚未就緒。請到「設定」選擇本機 Gemma 模型，視需要下載並等候載入完成。</string>
+    <string name="coach_ai_aicore_unavailable">AICore 尚未就緒。請到「設定」檢查或下載 Gemini Nano。</string>
+    <string name="coach_ai_week_sbp">%1$.1f mmHg (%2$+.1f)</string>
+</resources>

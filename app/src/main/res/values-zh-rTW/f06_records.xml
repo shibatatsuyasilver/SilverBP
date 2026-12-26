@@ -1,0 +1,43 @@
+<resources>
+    <string name="f06_records_nickname">偏好的稱呼「%1$s」</string>
+    <string name="f06_records_note">- 備註「%1$s」</string>
+    <string name="f06_records_empty">- 尚無紀錄</string>
+    <string name="f06_records_empty_week">- 7 日內無紀錄</string>
+
+    <string name="f06_records_bp">## 最新血壓</string>
+    <string name="f06_records_bp_latest">- %1$s — %2$d/%3$d mmHg（%4$s）%5$s</string>
+    <string name="f06_records_pulse">，脈搏 %1$d</string>
+    <string name="f06_records_bp_stats">## 血壓統計</string>
+    <string name="f06_records_bp_week">- 7 日（%1$d 筆）· 收縮壓 %2$.1f±%3$.1f，舒張壓 %4$.1f±%5$.1f mmHg</string>
+    <string name="f06_records_bp_surge">- 30 日晨起與夜晚收縮壓平均差 %1$+.1f mmHg（早 %2$d 筆，晚 %3$d 筆）</string>
+    <string name="f06_records_bp_month">- 30 日共 %1$d 筆紀錄</string>
+
+    <string name="f06_records_glucose">## 血糖（7 日）</string>
+    <string name="f06_records_glucose_latest">- 共 %1$d 筆，最近一次 %2$.1f mg/dL</string>
+    <string name="f06_records_fasting">- 空腹或餐前平均 %1$.1f mg/dL（%2$d 筆）</string>
+    <string name="f06_records_after_meal">- 餐後平均 %1$.1f mg/dL（%2$d 筆）</string>
+    <string name="f06_records_low">- 低血糖事件 %1$d 次</string>
+
+    <string name="f06_records_weight">## 體重</string>
+    <string name="f06_records_weight_latest">- %1$s — %2$.1f 公斤</string>
+    <string name="f06_records_weight_average">- 7 日平均 %1$.1f 公斤（%2$d 筆）</string>
+
+    <string name="f06_records_exercise">## 運動（7 日）</string>
+    <string name="f06_records_exercise_count">- 共運動 %1$d 次</string>
+    <string name="f06_records_exercise_minutes">- 7 日累計運動 %1$d 分鐘</string>
+    <string name="f06_records_session">• %1$s %2$s · %3$.2f 公里 / %4$d 分鐘%5$s%6$s</string>
+    <string name="f06_records_session_pace">，每公里 %1$.1f 分鐘</string>
+    <string name="f06_records_session_steps">，%1$d 步</string>
+
+    <string name="f06_records_sleep">## 睡眠（7 日）</string>
+    <string name="f06_records_sleep_mean">- 平均 %1$.1f 小時（%2$d 筆）</string>
+
+    <string name="f06_records_diet">## 飲食（7 日）</string>
+    <string name="f06_records_diet_sodium">- 每日鈉攝取（低 %1$d 天、中 %2$d 天、高 %3$d 天）</string>
+    <string name="f06_records_diet_veg">- 每日平均蔬菜 %1$.1f 份</string>
+    <string name="f06_records_meals">- 已記錄 %1$d 餐</string>
+
+    <string name="f06_records_medication">## 服藥（7 日）</string>
+    <string name="f06_records_doses">- 已服用 %1$d 次，預定 %2$d 次</string>
+    <string name="f06_records_adherence">- 完成率 %1$d%%</string>
+</resources>

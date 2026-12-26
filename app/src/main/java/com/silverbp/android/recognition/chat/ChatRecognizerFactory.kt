@@ -22,15 +22,19 @@ object ChatRecognizerFactory {
     /** Chat-tuned default — good multilingual answers, supports `thinkingConfig`. */
     const val DEFAULT_CHAT_MODEL: String = "gemini-2.5-flash"
 
-    suspend fun current(): ChatRecognizer {
-        val s: UserSettings = ServiceLocator.userSettings.flow.first()
-        return when (s.recognitionBackend) {
+    suspend fun current(): ChatRecognizer = forSettings(ServiceLocator.userSettings.flow.first())
+
+    /** Pin the request to the backend shown at review, including the weekly override. */
+    fun forSettings(
+        settings: UserSettings,
+        backend: RecognitionBackend = settings.recognitionBackend,
+    ): ChatRecognizer =
+        when (backend) {
             RecognitionBackend.Cloud -> GeminiCloudChatRecognizer(
-                apiKey = s.geminiApiKey,
+                apiKey = settings.geminiApiKey,
                 modelId = DEFAULT_CHAT_MODEL,
             )
             RecognitionBackend.Local -> GemmaLocalChatRecognizer()
             RecognitionBackend.AICore -> AICoreChatRecognizer()
         }
-    }
 }

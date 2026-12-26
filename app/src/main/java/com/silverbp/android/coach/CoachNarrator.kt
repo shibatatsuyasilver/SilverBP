@@ -1,120 +1,168 @@
 package com.silverbp.android.coach
 
+import com.silverbp.android.R
 import com.silverbp.android.chat.ChatMessage
+import com.silverbp.android.chat.HealthCategory
+import com.silverbp.android.chat.HealthContextPolicy
+import com.silverbp.android.chat.HealthContextPreview
+import com.silverbp.android.chat.HealthContextSource
+import com.silverbp.android.chat.forWeeklyReport
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.recognition.RecognitionBackend
+import com.silverbp.android.recognition.chat.ChatRecognizer
 import com.silverbp.android.recognition.chat.ChatRecognizerFactory
-import com.silverbp.android.recognition.chat.GemmaLocalChatRecognizer
-import com.silverbp.android.settings.UserSettingsRepository
+import com.silverbp.android.settings.UserSettings
 import com.silverbp.android.ui.chat.RecordsContextBuilder
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 
+internal class CoachModelUnavailable(val backend: RecognitionBackend) : IllegalStateException()
+
+internal data class CoachAuthorization(
+    val policy: HealthContextPolicy,
+    val backend: RecognitionBackend,
+    val enabled: Boolean,
+    val weeklyFallback: Boolean,
+)
+
 /**
- * LLM-driven explanation layer over the rule-engine output.
- *
- * **Safety contract:** the narrator MUST NOT decide intensities, frequencies
- * or doses. Every system prompt below ends with an explicit "do not change
- * the plan" instruction. Callers feed it a typed [CoachPlan] / [WeeklyReport]
- * / [CoachEvent.Anomaly] produced by [CoachEngine] and the narrator only
- * paraphrases. If you find yourself adding rule logic here — stop, push it
- * down into [CoachEngine].
- *
- * Backend selection:
- *  - daily / anomaly: ≤256 tokens — honour user's [UserSettingsRepository.recognitionBackend].
- *  - weekly report: 800-token target. If the user chose AICore, silently
- *    fall back to Local Gemma (AICore caps maxOutputTokens at 256, which
- *    truncates the report mid-sentence).
+ * Every Coach prompt uses one frozen, category-filtered block. A report or task
+ * is never interpolated separately in another message. The rule engine remains
+ * solely responsible for intensities, frequencies and doses.
  */
 class CoachNarrator(
-    private val recordsBuilder: RecordsContextBuilder = RecordsContextBuilder(),
-    private val settings: UserSettingsRepository = ServiceLocator.userSettings,
+    private val recordsBuilder: HealthContextSource = RecordsContextBuilder(),
+    private val settings: Flow<UserSettings> = ServiceLocator.userSettings.flow,
+    private val recognizer: (UserSettings, RecognitionBackend) -> ChatRecognizer =
+        ChatRecognizerFactory::forSettings,
+    private val label: (Int, Array<out Any>) -> String = { id, args ->
+        ServiceLocator.context.getString(id, *args)
+    },
 ) {
+    internal enum class Role { Daily, Weekly, Anomaly, ExerciseTitle }
 
-    fun narrateDailyTask(plan: CoachPlan, today: CoachTask): Flow<String> = flow {
-        val nickname = settings.flow.first().userNickname
-        val recognizer = ChatRecognizerFactory.current()
-        val records = recordsBuilder.build(forCoach = true)
-        val sys = buildSystemPrompt(records, role = Role.Daily, nickname = nickname)
-        val user = buildDailyPrompt(plan, today)
-        emitAll(
-            recognizer.chat(messagesOf(sys, user)),
+    /** Plan titles, phase and BP-derived intensity/safety flags stay local. */
+    internal fun dailyTask(today: CoachTask?, titleOnly: Boolean = false): Request =
+        Request(if (titleOnly) Role.ExerciseTitle else Role.Daily) { category ->
+            if (category == HealthCategory.Exercise && today?.module == LifestyleModule.Exercise &&
+                !today.safetyHold && today.targetValue != null
+            ) label(R.string.coach_ai_target_minutes, arrayOf(today.targetValue.toInt())) else null
+        }
+
+    /**
+     * Append only the additional structured metrics for the authorized category.
+     * Sleep, diet and revision-aware medication progress are already in the
+     * records summary. Free-form report highlights and focus are never attached.
+     */
+    internal fun weeklyReport(report: WeeklyReport): Request = Request(Role.Weekly) { category ->
+        when (category) {
+            HealthCategory.BloodPressure -> if (report.sbpMean > 0) {
+                label(R.string.coach_ai_sbp_delta, arrayOf(report.sbpDelta))
+            } else null
+            HealthCategory.Exercise -> label(
+                R.string.coach_ai_week_minutes,
+                arrayOf(report.aerobicMin, report.aerobicTarget),
+            )
+            else -> null
+        }
+    }
+
+    /** Programmatic callers have no review UI. These paths never bypass per-send review. */
+    @Suppress("UNUSED_PARAMETER")
+    fun narrateDailyTask(plan: CoachPlan, today: CoachTask): Flow<String> = dailyTask(today).narrate()
+
+    fun narrateWeeklyReport(report: WeeklyReport): Flow<String> = weeklyReport(report).narrate()
+
+    fun narrateAnomalyTip(event: CoachEvent.Anomaly): Flow<String> = Request(Role.Anomaly) { category ->
+        if (category == HealthCategory.BloodPressure) CoachPrompts.buildAnomalyPrompt(event) else null
+    }.narrate()
+
+    /** Each opened sheet has its own request. Only its last reviewed snapshot can be sent. */
+    internal inner class Request internal constructor(
+        private val role: Role,
+        private val detail: (HealthCategory) -> String?,
+    ) : HealthContextSource {
+        private var lastPreview: HealthContextPreview? = null
+
+        /** Keep drafts scoped to the sheet, even when its screen stays in the back stack. */
+        fun forReview() = Request(role, detail)
+
+        fun discardPreview() {
+            lastPreview = null
+        }
+
+        fun authorization(s: UserSettings): CoachAuthorization = CoachAuthorization(
+            policy = s.coachHealthPolicy,
+            enabled = s.enableCoach,
+            weeklyFallback = role == Role.Weekly && s.recognitionBackend == RecognitionBackend.AICore,
+            backend = if (role == Role.Weekly) s.recognitionBackend.forWeeklyReport() else s.recognitionBackend,
         )
-    }
 
-    fun narrateWeeklyReport(report: WeeklyReport): Flow<String> = flow {
-        val s = settings.flow.first()
-        val recognizer = if (s.recognitionBackend == RecognitionBackend.AICore) {
-            // AICore caps maxOutputTokens at 256 (see AICoreBpService line 164).
-            // Silently swap to Local Gemma for this one call so the report
-            // doesn't truncate mid-paragraph. Rest of the app keeps using AICore.
-            GemmaLocalChatRecognizer()
-        } else {
-            ChatRecognizerFactory.current()
-        }
-        val records = recordsBuilder.build(forCoach = true)
-        val sys = buildSystemPrompt(records, role = Role.Weekly, nickname = s.userNickname)
-        val user = buildWeeklyPrompt(report)
-        emitAll(recognizer.chat(messagesOf(sys, user)))
-    }
-
-    fun narrateAnomalyTip(event: CoachEvent.Anomaly): Flow<String> = flow {
-        val nickname = settings.flow.first().userNickname
-        val recognizer = ChatRecognizerFactory.current()
-        val records = recordsBuilder.build(forCoach = true)
-        val sys = buildSystemPrompt(records, role = Role.Anomaly, nickname = nickname)
-        val user = buildAnomalyPrompt(event)
-        emitAll(recognizer.chat(messagesOf(sys, user)))
-    }
-
-    private fun messagesOf(systemText: String, userText: String): List<ChatMessage> = listOf(
-        ChatMessage(role = ChatMessage.Role.System, text = systemText),
-        ChatMessage(role = ChatMessage.Role.User, text = userText),
-    )
-
-    private fun buildSystemPrompt(records: String, role: Role, nickname: String): String {
-        val persona = when (role) {
-            Role.Daily -> CoachPrompts.dailyPersona
-            Role.Weekly -> CoachPrompts.weeklyPersona
-            Role.Anomaly -> CoachPrompts.anomalyPersona
-        }
-        return buildString {
-            appendLine(persona)
-            val instruction = CoachPrompts.nicknameInstruction(nickname)
-            if (instruction != null) {
-                appendLine()
-                appendLine(instruction)
+        override suspend fun build(policy: HealthContextPolicy, backend: RecognitionBackend): HealthContextPreview {
+            lastPreview = null
+            if (policy.enabledCategories.isEmpty()) return HealthContextPreview(policy, backend)
+            val base = recordsBuilder.build(policy, backend)
+            currentCoroutineContext().ensureActive()
+            check(base.policy == policy && base.backend == backend)
+            val sections = base.sections.filter { it.category in policy.enabledCategories }.map { section ->
+                val extra = detail(section.category)
+                if (extra == null) section else section.copy(text = section.text + "\n" + extra)
             }
-            appendLine()
-            append(records)
-            appendLine()
-            appendLine()
-            append(CoachPrompts.safetySuffix)
+            return base.copy(sections = sections).also { lastPreview = it }
         }
-    }
 
-    private fun buildDailyPrompt(plan: CoachPlan, today: CoachTask): String =
-        CoachPrompts.buildDailyPrompt(plan, today)
-
-    private fun buildWeeklyPrompt(r: WeeklyReport): String =
-        CoachPrompts.buildWeeklyPrompt(r)
-
-    private fun buildAnomalyPrompt(event: CoachEvent.Anomaly): String =
-        CoachPrompts.buildAnomalyPrompt(event)
-
-    private enum class Role { Daily, Weekly, Anomaly }
-
-    companion object {
-        /**
-         * Returns a one-line instruction telling the model how to use the user's
-         * preferred nickname. Returns null when the nickname is blank so the
-         * persona stays untouched. Tone: friendly but not overused — matches the
-         * "親切但不過度" product direction. Locale-aware: delegates to
-         * [CoachPrompts.nicknameInstruction] which switches between zh-TW and en.
-         */
-        internal fun nicknameInstruction(nickname: String): String? =
-            CoachPrompts.nicknameInstruction(nickname)
+        fun narrate(
+            expected: CoachAuthorization? = null,
+            reviewed: HealthContextPreview? = null,
+        ): Flow<String> = flow {
+            val current = settings.first()
+            val auth = authorization(current)
+            if (!auth.enabled) return@flow
+            if (expected != null) check(expected == auth)
+            val preview = if (reviewed != null) {
+                check(expected != null && reviewed === lastPreview && reviewed.backend == auth.backend)
+                reviewed
+            } else {
+                if (auth.policy.reviewBeforeSend || auth.policy.enabledCategories.isEmpty()) return@flow
+                val policy = when (role) {
+                    Role.ExerciseTitle -> {
+                        if (HealthCategory.Exercise !in auth.policy.enabledCategories) return@flow
+                        auth.policy.copy(categories = setOf(HealthCategory.Exercise), includeNotes = false)
+                    }
+                    Role.Anomaly -> {
+                        if (HealthCategory.BloodPressure !in auth.policy.enabledCategories) return@flow
+                        auth.policy.copy(categories = setOf(HealthCategory.BloodPressure))
+                    }
+                    else -> auth.policy
+                }
+                build(policy, auth.backend)
+            }
+            lastPreview = null
+            if (preview.renderedText.isBlank()) return@flow
+            // A local edit, restore or LAN revocation during the read cancels the send.
+            val latest = settings.first()
+            check(authorization(latest) == auth)
+            currentCoroutineContext().ensureActive()
+            val model = recognizer(latest, preview.backend)
+            if (!model.isReady()) throw CoachModelUnavailable(preview.backend)
+            val persona = when (role) {
+                Role.Daily -> CoachPrompts.dailyPersona
+                Role.Weekly -> CoachPrompts.weeklyPersona
+                Role.Anomaly -> CoachPrompts.anomalyPersona
+                Role.ExerciseTitle -> CoachPrompts.exerciseTitlePersona
+            }
+            emitAll(
+                model.chat(
+                    listOf(
+                        ChatMessage(role = ChatMessage.Role.System, text = persona + "\n\n" + CoachPrompts.safetySuffix),
+                        ChatMessage(role = ChatMessage.Role.User, text = preview.renderedText),
+                    ),
+                ),
+            )
+        }
     }
 }

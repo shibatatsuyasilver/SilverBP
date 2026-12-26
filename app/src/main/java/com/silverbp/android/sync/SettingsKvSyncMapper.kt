@@ -1,8 +1,13 @@
 package com.silverbp.android.sync
 
 import com.silverbp.android.backup.RestoreDecision
+import com.silverbp.android.chat.HealthContextPolicy
+import com.silverbp.android.chat.HealthContextScope
 import com.silverbp.android.settings.KvValue
 import com.silverbp.android.settings.PortableSettingsPolicy
+import com.silverbp.android.settings.PortableSettingsPolicy.CHAT_HEALTH_POLICY
+import com.silverbp.android.settings.PortableSettingsPolicy.CHAT_INCLUDE_RECORDS
+import com.silverbp.android.settings.PortableSettingsPolicy.COACH_HEALTH_POLICY
 import com.silverbp.android.settings.UserSettingsRepository
 import com.silverbp.android.sync.engine.Hlc
 import com.silverbp.android.sync.engine.HlcClock
@@ -55,7 +60,26 @@ class SettingsKvSyncMapper internal constructor(
 
     /** 抓 DataStore snapshot,把每個非預設鍵編成一筆 SyncRecord. */
     suspend fun snapshotRecords(clock: HlcClock): List<SyncRecord> {
-        val kv = snapshot()
+        val kv = snapshot().toMutableMap()
+        // A legacy-only snapshot stays legacy-only. For newer snapshots, export both
+        // the effective Chat authorization and its switch, even after a partial import.
+        // A corrupt policy must never turn into an absent (default-on) Chat grant.
+        for (scope in HealthContextScope.entries) {
+            val key = when (scope) {
+                HealthContextScope.Chat -> CHAT_HEALTH_POLICY
+                HealthContextScope.Coach -> COACH_HEALTH_POLICY
+            }
+            val stored = kv[key] ?: continue
+            val policy = HealthContextPolicy.fromStored(
+                scope,
+                (stored as? KvValue.T)?.value.orEmpty(),
+                (kv[CHAT_INCLUDE_RECORDS] as? KvValue.B)?.value,
+            )
+            kv[key] = KvValue.T(policy.encode())
+            if (scope == HealthContextScope.Chat) {
+                kv[CHAT_INCLUDE_RECORDS] = KvValue.B(policy.enabledCategories.isNotEmpty())
+            }
+        }
         return kv.map { (key, value) ->
             SyncRecord(
                 type = SyncEntityType.SETTINGS_KV,

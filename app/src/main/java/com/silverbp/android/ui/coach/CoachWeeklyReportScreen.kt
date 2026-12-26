@@ -22,6 +22,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -32,6 +33,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
 import com.silverbp.android.coach.WeeklyReport
 import com.silverbp.android.ui.coach.components.CoachSectionHeader
+import com.silverbp.android.ui.coach.components.NarrationBlock
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.StandardCard
@@ -63,7 +65,7 @@ fun CoachWeeklyReportScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { vm.regenerate() }, enabled = !state.streaming) {
+                    IconButton(onClick = { vm.regenerate() }, enabled = !state.loading) {
                         Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.coach_regenerate_report))
                     }
                 },
@@ -78,12 +80,14 @@ fun CoachWeeklyReportScreen(
                 .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
-            state.report?.let { report ->
-                ReportSummaryCard(report)
+            if (state.loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            state.error?.let {
+                Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             }
+            state.report?.let { report -> ReportSummaryCard(report) }
             // Premium tiering (Phase 3): the report numbers above are FREE. Only
             // the AI-written narrative is gated. Free tier shows an upsell card in
-            // place of the prose; Premium streams the narration exactly as before.
+            // place of the prose. Premium users can review and request feedback.
             // With PREMIUM_ENFORCED=false narrationPremium is always true → no change.
             if (!state.narrationPremium) {
                 StandardCard {
@@ -109,31 +113,11 @@ fun CoachWeeklyReportScreen(
                     )
                 }
             } else {
-                StandardCard {
-                    CoachSectionHeader(
-                        icon = Icons.Filled.AutoAwesome,
-                        title = stringResource(R.string.coach_narration_title),
+                state.report?.let { report ->
+                    NarrationBlock(
+                        controller = vm.feedback,
+                        request = remember(report) { vm.narrator.weeklyReport(report) },
                     )
-                    if (state.streaming && state.narration.isEmpty()) {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    } else {
-                        if (state.streaming) {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        }
-                        Text(
-                            state.narration.ifBlank {
-                                stringResource(R.string.coach_narration_placeholder)
-                            },
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    }
-                    state.error?.let { err ->
-                        Text(
-                            err,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
                 }
             }
         }
@@ -148,7 +132,10 @@ private fun ReportSummaryCard(r: WeeklyReport) {
             title = stringResource(R.string.coach_weekly_progress_title),
         )
         Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
-            ReportLine("SBP", "${"%.1f".format(r.sbpMean)} mmHg (${"%+.1f".format(r.sbpDelta)})")
+            ReportLine(
+                stringResource(R.string.systolic_full),
+                stringResource(R.string.coach_ai_week_sbp, r.sbpMean, r.sbpDelta),
+            )
             ReportLine(stringResource(R.string.coach_module_exercise), "${r.aerobicMin} / ${r.aerobicTarget} ${stringResource(R.string.coach_unit_minutes)}")
             ReportLine(stringResource(R.string.coach_module_sleep), "${"%.1f".format(r.sleepMeanH)} ${stringResource(R.string.coach_unit_hours)}")
             ReportLine(stringResource(R.string.coach_module_diet), stringResource(R.string.coach_sodium_days_over, r.sodiumDaysOver))

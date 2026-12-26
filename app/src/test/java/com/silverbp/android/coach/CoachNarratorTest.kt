@@ -1,72 +1,60 @@
 package com.silverbp.android.coach
 
-import org.junit.After
-import org.junit.Assert.assertNotNull
+import com.silverbp.android.chat.HealthCategory
+import com.silverbp.android.chat.HealthContextPolicy
+import com.silverbp.android.recognition.RecognitionBackend
+import com.silverbp.android.settings.UserSettings
+import com.silverbp.android.ui.chat.OwnerRecordQueries
+import com.silverbp.android.ui.chat.RecordsContextBuilder
+import com.silverbp.android.ui.chat.recordTestStrings
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
-import java.util.Locale
 
-/**
- * Pure-function tests for [CoachNarrator]'s nickname-injection helper. Full
- * end-to-end prompt assembly is exercised on-device via the manual coach
- * flow — here we only verify the deterministic instruction line.
- *
- * Locale handling: the helper now switches between zh-TW and en based on
- * `Locale.getDefault()`, so each test sets the default explicitly and the
- * `@After` restores the JVM default (other tests in this module rely on it).
- */
+/** Verify the actual nickname line in the Coach preview for both supported locales. */
 class CoachNarratorTest {
+    private suspend fun preview(
+        nickname: String,
+        folder: String = "values-zh-rTW",
+        includeIdentifiers: Boolean = true,
+    ) = CoachNarrator(
+        recordsBuilder = RecordsContextBuilder(
+            OwnerRecordQueries(
+                ownerId = { "owner" },
+                nickname = { nickname },
+                sleep = { _, _ -> emptyList() },
+            ),
+            recordTestStrings(folder),
+        ),
+        settings = flowOf(UserSettings(userNickname = nickname)),
+    ).dailyTask(null).build(
+        HealthContextPolicy(true, setOf(HealthCategory.Sleep), includeIdentifiers = includeIdentifiers),
+        RecognitionBackend.Local,
+    )
 
-    private val previousLocale: Locale = Locale.getDefault()
-
-    @Before
-    fun setUp() {
-        // Default the suite to zh-TW; English-locale cases override per-test.
-        Locale.setDefault(Locale.TAIWAN)
+    @Test fun blankNicknameOmitsTheIdentifier() = runTest {
+        for (name in listOf("", "   ", "\n\t")) assertNull(preview(name).identifier)
     }
 
-    @After
-    fun tearDown() {
-        Locale.setDefault(previousLocale)
+    @Test fun traditionalChineseUsesQuotedNickname() = runTest {
+        assertTrue("「阿公」" in preview("阿公").renderedText)
     }
 
-    @Test
-    fun `blank nickname yields null instruction`() {
-        assertNull(CoachNarrator.nicknameInstruction(""))
-        assertNull(CoachNarrator.nicknameInstruction("   "))
-        assertNull(CoachNarrator.nicknameInstruction("\n\t"))
+    @Test fun nicknameIsTrimmedBeforeQuoting() = runTest {
+        assertTrue("「阿公」" in preview("  阿公  ").identifier.orEmpty())
     }
 
-    @Test
-    fun `non-blank nickname is quoted into the instruction`() {
-        val s = CoachNarrator.nicknameInstruction("阿公")
-        assertNotNull(s)
-        assertTrue("expected nickname quoted: $s", s!!.contains("「阿公」"))
+    @Test fun englishUsesLocalizedNameWhenAllowed() = runTest {
+        val preview = preview("Grandpa", "values")
+        assertTrue("Preferred nickname “Grandpa”" in preview.renderedText)
     }
 
-    @Test
-    fun `nickname is trimmed before quoting`() {
-        val s = CoachNarrator.nicknameInstruction("  阿公  ")
-        assertNotNull(s)
-        assertTrue("expected trimmed nickname quoted: $s", s!!.contains("「阿公」"))
-    }
-
-    @Test
-    fun `english locale yields english instruction with double-quoted nickname`() {
-        Locale.setDefault(Locale.ENGLISH)
-        val s = CoachNarrator.nicknameInstruction("Grandpa")
-        assertNotNull(s)
-        // English variant uses ASCII double quotes; lacks the zh corner-bracket form.
-        assertTrue("expected ASCII-quoted nickname in: $s", s!!.contains("\"Grandpa\""))
-        assertTrue("expected English wording in: $s", s.contains("user prefers"))
-    }
-
-    @Test
-    fun `english locale still nulls a blank nickname`() {
-        Locale.setDefault(Locale.ENGLISH)
-        assertNull(CoachNarrator.nicknameInstruction(""))
-        assertNull(CoachNarrator.nicknameInstruction("   "))
+    @Test fun excludedNicknameCannotReachThePreviewEvenWhenSet() = runTest {
+        val preview = preview("Grandpa", "values", includeIdentifiers = false)
+        assertNull(preview.identifier)
+        assertFalse("Grandpa" in preview.renderedText)
     }
 }
