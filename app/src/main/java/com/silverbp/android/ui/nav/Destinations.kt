@@ -185,6 +185,8 @@ object Routes {
     const val BACKUP = "backup"
     const val RESTORE_PREVIEW = "backup/preview"
     const val RESTORE_RESULT = "backup/result"
+    const val CSV_IMPORT = "exchange/import"
+    const val CSV_EXPORT = "exchange/export"
 
     // First-launch nickname capture. Routed from AppNavHost when
     // UserSettings.didOnboard is false; clears itself from the back stack on

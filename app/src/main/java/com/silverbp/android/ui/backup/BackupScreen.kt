@@ -96,6 +96,8 @@ import com.silverbp.android.ui.theme.AppSpacing
 fun BackupScreen(
     onBack: () -> Unit,
     onPreview: () -> Unit,
+    onCsvImport: () -> Unit,
+    onCsvExport: () -> Unit,
     vm: BackupViewModel = viewModel(),
 ) {
     val context = LocalContext.current
@@ -365,6 +367,24 @@ fun BackupScreen(
                     stringResource(R.string.restore_entry_description),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            StandardCard(title = stringResource(R.string.csv_exchange_title)) {
+                Text(stringResource(R.string.csv_exchange_hint), style = MaterialTheme.typography.bodyMedium)
+                ExpressiveSecondaryButton(
+                    text = stringResource(R.string.csv_export_title),
+                    onClick = onCsvExport,
+                    icon = Icons.Filled.FileUpload,
+                    enabled = !operation.busy,
+                    fillWidth = true,
+                )
+                ExpressiveSecondaryButton(
+                    text = stringResource(R.string.csv_import_title),
+                    onClick = onCsvImport,
+                    icon = Icons.Filled.FileDownload,
+                    enabled = !operation.busy,
+                    fillWidth = true,
                 )
             }
 

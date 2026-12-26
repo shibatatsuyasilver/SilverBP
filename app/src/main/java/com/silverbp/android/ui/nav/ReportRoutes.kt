@@ -12,6 +12,7 @@ internal fun NavGraphBuilder.reportRoutes(nav: NavHostController) {
         ReportScreen(
             onClose = { nav.popBackStack() },
             onOpenVisitSummary = { nav.navigate(Routes.VISIT_SUMMARY) },
+            onCsvExport = { nav.navigate(Routes.CSV_EXPORT) },
         )
     }
     composable(Routes.VISIT_SUMMARY) {

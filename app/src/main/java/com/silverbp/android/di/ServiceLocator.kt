@@ -23,6 +23,8 @@ import com.silverbp.android.core.db.toDomain
 import com.silverbp.android.core.measurement.BpSessionRepository
 import com.silverbp.android.core.member.CurrentMemberStore
 import com.silverbp.android.core.member.MemberRepository
+import com.silverbp.android.exchange.CsvStore
+import com.silverbp.android.exchange.RoomCsvStore
 import com.silverbp.android.exercise.ExerciseController
 import com.silverbp.android.exercise.ExerciseRepository
 import com.silverbp.android.exercise.ExerciseSessionLiveStore
@@ -157,6 +159,10 @@ object ServiceLocator {
      * previously non-persisted 紀錄 filter.
      */
     val dataRangeFilterStore: DataRangeFilterStore by lazy { DataRangeFilterStore() }
+
+    val csvStore: CsvStore by SilverBpDatabase.generationLazy {
+        RoomCsvStore(database, localSyncWriter)
+    }
 
     val bpRepository: BpRepository by SilverBpDatabase.generationLazy {
         val db = database

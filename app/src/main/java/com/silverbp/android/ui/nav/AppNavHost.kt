@@ -82,6 +82,8 @@ import com.silverbp.android.ui.confirm.ConfirmReadingViewModel
 import com.silverbp.android.ui.confirm.ConfirmWeightScreen
 import com.silverbp.android.ui.confirm.MeasurementBackfill
 import com.silverbp.android.ui.data.DataHubScreen
+import com.silverbp.android.ui.exchange.CsvExportScreen
+import com.silverbp.android.ui.exchange.CsvImportScreen
 import com.silverbp.android.ui.exercise.ExerciseDetailScreen
 import com.silverbp.android.ui.exercise.ExerciseHistoryScreen
 import com.silverbp.android.ui.exercise.ExerciseHomeScreen
@@ -635,10 +637,18 @@ fun AppNavHost() {
         composable(Routes.BACKUP) { entry ->
             BackupScreen(
                 onBack = { rootNav.popBackStack() },
+                onCsvImport = { rootNav.navigate(Routes.CSV_IMPORT) },
+                onCsvExport = { rootNav.navigate(Routes.CSV_EXPORT) },
                 onPreview = {
                     if (rootNav.currentBackStackEntry == entry) rootNav.navigate(Routes.RESTORE_PREVIEW)
                 },
             )
+        }
+        composable(Routes.CSV_IMPORT) {
+            CsvImportScreen(onBack = { rootNav.popBackStack() })
+        }
+        composable(Routes.CSV_EXPORT) {
+            CsvExportScreen(onBack = { rootNav.popBackStack() })
         }
         // Keep the source, recovery code and summaries in memory on the backup entry only.
         composable(Routes.RESTORE_PREVIEW) { entry ->

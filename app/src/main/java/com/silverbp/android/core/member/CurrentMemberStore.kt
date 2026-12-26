@@ -43,9 +43,12 @@ class CurrentMemberStore(
         val CURRENT_MEMBER_ID = stringPreferencesKey("current_member_id")
     }
 
+    /** For read-only pickers that resolve against active profiles without synthesizing an owner. */
+    internal val storedId: Flow<String?> = context.currentMemberDataStore.data.map { it[Keys.CURRENT_MEMBER_ID] }
+
     /** Emits the selected member id, falling back to the owner when unset/invalid. */
     val flow: Flow<String> = combine(
-        context.currentMemberDataStore.data.map { prefs -> prefs[Keys.CURRENT_MEMBER_ID] },
+        storedId,
         // Recompute whenever a member is archived/unarchived/deleted so the
         // resolution below reacts to the selection leaving the active set.
         members.observeActive(),

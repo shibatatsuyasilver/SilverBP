@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -54,6 +55,7 @@ import com.silverbp.android.ui.theme.AppSpacing
 fun ReportScreen(
     onClose: () -> Unit = {},
     onOpenVisitSummary: () -> Unit = {},
+    onCsvExport: () -> Unit = {},
     vm: ReportViewModel = viewModel(),
 ) {
     val context = LocalContext.current
@@ -88,6 +90,13 @@ fun ReportScreen(
                 text = stringResource(R.string.visit_summary_title),
                 onClick = onOpenVisitSummary,
                 icon = Icons.Filled.Description,
+                fillWidth = true,
+            )
+
+            ExpressiveSecondaryButton(
+                text = stringResource(R.string.csv_export_title),
+                onClick = onCsvExport,
+                icon = Icons.Filled.TableChart,
                 fillWidth = true,
             )
 
