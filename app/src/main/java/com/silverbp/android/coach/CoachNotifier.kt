@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.getSystemService
 import com.silverbp.android.NotificationActivity
@@ -145,6 +146,20 @@ object CoachNotifier {
         mgr.notify(NOTIF_ID_ALERT, notif)
     }
 
+    private fun medicationReminderId(scheduleId: String): Int =
+        NOTIF_ID_MED_BASE + scheduleId.hashCode().rem(1000).absoluteValue
+
+    internal fun cancelMedicationReminder(context: Context, scheduleId: String) {
+        try {
+            val mgr = context.getSystemService<NotificationManager>() ?: return
+            val id = medicationReminderId(scheduleId)
+            mgr.cancel(scheduleId, id)
+            mgr.cancel(id) // Reminders posted before v24 used only the numeric ID.
+        } catch (_: RuntimeException) {
+            Log.w("CoachNotifier", "Could not dismiss medication reminder")
+        }
+    }
+
     /**
      * @param ownerMedication true when the medication belongs to the device
      *   owner — keeps the original copy. false addresses a family member by
@@ -187,11 +202,7 @@ object CoachNotifier {
                 timeStr,
             )
         }
-        // Hash → 0..999 keeps multiple concurrent reminders distinct without
-        // exhausting notification ID space; collisions are acceptable (one
-        // reminder visually replaces another in the rare overlap case).
-        val notifId = NOTIF_ID_MED_BASE +
-            (schedule.id.hashCode().rem(1000).absoluteValue)
+        val notifId = medicationReminderId(schedule.id)
         val zone = ZoneId.systemDefault()
         val dayStart = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
         // PendingIntents are keyed by (requestCode + Intent.filterEquals), and
@@ -254,7 +265,8 @@ object CoachNotifier {
                 takenPi,
             )
             .build()
-        mgr.notify(notifId, notif)
+        // A schedule tag keeps cancellation scoped even if two numeric IDs collide.
+        mgr.notify(schedule.id, notifId, notif)
     }
 
     private fun deepLink(context: Context, route: String, requestCode: Int): PendingIntent {

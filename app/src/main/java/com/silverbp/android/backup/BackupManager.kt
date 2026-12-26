@@ -71,6 +71,7 @@ class BackupManager(
      */
     private val reconcileOrphanMedications: suspend () -> Unit = {},
     private val careGrants: com.silverbp.android.care.CareGrantRepository? = null,
+    private val cancelForSchedule: (String) -> Unit = {},
 ) {
 
     sealed class Phase {
@@ -281,7 +282,9 @@ class BackupManager(
             // 任何 member-scoped 查詢都看不到的空 memberId 上)。Replace 模式下這
             // 要在 clearSyncTables 之後執行,所以放進同一個 transaction。
             val hasMemberRecords = records.any { it.type == SyncEntityType.MEMBER }
-            withRestoreTransaction(records) {
+            val stoppedReminders = withRestoreTransaction(records) {
+                val schedules = database.medicationScheduleDao()
+                val enabledBefore = schedules.allEnabled().mapTo(mutableSetOf()) { it.id }
                 // Restoring data must never restore or silently extend consent.
                 careGrants?.revokeAll()
                 if (mode == ImportMode.Replace) {
@@ -316,7 +319,7 @@ class BackupManager(
                 } else {
                     null
                 }
-                for (record in records) {
+                for (record in recordsInRestoreOrder(records)) {
                     // 跳過備份擁有者那筆 MEMBER record——它就是本機擁有者,重匯只會
                     // 產生一個沒有資料的降級成員。
                     if (ownerRemap != null && record.type == SyncEntityType.MEMBER &&
@@ -354,7 +357,11 @@ class BackupManager(
                         Log.w(TAG, "Backup record could not be applied")
                     }
                 }
+                enabledBefore - schedules.allEnabled().map { it.id }
             }
+            // WorkManager is outside Room. Never cancel reminders for a restore
+            // that rolled back, including a failed Replace after clearing rows.
+            stoppedReminders.forEach(cancelForSchedule)
             if (skippedCount > 0) {
                 Log.w(TAG, "import applied $appliedCount, skipped $skippedCount of ${records.size}")
             }
@@ -466,6 +473,19 @@ class BackupManager(
     }
 
     companion object {
+        // v23 removed schedules and their parent in the same transaction,
+        // using the same HLC. Restore the parent first so the schedule mapper
+        // can distinguish a discontinuation from an ordinary schedule edit.
+        internal fun recordsInRestoreOrder(records: List<SyncRecord>): Sequence<SyncRecord> {
+            if (records.none { it.type == SyncEntityType.MEDICATION && it.isTombstone }) {
+                return records.asSequence()
+            }
+            val (scheduleDeletes, rest) = records.partition {
+                it.type == SyncEntityType.MEDICATION_SCHEDULE && it.isTombstone
+            }
+            return rest.asSequence() + scheduleDeletes.asSequence()
+        }
+
         /** Validate the entire batch before revocation, Replace deletion, settings or row writes. */
         internal suspend fun <T> withValidatedRestoreRecords(
             records: List<SyncRecord>,

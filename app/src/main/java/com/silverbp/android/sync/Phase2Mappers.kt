@@ -68,6 +68,7 @@ import com.silverbp.android.sync.mapping.SyncRecordMapper
  *   2: dose                  (string)
  *   3: kindRaw               (string, "medication"|"supplement")
  *   4: memberId              (string, v18 owning member; absent on pre-v18 peers)
+ *   5: discontinuedAtMs      (int?, v24; null or absent for active medications)
  *
  * ### medication_schedule payload
  *   1: medicationId          (string UUID)
@@ -75,6 +76,7 @@ import com.silverbp.android.sync.mapping.SyncRecordMapper
  *   3: hour                  (int)
  *   4: minute                (int)
  *   5: enabled               (bool)
+ *   6: endedAtMs             (int?, v24; formerly enabled at discontinuation)
  *
  * ### medication_dose payload
  *   1: dayStartMs            (int, local-midnight epoch ms)
@@ -239,10 +241,10 @@ class RoutePointSyncMapper(
 class MedicationSyncMapper(
     private val dao: MedicationDao,
     private val syncDao: SyncDao,
+    private val schedules: MedicationScheduleDao,
     /**
      * Resolves the owner member id for inbound medication records that arrive
-     * without a memberId (old peers / pre-v18 backups). Defaults to "" so
-     * existing callers/tests compile; production wires
+     * without a memberId (old peers / pre-v18 backups). Production wires
      * [com.silverbp.android.core.member.MemberRepository.ownerId].
      */
     private val ownerIdProvider: suspend () -> String = { "" },
@@ -254,6 +256,7 @@ class MedicationSyncMapper(
             2 to SyncValue.Text(entity.dose),
             3 to SyncValue.Text(entity.kind),
             4 to SyncValue.Text(entity.memberId),
+            5 to (entity.discontinuedAt?.let { SyncValue.Int64(it) } ?: SyncValue.Null),
         )
         return SyncRecord(
             type = SyncEntityType.MEDICATION,
@@ -266,8 +269,20 @@ class MedicationSyncMapper(
 
     override suspend fun apply(record: SyncRecord) {
         require(record.type == SyncEntityType.MEDICATION)
+        val existing = dao.findById(record.pk)
         if (record.isTombstone) {
-            dao.delete(record.pk)
+            // A v23 delete must never cascade through doses already on this device.
+            // A retained parent carries the incoming HLC and is exported as a
+            // discontinued medication. Only an unknown ID still needs a tombstone.
+            if (existing != null) {
+                save(
+                    existing.copy(
+                        discontinuedAt = existing.discontinuedAt ?: requireNotNull(record.deletedAt),
+                        hlcUpdatedAt = record.hlc.packed,
+                    ),
+                )
+                return
+            }
             syncDao.upsertTombstone(
                 TombstoneEntity(
                     entityType = SyncEntityType.MEDICATION.tableName,
@@ -288,14 +303,29 @@ class MedicationSyncMapper(
             // Tag 4 (v18). Absent / blank on a pre-v18 peer or backup → owner.
             memberId = (p[4] as? SyncValue.Text)?.value?.takeIf { it.isNotBlank() }
                 ?: ownerIdProvider(),
+            // A v23 backup defaults to active on a fresh restore. During Merge
+            // it has no information that could undo a local discontinuation.
+            discontinuedAt = if (5 in p) (p[5] as? SyncValue.Int64)?.value else existing?.discontinuedAt,
         )
+        save(entity)
+    }
+
+    private suspend fun save(entity: MedicationEntity) {
         dao.upsert(entity)
+        val at = entity.discontinuedAt ?: return
+        // Leave each schedule's HLC intact so its own record (often stamped
+        // with the parent's HLC) can still restore the original time and mask.
+        val enabled = schedules.forMedication(entity.id).filter { it.enabled }
+        if (enabled.isNotEmpty()) {
+            schedules.upsertAll(enabled.map { it.discontinued(at, hlc = null) })
+        }
     }
 }
 
 class MedicationScheduleSyncMapper(
     private val dao: MedicationScheduleDao,
     private val syncDao: SyncDao,
+    private val medications: MedicationDao,
 ) : SyncRecordMapper<MedicationScheduleEntity> {
 
     override fun encode(entity: MedicationScheduleEntity, hlc: Hlc): SyncRecord {
@@ -305,6 +335,7 @@ class MedicationScheduleSyncMapper(
             3 to SyncValue.Int64(entity.hour.toLong()),
             4 to SyncValue.Int64(entity.minute.toLong()),
             5 to SyncValue.Bool(entity.enabled),
+            6 to (entity.endedAt?.let { SyncValue.Int64(it) } ?: SyncValue.Null),
         )
         return SyncRecord(
             type = SyncEntityType.MEDICATION_SCHEDULE,
@@ -318,6 +349,16 @@ class MedicationScheduleSyncMapper(
     override suspend fun apply(record: SyncRecord) {
         require(record.type == SyncEntityType.MEDICATION_SCHEDULE)
         if (record.isTombstone) {
+            // v23 paired the parent delete with same-HLC schedule deletes.
+            // Retain those schedules for historical adherence calculations.
+            val existing = dao.findById(record.pk)
+            if (existing != null) {
+                val parent = medications.findById(existing.medicationId)
+                if (parent?.discontinuedAt != null && parent.hlcUpdatedAt == record.hlc.packed) {
+                    dao.upsert(existing.discontinued(parent.discontinuedAt, record.hlc.packed))
+                    return
+                }
+            }
             dao.deleteById(record.pk)
             syncDao.upsertTombstone(
                 TombstoneEntity(
@@ -330,16 +371,26 @@ class MedicationScheduleSyncMapper(
             return
         }
         val p = record.payload
+        val medicationId = (p[1] as? SyncValue.Text)?.value ?: return
+        val parent = medications.findById(medicationId)
+            ?: throw OrphanRecordException("Missing medication for schedule")
+        val endedAt = if (6 !in p && parent.discontinuedAt != null) {
+            // An older peer cannot tell whether this disabled slot once ran.
+            dao.findById(record.pk)?.takeIf { it.medicationId == medicationId }?.endedAt
+        } else {
+            (p[6] as? SyncValue.Int64)?.value
+        }
         val entity = MedicationScheduleEntity(
             id = record.pk,
-            medicationId = (p[1] as? SyncValue.Text)?.value ?: return,
+            medicationId = medicationId,
             daysOfWeekMask = ((p[2] as? SyncValue.Int64)?.value ?: 0L).toInt(),
             hour = ((p[3] as? SyncValue.Int64)?.value ?: 0L).toInt(),
             minute = ((p[4] as? SyncValue.Int64)?.value ?: 0L).toInt(),
-            enabled = (p[5] as? SyncValue.Bool)?.value ?: false,
+            enabled = endedAt == null && (p[5] as? SyncValue.Bool)?.value == true,
             hlcUpdatedAt = record.hlc.packed,
+            endedAt = endedAt,
         )
-        dao.upsert(entity)
+        dao.upsert(parent.discontinuedAt?.let { entity.discontinued(it, hlc = null) } ?: entity)
     }
 }
 

@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import androidx.core.app.NotificationManagerCompat
 import com.silverbp.android.core.db.MedicationDoseEntity
 import com.silverbp.android.di.ServiceLocator
 import kotlinx.coroutines.CoroutineScope
@@ -44,8 +43,8 @@ class MedicationActionReceiver : BroadcastReceiver() {
         ioScope.launch {
             try {
                 ServiceLocator.coachRepository.upsertDose(dose)
-                if (notifId >= 0) {
-                    NotificationManagerCompat.from(context).cancel(notifId)
+                if (notifId >= 0 && dose.scheduleId != null) {
+                    CoachNotifier.cancelMedicationReminder(context, dose.scheduleId)
                 }
             } catch (t: Throwable) {
                 Log.w(TAG, "[MedAction] mark-taken failed")

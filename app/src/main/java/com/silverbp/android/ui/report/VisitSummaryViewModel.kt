@@ -60,7 +60,7 @@ class VisitSummaryViewModel(
                 val guideline = member.guideline
                 emitAll(combine(
                     bp.observeRange(memberId, from, until),
-                    medications.observeForMember(memberId),
+                    medications.observeHistoryForMember(memberId),
                     doses.observeForRange(from.toEpochMilli(), until.toEpochMilli()),
                 ) { readings, meds, logs ->
                     VisitSummaryUiState(range, VisitSummary.build(

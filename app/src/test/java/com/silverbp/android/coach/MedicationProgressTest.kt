@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.ZoneId
 
 class MedicationProgressTest {
 
@@ -59,6 +60,20 @@ class MedicationProgressTest {
         val schedules = listOf(schedule(DayOfWeekMask.ALL))
         val result = CoachRepository.countScheduledInWeek(schedules, monday)
         assertEquals(7, result)
+    }
+
+    @Test fun `discontinuation keeps prior weekly targets and stops at the local removal time`() {
+        val zone = ZoneId.of("Asia/Taipei")
+        val wednesdayNoon = monday.plusDays(2).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val rows = listOf(
+            schedule(DayOfWeekMask.ALL, 8),
+            schedule(DayOfWeekMask.ALL, 18),
+            schedule(DayOfWeekMask.ALL, 19, enabled = false),
+        ).map { it.discontinued(wednesdayNoon, hlc = null) }
+
+        assertEquals(14, CoachRepository.countScheduledInWeek(rows, monday.minusWeeks(1), zone))
+        assertEquals(5, CoachRepository.countScheduledInWeek(rows, monday, zone))
+        assertEquals(0, CoachRepository.countScheduledInWeek(rows, monday.plusWeeks(1), zone))
     }
 
     @Test fun `Monday-only counts as 1`() {

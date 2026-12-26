@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -73,19 +74,18 @@ interface UserProfileDao {
 
 @Dao
 interface MedicationDao {
+    /** Sync and backup must include the parents of historical doses. */
     @Query("SELECT * FROM medication ORDER BY name ASC")
     fun observeAll(): Flow<List<MedicationEntity>>
 
-    @Query("SELECT * FROM medication WHERE kind = :kind ORDER BY name ASC")
+    @Query("SELECT * FROM medication WHERE kind = :kind AND discontinuedAt IS NULL ORDER BY name ASC")
     fun observeByKind(kind: String): Flow<List<MedicationEntity>>
 
-    /**
-     * Member-scoped list for the medication management UI (v18). Reminder
-     * enumeration stays global (all members) — this phone is the household care
-     * hub — so [observeAll] is kept for the scheduler/sync paths.
-     */
-    @Query("SELECT * FROM medication WHERE memberId = :memberId ORDER BY name ASC")
+    @Query("SELECT * FROM medication WHERE memberId = :memberId AND discontinuedAt IS NULL ORDER BY name ASC")
     fun observeForMember(memberId: String): Flow<List<MedicationEntity>>
+
+    @Query("SELECT * FROM medication WHERE memberId = :memberId ORDER BY name ASC")
+    fun observeHistoryForMember(memberId: String): Flow<List<MedicationEntity>>
 
     @Query("SELECT * FROM medication WHERE id = :id LIMIT 1")
     suspend fun findById(id: String): MedicationEntity?
@@ -123,25 +123,29 @@ interface MedicationDao {
     )
     suspend fun rehomeOrphanedMedications(ownerId: String, hlc: String?): Int
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // REPLACE deletes the parent and cascades to dose history and schedules.
+    @Upsert
     suspend fun upsert(m: MedicationEntity)
-
-    @Query("DELETE FROM medication WHERE id = :id")
-    suspend fun delete(id: String)
 }
 
 @Dao
 interface MedicationScheduleDao {
-    @Query("SELECT * FROM medication_schedule ORDER BY medicationId, hour, minute")
+    @Query(
+        "SELECT s.* FROM medication_schedule s JOIN medication m ON m.id = s.medicationId " +
+            "WHERE m.discontinuedAt IS NULL ORDER BY s.medicationId, s.hour, s.minute"
+    )
     fun observeAll(): Flow<List<MedicationScheduleEntity>>
 
-    @Query("SELECT * FROM medication_schedule WHERE medicationId = :medicationId ORDER BY hour, minute")
+    @Query(
+        "SELECT s.* FROM medication_schedule s JOIN medication m ON m.id = s.medicationId " +
+            "WHERE s.medicationId = :medicationId AND m.discontinuedAt IS NULL ORDER BY s.hour, s.minute"
+    )
     fun observeForMedication(medicationId: String): Flow<List<MedicationScheduleEntity>>
 
     @Query(
         "SELECT s.* FROM medication_schedule s " +
             "INNER JOIN medication m ON m.id = s.medicationId " +
-            "WHERE m.memberId = :memberId " +
+            "WHERE m.memberId = :memberId AND m.discontinuedAt IS NULL " +
             "ORDER BY s.medicationId, s.hour, s.minute"
     )
     fun observeForMember(memberId: String): Flow<List<MedicationScheduleEntity>>
@@ -149,8 +153,19 @@ interface MedicationScheduleDao {
     @Query("SELECT * FROM medication_schedule ORDER BY medicationId, hour, minute")
     suspend fun all(): List<MedicationScheduleEntity>
 
-    @Query("SELECT * FROM medication_schedule WHERE enabled = 1 ORDER BY medicationId, hour, minute")
+    @Query(
+        "SELECT s.* FROM medication_schedule s JOIN medication m ON m.id = s.medicationId " +
+            "WHERE s.enabled = 1 AND m.discontinuedAt IS NULL ORDER BY s.medicationId, s.hour, s.minute"
+    )
     suspend fun allEnabled(): List<MedicationScheduleEntity>
+
+    /** Include schedules that were still in effect during the reporting period. */
+    @Query(
+        "SELECT s.* FROM medication_schedule s JOIN medication m ON m.id = s.medicationId " +
+            "WHERE m.memberId = :memberId AND ((m.discontinuedAt IS NULL AND s.enabled = 1) " +
+            "OR (m.discontinuedAt IS NOT NULL AND s.endedAt > :from))"
+    )
+    suspend fun forAdherence(memberId: String, from: Long): List<MedicationScheduleEntity>
 
     @Query("SELECT * FROM medication_schedule WHERE medicationId = :medicationId ORDER BY hour, minute")
     suspend fun forMedication(medicationId: String): List<MedicationScheduleEntity>
@@ -158,10 +173,10 @@ interface MedicationScheduleDao {
     @Query("SELECT * FROM medication_schedule WHERE id = :id LIMIT 1")
     suspend fun findById(id: String): MedicationScheduleEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(s: MedicationScheduleEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertAll(list: List<MedicationScheduleEntity>)
 
     @Query("DELETE FROM medication_schedule WHERE id = :id")

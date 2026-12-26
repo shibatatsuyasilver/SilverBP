@@ -10,6 +10,7 @@ import com.silverbp.android.coach.CoachEngine
 import com.silverbp.android.coach.CoachNarrator
 import com.silverbp.android.coach.CoachRepository
 import com.silverbp.android.coach.ExerciseRepoSummaryProvider
+import com.silverbp.android.coach.MedicationReminderScheduler
 import com.silverbp.android.coach.MedicationRepository
 import com.silverbp.android.coach.TodayExerciseTaskGenerator
 import com.silverbp.android.recognition.chat.ChatRecognizerFactory
@@ -358,6 +359,7 @@ object ServiceLocator {
             localSync = localSyncWriter,
             writeTombstone = { db.localSyncMutationDao().upsertTombstone(it) },
             inTransaction = { block -> db.withGatedTransaction { block() } },
+            cancelReminder = { MedicationReminderScheduler.cancelForSchedule(context, it) },
         )
     }
 

@@ -71,7 +71,7 @@ class RecordsContextBuilder(
         if (forCoach) {
             appendSleep(sb, now, zone)
             appendDiet(sb, now, zone)
-            appendMedicationAdherence(sb, now)
+            appendMedicationAdherence(sb, now, zone)
             appendCurrentPlan(sb, now)
         }
 
@@ -298,10 +298,9 @@ class RecordsContextBuilder(
         sb.appendLine()
     }
 
-    private suspend fun appendMedicationAdherence(sb: StringBuilder, now: Instant) {
-        val sevenDaysAgoMillis = now.minusSeconds(7 * 24 * 3600L).toEpochMilli()
+    private suspend fun appendMedicationAdherence(sb: StringBuilder, now: Instant, zone: ZoneId) {
         val ratio = chatOptional {
-            coachRepo.medicationAdherence(sevenDaysAgoMillis, now.toEpochMilli())
+            coachRepo.medicationAdherence(ServiceLocator.memberRepository.ownerId(), now, zone)
         } ?: 0f
         sb.appendLine(CoachPrompts.Records.sectionMedication)
         sb.appendLine(CoachPrompts.Records.medicationRateLine((ratio * 100).toInt()))

@@ -57,7 +57,7 @@ class CareDataSource(private val db: SilverBpDatabase) {
         // the requested range covers now, and label it explicitly as current.
         if (grant.includes(CareDataType.Medication) && now >= grant.from && now < grant.until) {
             val limit = CarePolicy.MAX_RECORDS - rows.size + 1
-            db.query(SimpleSQLiteQuery("SELECT id, name, dose FROM medication WHERE memberId = ? ORDER BY id LIMIT $limit", arrayOf<Any>(grant.memberId))).use { cursor ->
+            db.query(SimpleSQLiteQuery("SELECT id, name, dose FROM medication WHERE memberId = ? AND discontinuedAt IS NULL ORDER BY id LIMIT $limit", arrayOf<Any>(grant.memberId))).use { cursor ->
                 while (cursor.moveToNext()) append(CareRecord(
                     "medication:${cursor.getString(0)}", grant.memberId, CareDataType.Medication, now,
                     mapOf("name" to cursor.getString(1), "dose" to cursor.getString(2), "current" to "true"),

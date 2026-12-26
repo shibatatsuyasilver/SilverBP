@@ -198,7 +198,7 @@ class LwwGateIntegrationTest {
         override suspend fun findUnmirrored(ownerId: String): List<BpReadingEntity> = emptyList()
     }
 
-    private class FakeSyncDao : SyncDao {
+    internal class FakeSyncDao : SyncDao {
         override suspend fun allDevices(): List<com.silverbp.android.core.db.SyncDeviceEntity> = emptyList()
         /** Controllable live-row hlc returned by [localRowHlc]. */
         var liveHlc: String? = null

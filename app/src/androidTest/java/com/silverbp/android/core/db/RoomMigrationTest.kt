@@ -1,14 +1,22 @@
 package com.silverbp.android.core.db
 
+import androidx.room.Room
 import androidx.room.migration.Migration
 import androidx.room.testing.MigrationTestHelper
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.silverbp.android.coach.CoachRepository
+import com.silverbp.android.coach.MedicationRepository
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * Validates every Room migration against the exported schema JSONs (bundled as
@@ -29,7 +37,7 @@ class RoomMigrationTest {
         MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
         MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17,
         MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21,
-        MIGRATION_21_22, MIGRATION_22_23,
+        MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24,
     )
 
     private data class MigrationEdge(
@@ -63,6 +71,7 @@ class RoomMigrationTest {
         MigrationEdge(20, 21, arrayOf(MIGRATION_20_21)),
         MigrationEdge(21, 22, arrayOf(MIGRATION_21_22)),
         MigrationEdge(22, 23, arrayOf(MIGRATION_22_23)),
+        MigrationEdge(23, 24, arrayOf(MIGRATION_23_24)),
     )
 
     @get:Rule
@@ -71,20 +80,158 @@ class RoomMigrationTest {
         SilverBpDatabase::class.java,
     )
 
-    /** The whole chain applies cleanly and matches the latest (v23) schema. */
+    /** The whole chain applies cleanly and matches the current schema. */
     @Test
-    fun migrateAll_1_to_23() {
+    fun migrateAll_1_to_current() {
         helper.createDatabase(dbName, 1).close()
-        helper.runMigrationsAndValidate(dbName, 23, true, *allMigrations).close()
+        helper.runMigrationsAndValidate(dbName, SilverBpDatabase.VERSION, true, *allMigrations).close()
     }
 
-    /** Every schema-backed adjacent edge through v22 validates, except missing v14. */
+    /** Every schema-backed adjacent edge validates, except missing v14. */
     @Test
-    fun migrate_schemaBackedEdges_through21_matchSchemas() {
+    fun migrate_schemaBackedEdges_matchSchemas() {
         for (edge in schemaBackedEdges) {
             val name = "migration-${edge.from}-${edge.to}.db"
             helper.createDatabase(name, edge.from).close()
             helper.runMigrationsAndValidate(name, edge.to, true, *edge.migrations).close()
+        }
+    }
+
+    @Test
+    fun migrate_23_to_24_keepsMedicationActiveAndPreservesSchedulesAndDoses() {
+        helper.createDatabase(dbName, 23).use { db ->
+            db.execSQL(
+                "INSERT INTO medication (id, name, dose, kind, hlcUpdatedAt, memberId) " +
+                    "VALUES ('m', 'Existing', '1', 'medication', '1', 'owner')",
+            )
+            db.execSQL(
+                "INSERT INTO medication_schedule (id, medicationId, daysOfWeekMask, hour, minute, enabled, hlcUpdatedAt) " +
+                    "VALUES ('s', 'm', 127, 8, 15, 1, '2')",
+            )
+            db.execSQL(
+                "INSERT INTO medication_dose (id, dayStart, medicationId, scheduledHour, scheduledMinute, " +
+                    "scheduleId, taken, updatedAt, hlcUpdatedAt) VALUES ('d', 1000, 'm', 8, 15, 's', 1, 2000, '3')",
+            )
+        }
+
+        helper.runMigrationsAndValidate(dbName, 24, true, MIGRATION_23_24).use { db ->
+            db.query(
+                """
+                SELECT m.discontinuedAt, s.endedAt
+                FROM medication m
+                JOIN medication_schedule s ON s.medicationId = m.id
+                JOIN medication_dose d ON d.medicationId = m.id AND d.scheduleId = s.id
+                WHERE m.id = 'm' AND m.memberId = 'owner' AND m.name = 'Existing' AND m.dose = '1'
+                  AND m.kind = 'medication' AND m.hlcUpdatedAt = '1'
+                  AND s.id = 's' AND s.enabled = 1 AND s.daysOfWeekMask = 127
+                  AND s.hour = 8 AND s.minute = 15 AND s.hlcUpdatedAt = '2'
+                  AND d.id = 'd' AND d.dayStart = 1000 AND d.scheduledHour = 8 AND d.scheduledMinute = 15
+                  AND d.taken = 1 AND d.updatedAt = 2000 AND d.hlcUpdatedAt = '3'
+                """.trimIndent(),
+            ).use { rows ->
+                assertTrue("The medication, schedule and dose should survive unchanged", rows.moveToFirst())
+                assertTrue(rows.isNull(0))
+                assertTrue(rows.isNull(1))
+            }
+        }
+    }
+
+    @Test
+    fun historicalAdherence_isMemberScopedAndCountsOnlyTargetsBeforeRemoval() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), SilverBpDatabase::class.java)
+            .build()
+        try {
+            val coach = CoachRepository(
+                db.coachPlanDao(), db.sleepDao(), db.dietDao(), db.medicationDoseDao(),
+                db.medicationScheduleDao(), db.medicationDao(),
+            )
+            val zone = ZoneId.of("Asia/Taipei")
+            val monday = LocalDate.of(2026, 1, 5)
+            val until = monday.plusDays(7).atStartOfDay(zone).toInstant()
+            val wednesday = monday.plusDays(2).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+            for ((member, taken) in listOf("owner" to 1, "a" to 2, "b" to 0)) {
+                val med = MedicationEntity("med-$member", "Item", "", memberId = member)
+                val slot = MedicationScheduleEntity("slot-$member", med.id, 127, 8, 0, enabled = true)
+                db.medicationDao().upsert(med)
+                db.medicationScheduleDao().upsert(slot)
+                repeat(taken) { offset ->
+                    val day = monday.plusDays(offset.toLong()).atStartOfDay(zone).toInstant().toEpochMilli()
+                    coach.upsertDose(
+                        MedicationDoseEntity("dose-$member-$offset", day, med.id, 8, scheduleId = slot.id,
+                            taken = true, updatedAt = day),
+                    )
+                }
+                if (member == "owner") {
+                    db.medicationDao().upsert(med.copy(discontinuedAt = wednesday))
+                    db.medicationScheduleDao().upsert(slot.discontinued(wednesday, hlc = null))
+                }
+            }
+            assertEquals(1f / 3, coach.medicationAdherence("owner", until, zone), 0.0001f)
+            assertEquals(2f / 7, coach.medicationAdherence("a", until, zone), 0.0001f)
+            assertEquals(0f, coach.medicationAdherence("b", until, zone), 0f)
+            assertTrue(coach.observeMedicationWeeklyProgressPerMed(monday, zone, "owner").first().isEmpty())
+            assertEquals(2, coach.observeMedicationWeeklyProgressPerMed(monday, zone, "a").first().single().taken)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun medicationEditAndRemoval_preserveChildrenWithRoomForeignKeys() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), SilverBpDatabase::class.java)
+            .build()
+        try {
+            val meds = db.medicationDao()
+            val schedules = db.medicationScheduleDao()
+            val doses = db.medicationDoseDao()
+            val repository = MedicationRepository(
+                medications = meds,
+                schedules = schedules,
+                currentMemberId = { "owner" },
+                ownerMemberId = { "owner" },
+                inTransaction = { block -> db.withGatedTransaction { block() } },
+                nowMs = { 3000L },
+            )
+            val med = MedicationEntity("m", "Original", "1", memberId = "owner")
+            val schedule = MedicationScheduleEntity("s", med.id, 127, 8, 15, enabled = true)
+            val dose = MedicationDoseEntity("d", 1000L, med.id, 8, 15, schedule.id, taken = true, updatedAt = 2000L)
+            repository.saveForCurrentMember(med, listOf(schedule))
+            doses.upsertIfScheduled(dose)
+            db.openHelper.readableDatabase.query("PRAGMA foreign_keys").use { rows ->
+                assertTrue(rows.moveToFirst())
+                assertEquals(1, rows.getInt(0))
+            }
+
+            // Check the parent write before a repository save can reinsert the schedule.
+            val edited = med.copy(name = "Edited", dose = "2")
+            meds.upsert(edited)
+            assertEquals(edited, meds.findById(med.id))
+            assertEquals(listOf(schedule), schedules.forMedication(med.id))
+            assertEquals(listOf(dose), doses.all())
+
+            val moved = schedule.copy(hour = 9)
+            repository.saveForCurrentMember(edited, listOf(moved))
+            assertEquals(listOf(moved), schedules.allEnabled())
+            assertEquals(listOf(dose), doses.all())
+
+            repository.delete(med.id)
+            val discontinued = edited.copy(discontinuedAt = 3000L)
+            assertEquals(discontinued, meds.findById(med.id))
+            val ended = moved.copy(enabled = false, endedAt = 3000L)
+            assertEquals(ended, schedules.findById(schedule.id))
+            assertTrue(repository.observeForMember("owner").first().isEmpty())
+            assertEquals(listOf(discontinued), repository.observeHistoryForMember("owner").first())
+            assertTrue(repository.observeSchedulesForMember("owner").first().isEmpty())
+            assertTrue(schedules.allEnabled().isEmpty())
+            doses.upsertIfScheduled(dose.copy(taken = false))
+            assertEquals(listOf(dose), doses.all())
+            assertEquals(1, doses.countTakenInRange("owner", 1000L, 3000L))
+            assertEquals(0, doses.countTakenInRange("other", 1000L, 3000L))
+            assertEquals(listOf(ended), schedules.forAdherence("owner", 1000L))
+            assertTrue(schedules.forAdherence("other", 1000L).isEmpty())
+            assertTrue(schedules.forAdherence("owner", 3000L).isEmpty())
+        } finally {
+            db.close()
         }
     }
 

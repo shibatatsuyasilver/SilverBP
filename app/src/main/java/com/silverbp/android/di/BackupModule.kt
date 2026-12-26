@@ -6,6 +6,7 @@ import com.silverbp.android.backup.BackupManager
 import com.silverbp.android.backup.auto.AutoBackupScheduler
 import com.silverbp.android.backup.auto.GoogleAuthClient
 import com.silverbp.android.backup.auto.GoogleDriveBackupClient
+import com.silverbp.android.coach.MedicationReminderScheduler
 import okhttp3.OkHttpClient
 import com.silverbp.android.sync.CombinedRoomSyncSink
 import com.silverbp.android.sync.CombinedRoomSyncSource
@@ -157,6 +158,7 @@ internal class BackupModule(private val services: ServiceLocator) {
                 // 避免匯入把用藥卡在看不到、也刪不掉的外來成員底下。
                 reconcileOrphanMedications = { medicationRepository.reconcileOrphans() },
                 careGrants = careGrantRepository,
+                cancelForSchedule = { MedicationReminderScheduler.cancelForSchedule(context, it) },
             )
         }
     }

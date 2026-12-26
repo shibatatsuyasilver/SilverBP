@@ -84,7 +84,6 @@ fun MedicationEditScreen(
     onCancel: () -> Unit,
 ) {
     val medicationRepo = remember { ServiceLocator.medicationRepository }
-    val currentMemberStore = remember { ServiceLocator.currentMemberStore }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -98,15 +97,14 @@ fun MedicationEditScreen(
     LaunchedEffect(medicationId) {
         if (medicationId != null) {
             val editData = medicationRepo.findForCurrentMember(medicationId)
-            val med = editData?.medication
-            if (med != null) {
-                name = med.name
-                dose = med.dose
-                kind = med.kind
-            }
+                ?: return@LaunchedEffect onCancel()
+            val med = editData.medication
+            name = med.name
+            dose = med.dose
+            kind = med.kind
             schedules.clear()
             schedules.addAll(
-                editData?.schedules.orEmpty().map {
+                editData.schedules.map {
                     EditableSchedule(
                         existingId = it.id,
                         daysOfWeekMask = it.daysOfWeekMask,
@@ -127,14 +125,12 @@ fun MedicationEditScreen(
     val onSave: () -> Unit = {
         scope.launch {
             val medId = medicationId ?: UUID.randomUUID().toString()
-            val memberId = currentMemberStore.current()
-            medicationRepo.saveForCurrentMember(
+            val saved = medicationRepo.saveForCurrentMember(
                 MedicationEntity(
                     id = medId,
                     name = name.trim(),
                     dose = dose.trim(),
                     kind = kind,
-                    memberId = memberId,
                 ),
                 schedules.map {
                     MedicationScheduleEntity(
@@ -147,6 +143,7 @@ fun MedicationEditScreen(
                     )
                 }
             )
+            if (!saved) return@launch onCancel()
             MedicationReminderScheduler.rescheduleForMedication(context, medId)
             onSaved()
         }

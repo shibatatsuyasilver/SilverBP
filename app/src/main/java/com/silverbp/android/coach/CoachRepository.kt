@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -135,28 +136,23 @@ class CoachRepository(
 
     // ----- Medication doses -----
     suspend fun upsertDose(dose: MedicationDoseEntity) =
-        doses.upsert(dose.copy(hlcUpdatedAt = localSync?.nextHlc() ?: dose.hlcUpdatedAt))
+        doses.upsertIfScheduled(dose.copy(hlcUpdatedAt = localSync?.nextHlc() ?: dose.hlcUpdatedAt))
     suspend fun dosesForDay(dayStart: Long): List<MedicationDoseEntity> = doses.forDay(dayStart)
     fun observeDosesForDay(dayStart: Long): Flow<List<MedicationDoseEntity>> = doses.observeForDay(dayStart)
 
     /**
-     * Adherence ratio across the trailing 7-day window [from, to).
-     *
-     * Numerator = dose rows marked taken; denominator = the schedule-derived
-     * weekly target ([countScheduledInWeek]), NOT a `COUNT(*)` of dose rows.
-     * Dose rows only exist once the user interacts with them, so a row-count
-     * denominator reported 100% for 3-of-7 doses taken (the 4 untouched days
-     * had no rows) and 0% for a user who never opened the dose sheet at all.
-     *
-     * Any 7-day window covers each weekday exactly once, so the schedule
-     * count is independent of which weekday the window starts on (see the
-     * [countScheduledInWeek] KDoc) — a fixed reference Monday suffices and
-     * keeps this zone-free. 0f when no enabled schedules exist (no data).
+     * Taken doses over the member's scheduled doses for the seven local dates
+     * ending just before [until]. An unlogged dose still counts toward the
+     * target. A discontinued schedule counts only until its last active time.
      */
-    suspend fun medicationAdherence(from: Long, to: Long): Float {
-        val scheduled = countScheduledInWeek(medicationSchedules.all(), REFERENCE_MONDAY)
+    suspend fun medicationAdherence(memberId: String, until: Instant, zone: ZoneId): Float {
+        val firstDay = until.minusMillis(1).atZone(zone).toLocalDate().minusDays(6)
+        val from = firstDay.atStartOfDay(zone).toInstant().toEpochMilli()
+        val rows = medicationSchedules.forAdherence(memberId, from)
+        val scheduled = countScheduledInWeek(rows, firstDay, zone)
         if (scheduled == 0) return 0f
-        return medicationAdherenceRatio(doses.countTakenInRange(from, to), scheduled)
+        val taken = doses.countTakenInRange(memberId, from, until.toEpochMilli())
+        return medicationAdherenceRatio(taken, scheduled)
     }
 
     /**
@@ -207,7 +203,7 @@ class CoachRepository(
                     medicationId = med.id,
                     medicationName = med.name,
                     taken = takenByMed[med.id] ?: 0,
-                    scheduled = countScheduledInWeek(medSchedules, weekStartDate),
+                    scheduled = countScheduledInWeek(medSchedules, weekStartDate, zone),
                 )
             }.filter { it.scheduled > 0 }
         }
@@ -242,27 +238,20 @@ class CoachRepository(
     }
 
     companion object {
-        /** Any Monday — see [medicationAdherence] for why the actual date is irrelevant. */
-        private val REFERENCE_MONDAY: LocalDate = LocalDate.of(2024, 1, 1)
-
-        /**
-         * Count this medication's weekly target — for each day of the week
-         * (Mon..Sun, derived from [weekStartDate]), sum the enabled schedules
-         * whose mask covers that day.
-         *
-         * The denominator is the medication's own pattern: daily → 7,
-         * Mon/Wed/Fri → 3, weekend-only → 2, and so on. It does NOT depend
-         * on what day of the week it is today.
-         */
+        /** Active schedules cover the week. Ended schedules retain their earlier targets. */
         fun countScheduledInWeek(
             schedules: List<MedicationScheduleEntity>,
             weekStartDate: LocalDate,
+            zone: ZoneId = ZoneId.systemDefault(),
         ): Int {
             var count = 0
             for (offset in 0..6) {
-                val dow = weekStartDate.plusDays(offset.toLong()).dayOfWeek
-                count += schedules.count {
-                    it.enabled && DayOfWeekMask.contains(it.daysOfWeekMask, dow)
+                val day = weekStartDate.plusDays(offset.toLong())
+                count += schedules.count { schedule ->
+                    if (!DayOfWeekMask.contains(schedule.daysOfWeekMask, day.dayOfWeek)) return@count false
+                    val end = schedule.endedAt ?: return@count schedule.enabled
+                    val time = day.atTime(schedule.hour.coerceIn(0, 23), schedule.minute.coerceIn(0, 59))
+                    time.atZone(zone).toInstant().toEpochMilli() < end
                 }
             }
             return count

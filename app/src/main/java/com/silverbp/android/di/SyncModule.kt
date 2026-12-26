@@ -102,12 +102,17 @@ internal class SyncModule(private val services: ServiceLocator) {
         MedicationSyncMapper(
             database.medicationDao(),
             database.syncDao(),
+            schedules = database.medicationScheduleDao(),
             ownerIdProvider = { members.ownerId() },
         )
     }
 
     val medicationScheduleSyncMapper: MedicationScheduleSyncMapper by SilverBpDatabase.generationLazy {
-        MedicationScheduleSyncMapper(database.medicationScheduleDao(), database.syncDao())
+        MedicationScheduleSyncMapper(
+            database.medicationScheduleDao(),
+            database.syncDao(),
+            medications = database.medicationDao(),
+        )
     }
 
     val medicationDoseSyncMapper: MedicationDoseSyncMapper by SilverBpDatabase.generationLazy {

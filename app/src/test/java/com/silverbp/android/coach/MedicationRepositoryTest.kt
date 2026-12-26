@@ -1,11 +1,14 @@
 package com.silverbp.android.coach
 
+import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.core.db.MedicationDao
+import com.silverbp.android.core.db.MedicationDoseEntity
 import com.silverbp.android.core.db.MedicationEntity
 import com.silverbp.android.core.db.MedicationKind
 import com.silverbp.android.core.db.MedicationScheduleDao
 import com.silverbp.android.core.db.MedicationScheduleEntity
 import com.silverbp.android.core.db.TombstoneEntity
+import com.silverbp.android.reporting.VisitSummary
 import com.silverbp.android.sync.LocalSyncWriter
 import com.silverbp.android.sync.engine.Hlc
 import com.silverbp.android.sync.engine.SyncEntityType
@@ -18,6 +21,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
 
 class MedicationRepositoryTest {
     private val ownerId = "owner-member"
@@ -83,12 +87,14 @@ class MedicationRepositoryTest {
             upsert(schedule(id = "remove", medicationId = "med-1", hlc = "old-remove-hlc"))
         }
         val tombstones = mutableListOf<TombstoneEntity>()
+        val cancelled = mutableListOf<String>()
         val hlc = Hlc.of(1_730_000_000_002L, 0, 0xA3L).packed
         val repo = repo(
             medicationDao = medicationDao,
             scheduleDao = scheduleDao,
             sync = FakeLocalSyncWriter(hlc),
             tombstones = tombstones,
+            cancelReminder = { cancelled += it },
         )
 
         repo.saveForCurrentMember(
@@ -97,7 +103,10 @@ class MedicationRepositoryTest {
         )
 
         assertEquals(hlc, medicationDao.rows["med-1"]!!.hlcUpdatedAt)
+        assertEquals("Updated", medicationDao.rows["med-1"]!!.name)
+        assertEquals(9, scheduleDao.rows["keep"]!!.hour)
         assertEquals(hlc, scheduleDao.rows["keep"]!!.hlcUpdatedAt)
+        assertEquals(listOf("remove"), cancelled)
         assertNull(scheduleDao.rows["remove"])
         assertEquals(
             setOf(SyncEntityType.MEDICATION_SCHEDULE.tableName to "remove"),
@@ -107,43 +116,135 @@ class MedicationRepositoryTest {
     }
 
     @Test
-    fun delete_writes_medication_and_schedule_tombstones_in_one_transaction() = runTest {
-        val medicationDao = FakeMedicationDao().apply {
-            upsert(medication(id = "med-1", memberId = memberId))
-        }
-        val scheduleDao = FakeScheduleDao(medicationDao).apply {
-            upsert(schedule(id = "sched-1", medicationId = "med-1"))
-            upsert(schedule(id = "sched-2", medicationId = "med-1"))
-        }
+    fun delete_discontinues_parent_and_schedules_in_one_transaction_then_cancels_reminders() = runTest {
+        val med = medication("med-1")
+        val medicationDao = FakeMedicationDao().apply { upsert(med) }
+        val active = schedule("sched-1", med.id)
+        val disabled = schedule("sched-2", med.id).copy(enabled = false)
+        val scheduleDao = FakeScheduleDao(medicationDao).apply { upsertAll(listOf(active, disabled)) }
         val tombstones = mutableListOf<TombstoneEntity>()
+        val cancelled = mutableListOf<String>()
         var transactions = 0
         val hlc = Hlc.of(1_730_000_000_003L, 0, 0xA4L).packed
         val repo = repo(
-            medicationDao = medicationDao,
-            scheduleDao = scheduleDao,
+            medicationDao, scheduleDao,
             sync = FakeLocalSyncWriter(hlc),
             tombstones = tombstones,
             inTransaction = { block ->
                 transactions++
                 block()
+                assertTrue(cancelled.isEmpty())
+                assertEquals(123L, medicationDao.findById(med.id)?.discontinuedAt)
+                assertTrue(scheduleDao.all().none { it.enabled })
             },
+            cancelReminder = { cancelled += it },
         )
 
-        repo.delete("med-1")
+        repo.delete(med.id)
 
         assertEquals(1, transactions)
-        assertNull(medicationDao.rows["med-1"])
-        assertNull(scheduleDao.rows["sched-1"])
-        assertNull(scheduleDao.rows["sched-2"])
-        assertEquals(
-            setOf(
-                SyncEntityType.MEDICATION.tableName to "med-1",
-                SyncEntityType.MEDICATION_SCHEDULE.tableName to "sched-1",
-                SyncEntityType.MEDICATION_SCHEDULE.tableName to "sched-2",
-            ),
-            tombstones.map { it.entityType to it.pk }.toSet(),
+        assertEquals(med.copy(discontinuedAt = 123L, hlcUpdatedAt = hlc), medicationDao.findById(med.id))
+        assertEquals(active.copy(enabled = false, endedAt = 123L, hlcUpdatedAt = hlc), scheduleDao.findById(active.id))
+        assertEquals(disabled.copy(hlcUpdatedAt = hlc), scheduleDao.findById(disabled.id))
+        assertEquals(listOf(active.id, disabled.id), cancelled)
+        assertTrue(tombstones.isEmpty())
+        assertTrue(repo.observeForMember(memberId).first().isEmpty())
+        assertTrue(repo.observeSchedulesForMember(memberId).first().isEmpty())
+        assertNull(repo.findForCurrentMember(med.id))
+        assertEquals(listOf(active.id), scheduleDao.forAdherence(memberId, 0L).map { it.id })
+    }
+
+    @Test
+    fun edit_and_remove_without_sync_keep_taken_skipped_and_legacy_doses_in_member_history() = runTest {
+        val med = medication("med-1", hlc = "original").copy(kind = MedicationKind.SUPPLEMENT)
+        val medicationDao = FakeMedicationDao().apply { upsert(med) }
+        val morning = schedule("s1", med.id, hlc = "original")
+        val evening = schedule("s2", med.id, hour = 18)
+        val scheduleDao = FakeScheduleDao(medicationDao).apply { upsertAll(listOf(morning, evening)) }
+        val repo = repo(medicationDao, scheduleDao)
+        val dose = MedicationDoseEntity("d1", 10L, med.id, 8, scheduleId = morning.id, taken = true, updatedAt = 11L)
+        val history = listOf(
+            dose,
+            dose.copy(id = "d2", scheduledHour = 18, scheduleId = evening.id, taken = false),
+            dose.copy(id = "d3", dayStart = 20L, scheduleId = null),
         )
-        assertTrue(tombstones.all { it.hlc == hlc && it.deletedAt == 123L })
+        suspend fun reportedDoses() = VisitSummary.build(
+            memberId, "Member", Instant.EPOCH, Instant.ofEpochMilli(200L),
+            HypertensionGuideline.Taiwan2022, emptyList(), repo.observeHistoryForMember(memberId).first(), history,
+        ).doses
+
+        val edit = med.copy(name = "Edited", dose = "2")
+        val moved = morning.copy(hour = 9, minute = 30)
+        assertTrue(repo.saveForCurrentMember(edit, listOf(moved)))
+        assertEquals(MedicationEditData(edit, listOf(moved)), repo.findForCurrentMember(med.id))
+        assertEquals(history, reportedDoses())
+
+        repo.delete(med.id)
+        assertEquals(edit.copy(discontinuedAt = 123L), medicationDao.findById(med.id))
+        assertEquals(moved.copy(enabled = false, endedAt = 123L), scheduleDao.findById(moved.id))
+        assertEquals(history, reportedDoses())
+        assertTrue(repo.observeHistoryForMember(otherMemberId).first().isEmpty())
+    }
+
+    @Test
+    fun repeated_delete_and_stale_edit_cannot_reactivate_or_restamp_a_removed_medication() = runTest {
+        val med = medication("m")
+        val medications = FakeMedicationDao().apply { upsert(med) }
+        val row = schedule("s", med.id)
+        val schedules = FakeScheduleDao(medications).apply { upsert(row) }
+        val cancelled = mutableListOf<String>()
+        val repo = repo(medications, schedules, sync = FakeLocalSyncWriter("only-once"), cancelReminder = { cancelled += it })
+
+        repo.delete(med.id)
+        repo.delete(med.id)
+        assertFalse(repo.saveForCurrentMember(med.copy(name = "Stale"), listOf(row)))
+
+        assertEquals(med.copy(discontinuedAt = 123L, hlcUpdatedAt = "only-once"), medications.findById(med.id))
+        assertTrue(schedules.allEnabled().isEmpty())
+        assertEquals(listOf(row.id), cancelled)
+    }
+
+    @Test
+    fun unknown_and_other_member_removals_or_edits_leave_medication_and_reminders_untouched() = runTest {
+        val other = medication("other", memberId = otherMemberId)
+        val medications = FakeMedicationDao().apply { upsert(other) }
+        val reminder = schedule("s", other.id)
+        val schedules = FakeScheduleDao(medications).apply { upsert(reminder) }
+        val repo = repo(medications, schedules, sync = FakeLocalSyncWriter(), cancelReminder = { error("unexpected") })
+
+        repo.delete("missing")
+        repo.delete(other.id)
+        assertFalse(repo.saveForCurrentMember(other, emptyList()))
+        assertFalse(repo.saveForCurrentMember(medication("mine"), listOf(reminder)))
+        assertNull(repo.findForCurrentMember(other.id))
+        assertEquals(listOf(other), medications.observeAll().first())
+        assertEquals(listOf(reminder), schedules.allEnabled())
+    }
+
+    @Test
+    fun failed_commit_does_not_cancel_reminder_work() = runTest {
+        val medications = FakeMedicationDao().apply { upsert(medication("m")) }
+        val schedules = FakeScheduleDao(medications).apply { upsert(schedule("s", "m")) }
+        val cancelled = mutableListOf<String>()
+        val failure = IllegalStateException("commit failed")
+        val repo = repo(
+            medications, schedules,
+            inTransaction = { block -> block(); throw failure },
+            cancelReminder = { cancelled += it },
+        )
+
+        assertEquals(failure, runCatching { repo.delete("m") }.exceptionOrNull())
+        assertTrue(cancelled.isEmpty())
+    }
+
+    @Test
+    fun removal_without_any_schedule_still_retains_the_parent() = runTest {
+        val med = medication("m")
+        val medications = FakeMedicationDao().apply { upsert(med) }
+        val repo = repo(medications, FakeScheduleDao(medications), cancelReminder = { error("unexpected") })
+        repo.delete(med.id)
+        assertEquals(listOf(med.copy(discontinuedAt = 123L)), repo.observeHistoryForMember(memberId).first())
+        assertTrue(repo.observeForMember(memberId).first().isEmpty())
     }
 
     @Test
@@ -184,6 +285,7 @@ class MedicationRepositoryTest {
         sync: LocalSyncWriter? = null,
         tombstones: MutableList<TombstoneEntity> = mutableListOf(),
         inTransaction: suspend (suspend () -> Unit) -> Unit = { block -> block() },
+        cancelReminder: (String) -> Unit = {},
     ) = MedicationRepository(
         medications = medicationDao,
         schedules = scheduleDao,
@@ -193,6 +295,7 @@ class MedicationRepositoryTest {
         writeTombstone = { tombstones += it },
         inTransaction = inTransaction,
         nowMs = { 123L },
+        cancelReminder = cancelReminder,
     )
 
     private fun medication(
@@ -230,7 +333,7 @@ class MedicationRepositoryTest {
      *   treated as valid, so `countOrphanedMemberIds` returns 0 — the default the
      *   pre-existing tests rely on to keep the lazy backfill a no-op.
      */
-    private class FakeMedicationDao(
+    internal class FakeMedicationDao(
         private val memberIds: Set<String>? = null,
     ) : MedicationDao {
         val rows = linkedMapOf<String, MedicationEntity>()
@@ -239,9 +342,12 @@ class MedicationRepositoryTest {
             flowOf(rows.values.sortedBy { it.name })
 
         override fun observeByKind(kind: String): Flow<List<MedicationEntity>> =
-            flowOf(rows.values.filter { it.kind == kind }.sortedBy { it.name })
+            flowOf(rows.values.filter { it.kind == kind && it.discontinuedAt == null }.sortedBy { it.name })
 
         override fun observeForMember(memberId: String): Flow<List<MedicationEntity>> =
+            flowOf(rows.values.filter { it.memberId == memberId && it.discontinuedAt == null }.sortedBy { it.name })
+
+        override fun observeHistoryForMember(memberId: String): Flow<List<MedicationEntity>> =
             flowOf(rows.values.filter { it.memberId == memberId }.sortedBy { it.name })
 
         override suspend fun findById(id: String): MedicationEntity? = rows[id]
@@ -286,27 +392,27 @@ class MedicationRepositoryTest {
         override suspend fun upsert(m: MedicationEntity) {
             rows[m.id] = m
         }
-
-        override suspend fun delete(id: String) {
-            rows.remove(id)
-        }
     }
 
-    private class FakeScheduleDao(
+    internal class FakeScheduleDao(
         private val medications: FakeMedicationDao,
     ) : MedicationScheduleDao {
         val rows = linkedMapOf<String, MedicationScheduleEntity>()
 
+        private fun activeRows() = rows.values.filter { row ->
+            medications.rows[row.medicationId]?.let { it.discontinuedAt == null } == true
+        }
+
         override fun observeAll(): Flow<List<MedicationScheduleEntity>> =
-            flowOf(sorted(rows.values))
+            flowOf(sorted(activeRows()))
 
         override fun observeForMedication(medicationId: String): Flow<List<MedicationScheduleEntity>> =
-            flowOf(sorted(rows.values.filter { it.medicationId == medicationId }))
+            flowOf(sorted(activeRows().filter { it.medicationId == medicationId }))
 
         override fun observeForMember(memberId: String): Flow<List<MedicationScheduleEntity>> =
             flowOf(
                 sorted(
-                    rows.values.filter { row ->
+                    activeRows().filter { row ->
                         medications.rows[row.medicationId]?.memberId == memberId
                     },
                 ),
@@ -316,7 +422,14 @@ class MedicationRepositoryTest {
             sorted(rows.values)
 
         override suspend fun allEnabled(): List<MedicationScheduleEntity> =
-            sorted(rows.values.filter { it.enabled })
+            sorted(activeRows().filter { it.enabled })
+
+        override suspend fun forAdherence(memberId: String, from: Long): List<MedicationScheduleEntity> =
+            rows.values.filter { row ->
+                val parent = medications.rows[row.medicationId] ?: return@filter false
+                parent.memberId == memberId && if (parent.discontinuedAt == null) row.enabled
+                else row.endedAt?.let { it > from } == true
+            }
 
         override suspend fun forMedication(medicationId: String): List<MedicationScheduleEntity> =
             sorted(rows.values.filter { it.medicationId == medicationId })

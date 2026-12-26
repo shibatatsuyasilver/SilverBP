@@ -57,11 +57,13 @@ data class VisitSummary private constructor(
             }
             appendLine(label("First / second half mean: ", "前／後半期平均：") + "${mean(earlier)} → ${mean(later)} mmHg")
             appendLine()
-            appendLine(label("Current medications (not prescription history)", "目前用藥（非歷史處方）"))
+            appendLine(label("Medications and dose logs (not prescription history)", "用藥與服藥紀錄（非歷史處方）"))
             if (medications.isEmpty()) appendLine(label("No medication records", "無用藥資料"))
             medications.take(6).forEach { medication ->
                 val logs = doses.filter { it.medicationId == medication.id }
-                appendLine("${compact(medication.name, 24)} ${compact(medication.dose, 24)} · " +
+                val detail = if (medication.discontinuedAt == null) compact(medication.dose, 24)
+                    else label("(removed)", "（已移除）")
+                appendLine("${compact(medication.name, 24)} $detail · " +
                     label("taken ${logs.count { it.taken }}/${logs.size} logged", "已服 ${logs.count { it.taken }}/${logs.size} 筆紀錄"))
             }
             if (medications.size > 6) appendLine(label("+${medications.size - 6} more medications", "另有 ${medications.size - 6} 項用藥"))
@@ -90,14 +92,22 @@ data class VisitSummary private constructor(
             doses: List<MedicationDoseEntity>,
         ): VisitSummary {
             require(memberId.isNotBlank() && from < until)
-            val owned = medications.filter { it.memberId == memberId }.sortedBy { it.name }
+            val owned = medications.filter { it.memberId == memberId }
             val ids = owned.map { it.id }.toSet()
+            val logs = doses.filter {
+                it.medicationId in ids && it.dayStart >= from.toEpochMilli() && it.dayStart < until.toEpochMilli()
+            }
+            val loggedIds = logs.map { it.medicationId }.toSet()
+            // Show current medications first. A removed item belongs only in
+            // reports covering one of its logs, without implying a past dose.
+            val relevant = owned.filter { it.discontinuedAt == null || it.id in loggedIds }
+                .sortedWith(compareBy({ it.discontinuedAt != null }, { it.name }))
             return VisitSummary(
                 memberName, from, until, guideline,
                 readings.filter { it.memberId == memberId && it.timestamp >= from && it.timestamp < until }
                     .sortedBy { it.timestamp },
-                owned,
-                doses.filter { it.medicationId in ids && it.dayStart >= from.toEpochMilli() && it.dayStart < until.toEpochMilli() },
+                relevant,
+                logs,
             )
         }
     }

@@ -154,8 +154,22 @@ interface DietDao {
 
 @Dao
 interface MedicationDoseDao {
+    /** Import may restore logs for schedules that have ended or been removed. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(dose: MedicationDoseEntity)
+
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM medication_schedule s JOIN medication m ON m.id = s.medicationId " +
+            "WHERE s.id = :scheduleId AND m.id = :medicationId AND s.enabled = 1 AND m.discontinuedAt IS NULL)"
+    )
+    suspend fun isScheduled(medicationId: String, scheduleId: String): Boolean
+
+    /** Ignore a stale UI toggle or notification tap, even if it races with removal. */
+    @Transaction
+    suspend fun upsertIfScheduled(dose: MedicationDoseEntity) {
+        val scheduleId = dose.scheduleId ?: return
+        if (isScheduled(dose.medicationId, scheduleId)) upsert(dose)
+    }
 
     @Query("SELECT * FROM medication_dose WHERE dayStart = :dayStart ORDER BY scheduledHour ASC, scheduledMinute ASC")
     fun observeForDay(dayStart: Long): Flow<List<MedicationDoseEntity>>
@@ -168,11 +182,11 @@ interface MedicationDoseDao {
 
     @Query(
         """
-        SELECT COUNT(*) FROM medication_dose
-         WHERE dayStart >= :from AND dayStart < :to AND taken = 1
+        SELECT COUNT(*) FROM medication_dose d JOIN medication m ON m.id = d.medicationId
+         WHERE m.memberId = :memberId AND d.dayStart >= :from AND d.dayStart < :to AND d.taken = 1
         """
     )
-    suspend fun countTakenInRange(from: Long, to: Long): Int
+    suspend fun countTakenInRange(memberId: String, from: Long, to: Long): Int
 
     /**
      * Bulk read used by the cross-device sync source. Ordered by dayStart so

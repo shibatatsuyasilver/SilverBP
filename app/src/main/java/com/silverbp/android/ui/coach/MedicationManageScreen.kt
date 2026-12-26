@@ -36,13 +36,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.silverbp.android.R
-import com.silverbp.android.coach.MedicationReminderScheduler
 import com.silverbp.android.core.db.MedicationEntity
 import com.silverbp.android.core.db.MedicationKind
 import com.silverbp.android.core.db.MedicationScheduleEntity
@@ -56,7 +54,7 @@ import com.silverbp.android.ui.theme.ForgePrimary
 import kotlinx.coroutines.launch
 
 /**
- * Lists every saved medication / supplement grouped by [MedicationKind].
+ * Lists active medications and supplements grouped by [MedicationKind].
  * Entry point from [CoachLogMedicationScreen]'s top-bar Manage action.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,7 +66,6 @@ fun MedicationManageScreen(
 ) {
     val medicationRepo = remember { ServiceLocator.medicationRepository }
     val currentMemberStore = remember { ServiceLocator.currentMemberStore }
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     val currentMemberId by currentMemberStore.flow.collectAsStateWithLifecycle(initialValue = "")
@@ -80,7 +77,7 @@ fun MedicationManageScreen(
     }.collectAsStateWithLifecycle(initialValue = emptyList())
     val schedulesByMed = remember(schedules) { schedules.groupBy { it.medicationId } }
 
-    var pendingDelete by remember { mutableStateOf<MedicationEntity?>(null) }
+    var pendingDelete by remember(currentMemberId) { mutableStateOf<MedicationEntity?>(null) }
 
     Scaffold(
         topBar = {
@@ -183,13 +180,8 @@ fun MedicationManageScreen(
             confirmButton = {
                 TextButton(onClick = {
                     pendingDelete = null
-                    scope.launch {
-                        // Cancel queued workers BEFORE the FK CASCADE wipes
-                        // schedule rows so we still know what to cancel.
-                        MedicationReminderScheduler.cancelForMedication(context, target.id)
-                        medicationRepo.delete(target.id)
-                    }
-                }) { Text(stringResource(R.string.delete)) }
+                    scope.launch { medicationRepo.delete(target.id) }
+                }) { Text(stringResource(R.string.medication_remove)) }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }) {
@@ -293,7 +285,7 @@ private fun MedicationRow(
         IconButton(onClick = onDelete) {
             Icon(
                 Icons.Filled.Delete,
-                contentDescription = stringResource(R.string.delete),
+                contentDescription = stringResource(R.string.medication_remove),
             )
         }
     }

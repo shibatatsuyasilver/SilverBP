@@ -350,7 +350,7 @@
     <string name="coach_log_sleep_duration">Sleep duration (hours)</string>
     <string name="coach_log_medication_taken">Taken</string>
     <string name="coach_log_medication_skipped">Skipped</string>
-    <string name="coach_log_medication_empty">No medications saved yet. Tap Manage to add medications and supplements with reminder schedules.</string>
+    <string name="coach_log_medication_empty">Your medication list is empty. Add a medication or supplement to set up reminders.</string>
 
     <!-- Medication management -->
     <string name="medication_manage_title">Manage medications</string>
@@ -368,13 +368,14 @@
     <string name="medication_no_schedules">No schedules — add one to enable reminders.</string>
     <string name="medication_section_medications">Medications</string>
     <string name="medication_section_supplements">Supplements</string>
-    <string name="medication_delete_confirm_title">Delete this item?</string>
-    <string name="medication_delete_confirm_msg">Reminders will stop. Past adherence history is preserved.</string>
+    <string name="medication_remove">Remove</string>
+    <string name="medication_delete_confirm_title">Remove this item from your list?</string>
+    <string name="medication_delete_confirm_msg">Reminders will stop. Your past dose logs will be kept.</string>
     <string name="medication_save">Save</string>
     <string name="medication_enabled">Enabled</string>
     <string name="medication_remove_schedule">Remove schedule</string>
     <string name="medication_summary_no_days">No days selected</string>
-    <string name="medication_manage_empty">No medications or supplements yet.</string>
+    <string name="medication_manage_empty">No medications or supplements on your list.</string>
 
     <string name="medication_log_no_today_doses">No doses scheduled for today.</string>
     <string name="medication_action_taken">Mark as taken</string>

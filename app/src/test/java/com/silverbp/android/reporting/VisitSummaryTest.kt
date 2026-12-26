@@ -44,6 +44,25 @@ class VisitSummaryTest {
     }
 
     @Test
+    fun `removed items show only the selected members logs within the requested period`() {
+        val removed = medication("past").copy(discontinuedAt = until.toEpochMilli(), dose = "last dose")
+        val logs = listOf(dose("past", from), dose("past", from.plusSeconds(86_400), taken = false))
+        val report = summary(
+            medications = listOf(
+                removed, medication("today"), removed.copy(id = "empty", name = "Outside"),
+                removed.copy(id = "other", name = "Other", memberId = "b"),
+            ),
+            doses = logs + listOf(dose("empty", until), dose("other", from)),
+        )
+        assertEquals(listOf("today", "past"), report.medications.map { it.id })
+        assertEquals(logs, report.doses)
+        val english = report.text(true, ZoneOffset.UTC)
+        assertTrue(english.contains("Medicine past (removed) · taken 1/2 logged"))
+        assertFalse(english.contains("last dose"))
+        assertTrue(report.text(false, ZoneOffset.UTC).contains("（已移除） · 已服 1/2 筆紀錄"))
+    }
+
+    @Test
     fun `trend uses time halves and actual mean rather than sample count halves`() {
         val report = summary(listOf(reading(from, 110), reading(from.plusSeconds(60), 120), reading(from.plusSeconds(120), 130), reading(until.minusSeconds(60), 140)))
         assertEquals(3, report.earlier.size)

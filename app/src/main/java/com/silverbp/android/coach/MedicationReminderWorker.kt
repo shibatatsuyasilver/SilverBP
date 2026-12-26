@@ -15,8 +15,8 @@ import com.silverbp.android.di.ServiceLocator
  *
  * Medication reminders are independent of the Coach master toggle — they fire
  * whenever an enabled schedule exists, even with Coach turned off (a BP app's
- * core feature). Resilience: a stale schedule (deleted while the worker was
- * queued) returns `success` without notifying.
+ * core feature). Deleted or disabled schedules and discontinued medications
+ * return `success` without notifying or re-enqueuing.
  */
 class MedicationReminderWorker(
     appContext: Context,
@@ -28,22 +28,25 @@ class MedicationReminderWorker(
             ?: return Result.success()
 
         return runCatching {
-            val schedule = ServiceLocator.database.medicationScheduleDao().findById(scheduleId)
-                ?: return@runCatching Result.success()
-            if (!schedule.enabled) return@runCatching Result.success()
-            val med = ServiceLocator.database.medicationDao().findById(schedule.medicationId)
-                ?: return@runCatching Result.success()
+            val db = ServiceLocator.database
+            val schedule = db.medicationScheduleDao().findById(scheduleId)
+            val med = schedule?.let { db.medicationDao().findById(it.medicationId) }
+            if (schedule == null || med == null || !MedicationReminderScheduler.canRemind(schedule, med)) {
+                CoachNotifier.cancelMedicationReminder(applicationContext, scheduleId)
+                return@runCatching Result.success()
+            }
 
             // Resolve the owning member so a non-owner family member's medication
             // is addressed by name (v18). A missing member row falls back to the
             // owner's unchanged copy; a blank displayName uses the "Me" string.
-            val memberRow = ServiceLocator.database.medicationDoseDao()
+            val memberRow = db.medicationDoseDao()
                 .memberForMedication(med.id)
             val ownerMedication = memberRow?.isOwner ?: true
             val memberName = memberRow?.displayName
                 ?.ifBlank { applicationContext.getString(R.string.member_me) }
                 .orEmpty()
 
+            if (isStopped) return@runCatching Result.success()
             CoachNotifier.postMedicationReminder(
                 applicationContext,
                 med,

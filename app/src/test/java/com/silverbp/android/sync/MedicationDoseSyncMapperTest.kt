@@ -98,12 +98,14 @@ class MedicationDoseSyncMapperTest {
         hlcUpdatedAt = "0".repeat(32),
     )
 
-    private class FakeDoseDao : MedicationDoseDao {
+    internal class FakeDoseDao : MedicationDoseDao {
         val rows = linkedMapOf<String, MedicationDoseEntity>()
 
         override suspend fun upsert(dose: MedicationDoseEntity) {
             rows[dose.id] = dose
         }
+
+        override suspend fun isScheduled(medicationId: String, scheduleId: String): Boolean = false
 
         override fun observeForDay(dayStart: Long): Flow<List<MedicationDoseEntity>> =
             flowOf(rows.values.filter { it.dayStart == dayStart })
@@ -114,7 +116,7 @@ class MedicationDoseSyncMapperTest {
         override fun observeForRange(from: Long, to: Long): Flow<List<MedicationDoseEntity>> =
             flowOf(rows.values.filter { it.dayStart >= from && it.dayStart < to })
 
-        override suspend fun countTakenInRange(from: Long, to: Long): Int =
+        override suspend fun countTakenInRange(memberId: String, from: Long, to: Long): Int =
             rows.values.count { it.dayStart >= from && it.dayStart < to && it.taken }
 
         override suspend fun all(): List<MedicationDoseEntity> = rows.values.toList()

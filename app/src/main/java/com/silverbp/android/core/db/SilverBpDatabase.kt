@@ -84,7 +84,7 @@ abstract class SilverBpDatabase : RoomDatabase() {
     abstract fun careGrantDao(): CareGrantDao
 
     companion object {
-        const val VERSION = 23
+        const val VERSION = 24
         const val DB_NAME = "silverbp.db"
         private const val TAG = "SilverBpDatabase"
 
@@ -152,6 +152,7 @@ abstract class SilverBpDatabase : RoomDatabase() {
                 MIGRATION_20_21,
                 MIGRATION_21_22,
                 MIGRATION_22_23,
+                MIGRATION_23_24,
             )
 
             // At-rest encryption is opt-in. The marker lives in the Keystore-
@@ -1200,5 +1201,13 @@ internal val MIGRATION_21_22: Migration = object : Migration(21, 22) {
             "CREATE INDEX IF NOT EXISTS `index_reading_tag_tagId` " +
                 "ON `reading_tag` (`tagId`)"
         )
+    }
+}
+
+/** v23 → v24: existing medications remain active, with schedules and dose history intact. */
+internal val MIGRATION_23_24: Migration = object : Migration(23, 24) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `medication` ADD COLUMN `discontinuedAt` INTEGER")
+        db.execSQL("ALTER TABLE `medication_schedule` ADD COLUMN `endedAt` INTEGER")
     }
 }

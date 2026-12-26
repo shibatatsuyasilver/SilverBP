@@ -133,10 +133,7 @@ class CoachEngine(
         val dietRows = coachRepo.dietRange(sevenDaysAgo.toEpochMilli(), now.toEpochMilli())
         val sodiumDaysOver = dietRows.count { it.sodiumLevelRaw == "high" }
 
-        val medAdherence = coachRepo.medicationAdherence(
-            sevenDaysAgo.toEpochMilli(),
-            now.toEpochMilli(),
-        )
+        val medAdherence = coachRepo.medicationAdherence(ownerId, now, zone)
 
         return WeeklyReport(
             weekStartMillis = currentWeekStart().atStartOfDay(zone).toInstant().toEpochMilli(),

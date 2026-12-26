@@ -1,11 +1,14 @@
 package com.silverbp.android.coach
 
 import android.content.Context
+import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import com.silverbp.android.core.db.MedicationEntity
+import com.silverbp.android.core.db.MedicationScheduleEntity
 import com.silverbp.android.di.ServiceLocator
 import java.time.LocalTime
 import java.time.ZoneId
@@ -29,6 +32,11 @@ object MedicationReminderScheduler {
     private const val UNIQUE_PREFIX = "silverbp.med."
 
     fun uniqueNameFor(scheduleId: String): String = "$UNIQUE_PREFIX$scheduleId"
+
+    // A queued worker or a legacy sync payload can outlive the active prescription.
+    internal fun canRemind(schedule: MedicationScheduleEntity, medication: MedicationEntity?): Boolean =
+        schedule.enabled && schedule.endedAt == null &&
+            medication != null && medication.id == schedule.medicationId && medication.discontinuedAt == null
 
     /**
      * Compute the millis-since-epoch of the next occurrence of (mask, hour,
@@ -65,9 +73,10 @@ object MedicationReminderScheduler {
      * the row from the DB so callers don't have to pass the entity.
      */
     suspend fun scheduleOne(context: Context, scheduleId: String) {
-        val s = ServiceLocator.database.medicationScheduleDao().findById(scheduleId)
+        val db = ServiceLocator.database
+        val s = db.medicationScheduleDao().findById(scheduleId)
             ?: run { cancelForSchedule(context, scheduleId); return }
-        if (!s.enabled) {
+        if (!canRemind(s, db.medicationDao().findById(s.medicationId))) {
             cancelForSchedule(context, scheduleId); return
         }
         val nextMillis = nextFiringMillis(s.daysOfWeekMask, s.hour, s.minute)
@@ -93,13 +102,18 @@ object MedicationReminderScheduler {
     }
 
     fun cancelForSchedule(context: Context, scheduleId: String) {
-        WorkManager.getInstance(context).cancelUniqueWork(uniqueNameFor(scheduleId))
+        // Removal/restore has already committed. A queued worker re-checks Room before posting.
+        try {
+            WorkManager.getInstance(context).cancelUniqueWork(uniqueNameFor(scheduleId))
+        } catch (_: RuntimeException) {
+            Log.w("MedReminderScheduler", "Could not cancel reminder work")
+        }
+        CoachNotifier.cancelMedicationReminder(context, scheduleId)
     }
 
     suspend fun cancelForMedication(context: Context, medicationId: String) {
         val rows = ServiceLocator.database.medicationScheduleDao().forMedication(medicationId)
-        val wm = WorkManager.getInstance(context)
-        for (row in rows) wm.cancelUniqueWork(uniqueNameFor(row.id))
+        for (row in rows) cancelForSchedule(context, row.id)
     }
 
     /** Edit-save flow: cancel old workers and re-enqueue from current rows. */

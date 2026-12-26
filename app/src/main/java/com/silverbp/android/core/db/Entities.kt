@@ -74,6 +74,8 @@ data class MedicationEntity(
      * / dose rows inherit ownership via FK rather than storing it redundantly.
      */
     val memberId: String = "",
+    /** Removal time in epoch milliseconds. Null while active. Keep the row for dose history. */
+    val discontinuedAt: Long? = null,
 )
 
 object MedicationKind {
@@ -102,7 +104,15 @@ data class MedicationScheduleEntity(
     val minute: Int,
     val enabled: Boolean,
     val hlcUpdatedAt: String = "0",
-)
+    /** Epoch ms when removal ended an enabled schedule. Previously disabled schedules stay null. */
+    val endedAt: Long? = null,
+) {
+    fun discontinued(at: Long, hlc: String?): MedicationScheduleEntity = copy(
+        enabled = false,
+        endedAt = if (enabled) at else endedAt,
+        hlcUpdatedAt = hlc ?: hlcUpdatedAt,
+    )
+}
 
 @Entity(tableName = "tag")
 data class TagEntity(

@@ -30,9 +30,9 @@ class Migration22To23Test {
                 assertTrue(names.containsAll(listOf("index_care_grant_peerDeviceId", "index_care_grant_memberId")))
             }
         }
-        // Open with the generated Room implementation, validating the hand-checked export hash too.
+        // Reopen the migrated database with the current Room implementation.
         val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), SilverBpDatabase::class.java, name)
-            .addMigrations(MIGRATION_22_23).build()
+            .addMigrations(MIGRATION_23_24).build()
         try {
             val row = CareGrantEntity("g", null, "owner", "{}", false, false, "0", null)
             db.careGrantDao().upsert(row)
