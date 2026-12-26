@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.silverbp.android.R
 import com.silverbp.android.core.time.localDayFlow
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.nutrition.FoodLog
@@ -20,6 +21,9 @@ import com.silverbp.android.recognition.NutritionRecognizerFactory
 import com.silverbp.android.recognition.recognitionReadinessFlow
 import com.silverbp.android.recognition.decodeUriWithExif
 import com.silverbp.android.settings.UserSettingsRepository
+import com.silverbp.android.ui.capture.PhotoConsent
+import com.silverbp.android.ui.capture.photoError
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -64,9 +68,7 @@ sealed interface NutritionCapturePhase {
     data class Error(val message: String) : NutritionCapturePhase
 
     /**
-     * No usable food-recognition backend: the on-device model isn't downloaded
-     * and no cloud API key is set. The UI prompts to download the model or set
-     * up cloud, rather than silently dropping to manual entry.
+     * The selected local backend cannot analyze food. Offer setup or manual entry.
      */
     data object NeedsModel : NutritionCapturePhase
 
@@ -104,6 +106,7 @@ class NutritionViewModel(
      * show the download/loading banner for a not-yet-ready local model.
      */
     val readiness = recognitionReadinessFlow(viewModelScope)
+    internal val photoConsent = PhotoConsent<Bitmap>(settings.flow)
 
     fun resetCapture() { _capturePhase.value = NutritionCapturePhase.Idle }
 
@@ -123,9 +126,15 @@ class NutritionViewModel(
     fun analyzeBitmap(bitmap: Bitmap, onReady: () -> Unit) {
         viewModelScope.launch {
             _capturePhase.value = NutritionCapturePhase.Analyzing
-            val photoName = withContext(Dispatchers.IO) { runCatching { writePhoto(bitmap) }.getOrNull() }
+            var photoName: String? = null
             try {
-                val recognizer = NutritionRecognizerFactory.current()
+                val recognizer = photoConsent.recognizer(bitmap, NutritionRecognizerFactory::forSettings) {
+                    it.isReady()
+                } ?: run {
+                    resetCapture()
+                    return@launch
+                }
+                photoName = withContext(Dispatchers.IO) { runCatching { writePhoto(bitmap) }.getOrNull() }
                 if (recognizer.isReady()) {
                     val downsized = withContext(Dispatchers.Default) { downsample(bitmap, MAX_DIM) }
                     val extracted = recognizer.analyze(downsized)
@@ -140,8 +149,7 @@ class NutritionViewModel(
                     _capturePhase.value = NutritionCapturePhase.Idle
                     onReady()
                 } else if (recognizer is NotConfiguredNutritionRecognizer) {
-                    // No on-device model downloaded and no cloud key — prompt the
-                    // user to set one up instead of silently dropping to manual.
+                    NutritionDraftHolder.put(manualDraft(photoName))
                     _capturePhase.value = NutritionCapturePhase.NeedsModel
                 } else {
                     // Backend is configured but the on-device engine is still
@@ -151,11 +159,13 @@ class NutritionViewModel(
                     NutritionDraftHolder.put(manualDraft(photoName))
                     _capturePhase.value = NutritionCapturePhase.ModelLoading
                 }
-            } catch (t: Throwable) {
-                // Analysis failed — still let the user log it manually with the photo.
-                android.util.Log.w("NutritionVM", "analyze failed")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
                 NutritionDraftHolder.put(manualDraft(photoName))
-                _capturePhase.value = NutritionCapturePhase.Error(t.message ?: "analysis failed")
+                _capturePhase.value = NutritionCapturePhase.Error(
+                    appContext.photoError(e, R.string.nutrition_analyze_failed),
+                )
             }
         }
     }
@@ -166,7 +176,7 @@ class NutritionViewModel(
             _capturePhase.value = NutritionCapturePhase.Analyzing
             val bmp = withContext(Dispatchers.IO) { decodeUriWithExif(appContext, uri) }
             if (bmp == null) {
-                _capturePhase.value = NutritionCapturePhase.Error("cannot load image")
+                _capturePhase.value = NutritionCapturePhase.Error(appContext.getString(R.string.capture_err_load_photo))
                 return@launch
             }
             analyzeBitmap(bmp, onReady)

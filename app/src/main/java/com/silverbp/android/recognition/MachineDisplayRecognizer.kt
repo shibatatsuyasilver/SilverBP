@@ -49,15 +49,17 @@ class AICoreMachineRecognizer : MachineDisplayRecognizer {
  * Uses the same backend choice as BP / nutrition so users configure it once.
  */
 object MachineDisplayRecognizerFactory {
-    suspend fun current(): MachineDisplayRecognizer {
-        val s: UserSettings = ServiceLocator.userSettings.flow.first()
-        return when (s.recognitionBackend) {
+    suspend fun current(): MachineDisplayRecognizer = forSettings(ServiceLocator.userSettings.flow.first())
+
+    fun forSettings(settings: UserSettings): MachineDisplayRecognizer =
+        when (settings.recognitionBackend) {
+            RecognitionBackend.OpenAI, RecognitionBackend.Anthropic ->
+                NativeCloudClient(settings).machineRecognizer()
             RecognitionBackend.Cloud -> GeminiCloudMachineRecognizer(
-                apiKey = s.geminiApiKey,
-                modelId = s.geminiModel.ifBlank { GeminiCloudRecognizer.DEFAULT_MODEL },
+                apiKey = settings.geminiApiKey,
+                modelId = settings.geminiModel.ifBlank { GeminiCloudRecognizer.DEFAULT_MODEL },
             )
             RecognitionBackend.Local -> GemmaLocalMachineRecognizer()
             RecognitionBackend.AICore -> AICoreMachineRecognizer()
         }
-    }
 }

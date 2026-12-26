@@ -42,24 +42,31 @@ class HealthContextSettingsSyncTest {
         }
     }
 
-    @Test fun policiesRoundTripThroughPreviewAndSingleRecordSyncIncludingLegacySwitch() = runBlocking {
+    @Test fun policiesRoundTripThroughPreviewAndSyncButAutomaticSendingStaysLocal() = runBlocking {
         val source = Store(
             CHAT_HEALTH_POLICY to KvValue.T(chat.encode()),
             COACH_HEALTH_POLICY to KvValue.T(coach.encode()),
         )
         val records = source.mapper.snapshotRecords(clock)
+        val coaching = records.single { it.pk == COACH_HEALTH_POLICY }
+        assertEquals(SyncValue.Text(coach.copy(reviewBeforeSend = true).encode()), coaching.payload[2])
+        // An older exporter can still send the automatic-send flag.
+        val legacy = records.map {
+            if (it.pk == COACH_HEALTH_POLICY) it.copy(payload = it.payload + (2 to SyncValue.Text(coach.encode())))
+            else it
+        }
         val restored = Store()
-        val plan = restored.mapper.planRestore(records.asSequence())
+        val plan = restored.mapper.planRestore(legacy.asSequence())
         assertTrue(restored.values.isEmpty())
         assertEquals(setOf(CHAT_HEALTH_POLICY, COACH_HEALTH_POLICY, CHAT_INCLUDE_RECORDS), plan.changes.keys)
         assertEquals(mapOf(RestoreDecision.Insert to 3), plan.counts)
         restored.mapper.applyRestore(plan)
         assertEquals(chat, restored.read(HealthContextScope.Chat))
-        assertEquals(coach, restored.read(HealthContextScope.Coach))
+        assertEquals(coach.copy(reviewBeforeSend = true), restored.read(HealthContextScope.Coach))
         assertEquals(KvValue.B(true), restored.values[CHAT_INCLUDE_RECORDS])
         assertEquals(0, restored.mapper.planRestore(records.asSequence()).changeCount)
         val synced = Store()
-        records.reversed().forEach { synced.mapper.apply(it) }
+        legacy.reversed().forEach { synced.mapper.apply(it) }
         assertEquals(restored.values, synced.values)
     }
 

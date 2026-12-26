@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.silverbp.android.BuildConfig
 import com.silverbp.android.R
+import com.silverbp.android.chat.chatOptional
 import com.silverbp.android.core.WeightReading
 import com.silverbp.android.core.WeightSource
 import com.silverbp.android.core.WeightUnit
@@ -116,6 +117,7 @@ fun OnboardingNicknameScreen(
     var nickname by rememberSaveable { mutableStateOf("") }
     var consentChecked by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var consentError by remember { mutableStateOf(false) }
     // Health-profile inputs (step 3). All optional; null → nothing written. Picked
     // from range-constrained wheels, so out-of-range values can't be entered.
     var birthYear by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -192,11 +194,31 @@ fun OnboardingNicknameScreen(
         }
     }
 
+    fun acceptPolicy() {
+        if (saving || !consentChecked) return
+        saving = true
+        consentError = false
+        scope.launch {
+            // A policy update must not re-run setup or overwrite an existing profile.
+            val returning = chatOptional {
+                val onboarded = repo.flow.first().didOnboard
+                if (onboarded) repo.setAcceptedPolicyVersion(CURRENT_PRIVACY_POLICY_VERSION)
+                onboarded
+            }
+            saving = false
+            when (returning) {
+                null -> consentError = true
+                true -> onCompleted()
+                false -> step = 1
+            }
+        }
+    }
+
     fun finish() {
         if (saving) return
         saving = true
         scope.launch {
-            runCatching {
+            val saved = chatOptional {
                 repo.setUserNickname(nickname)
                 primaryGoal?.let { repo.setPrimaryGoal(it) }
                 experience?.let { repo.setExperienceLevel(it) }
@@ -205,7 +227,11 @@ fun OnboardingNicknameScreen(
                 repo.setAcceptedPolicyVersion(CURRENT_PRIVACY_POLICY_VERSION)
                 repo.setDidOnboard(true)
             }
-            onCompleted()
+            if (saved != null) onCompleted() else {
+                saving = false
+                consentError = true
+                step = 0
+            }
         }
     }
 
@@ -220,7 +246,9 @@ fun OnboardingNicknameScreen(
                 0 -> ConsentStep(
                     consentChecked = consentChecked,
                     onConsentChange = { consentChecked = it },
-                    onContinue = { step = 1 },
+                    saving = saving,
+                    saveFailed = consentError,
+                    onContinue = ::acceptPolicy,
                 )
                 1 -> NotificationsStep(
                     onContinue = { step = 2 },
@@ -289,6 +317,8 @@ fun OnboardingNicknameScreen(
 private fun ConsentStep(
     consentChecked: Boolean,
     onConsentChange: (Boolean) -> Unit,
+    saving: Boolean,
+    saveFailed: Boolean,
     onContinue: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -329,13 +359,14 @@ private fun ConsentStep(
             SwitchListRow(
                 title = stringResource(R.string.onboarding_accept),
                 checked = consentChecked,
-                onCheckedChange = onConsentChange,
+                onCheckedChange = { if (!saving) onConsentChange(it) },
             )
+            if (saveFailed) Text(stringResource(R.string.ai_data_save_error), color = MaterialTheme.colorScheme.error)
         }
         ExpressivePrimaryButton(
             text = stringResource(R.string.onboarding_continue),
             onClick = onContinue,
-            enabled = consentChecked,
+            enabled = consentChecked && !saving,
             fillWidth = true,
             icon = Icons.AutoMirrored.Filled.ArrowForward,
         )

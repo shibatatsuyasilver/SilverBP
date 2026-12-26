@@ -83,6 +83,7 @@ import com.silverbp.android.settings.AppThemeMode
 import com.silverbp.android.settings.LocaleHelper
 import com.silverbp.android.ui.chat.HealthContextBadge
 import com.silverbp.android.ui.chat.HealthContextReviewSheet
+import com.silverbp.android.ui.chat.backendLabel
 import com.silverbp.android.ui.coach.formatTime
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressiveFilterChip
@@ -141,7 +142,7 @@ fun SettingsScreen(
             initialPolicy = state.healthPolicy(selected),
             onDismiss = { editingPolicy = null },
             onConfirm = { preview, _ ->
-                vm.setHealthContextPolicy(selected, preview.policy)
+                vm.setHealthContextPolicy(selected, preview.policy, preview.backend)
                 editingPolicy = null
             },
         )
@@ -346,13 +347,16 @@ fun SettingsScreen(
                     onCheckedChange = vm::setEnableCoach,
                 )
                 if (state.enableCoach) {
-                    SettingsDivider()
-                    SwitchListRow(
-                        title = stringResource(R.string.training_ai_cloud_consent),
-                        subtitle = stringResource(R.string.training_ai_cloud_disclosure),
-                        checked = state.trainingCloudConsent,
-                        onCheckedChange = vm::setTrainingCloudConsent,
-                    )
+                    val provider = state.recognitionBackend
+                    if (provider.isCloud) {
+                        SettingsDivider()
+                        SwitchListRow(
+                            title = stringResource(R.string.training_ai_cloud_consent, backendLabel(provider)),
+                            subtitle = stringResource(R.string.training_ai_cloud_disclosure),
+                            checked = state.trainingCloudConsent,
+                            onCheckedChange = { vm.setTrainingCloudConsent(it, provider) },
+                        )
+                    }
                     SettingsDivider()
                     SleepTrackingRow(
                         enabled = state.sleepTrackingEnabled,

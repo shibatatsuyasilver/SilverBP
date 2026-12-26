@@ -68,10 +68,11 @@ class ChatViewModelTest {
             repo = ChatRepository(dao, cache.root),
             modelStatus = ModelLoadStatus().apply { set(ModelLoadPhase.Ready) },
             settings = saved,
-            savePolicy = {
+            savePolicy = { choice, backend ->
+                check(backend == saved.value.recognitionBackend)
                 if (failWrite) error("private input")
-                writes.add(it)
-                saved.value = saved.value.copy(chatHealthPolicy = it)
+                writes.add(choice)
+                saved.value = saved.value.copy(chatHealthPolicy = choice)
             },
             isPremium = { true },
             recordsContextBuilder = { approved, route ->
@@ -291,5 +292,44 @@ class ChatViewModelTest {
         vm.confirmReview(preview(), remember = false)
         runCurrent()
         assertTrue(calls.last().none { it.imagePath != null })
+    }
+
+    @Test fun newCloudChatUsesOnlyReviewedDataAndNeverTransfersHistoryOrApprovals() = runTest {
+        start(backend = RecognitionBackend.OpenAI)
+        val image = File(cache.root, "chat-images/01234567-89ab-cdef-0123-456789abcdef.jpg")
+        image.parentFile!!.mkdirs()
+        image.writeText("test")
+        vm.stageImage(image.absolutePath)
+        vm.send("First question?")
+        val first = preview(defaults.copy(categories = setOf(HealthCategory.Weight)))
+        assertTrue(first.isCloud)
+        assertEquals(RecognitionBackend.OpenAI, first.backend)
+        assertTrue(calls.isEmpty())
+        vm.confirmReview(first, remember = false)
+        runCurrent()
+        assertEquals(listOf("persona\n\nweight-1", "First question?"), calls.single().map { it.text })
+        assertEquals(image.canonicalPath, calls.single().last().imagePath)
+        val session = vm.ui.value.sessionId!!
+        assertEquals("First question", dao.getSession(session)?.title)
+
+        vm.send("Second")
+        val stale = preview()
+        saved.value = saved.value.copy(recognitionBackend = RecognitionBackend.Anthropic)
+        runCurrent()
+        vm.confirmReview(stale, remember = true)
+        assertNull(vm.ui.value.review)
+        assertTrue(writes.isEmpty())
+        vm.send("Second")
+        val fresh = preview(first.policy)
+        assertTrue(fresh.isCloud)
+        assertEquals(RecognitionBackend.Anthropic, fresh.backend)
+        vm.confirmReview(fresh, remember = false)
+        runCurrent()
+        assertEquals(listOf(RecognitionBackend.OpenAI, RecognitionBackend.Anthropic), backends)
+        assertEquals(listOf("persona\n\nweight-3", "Second"), calls.last().map { it.text })
+        assertTrue(calls.last().all { it.imagePath == null })
+        assertEquals("First question", dao.getSession(session)?.title)
+        assertFalse(first.toString().contains("weight-1"))
+        assertFalse(calls.first().toString().contains("persona"))
     }
 }

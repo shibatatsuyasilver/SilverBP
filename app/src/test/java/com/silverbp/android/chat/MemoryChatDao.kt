@@ -17,7 +17,9 @@ internal class MemoryChatDao : ChatDao {
         if (sessions.put(session.id, session) != null) rows.removeAll { it.sessionId == session.id }
     }
     override suspend fun touchSession(id: String, updatedAt: Long) = Unit
-    override suspend fun updateTitle(id: String, title: String, updatedAt: Long) = Unit
+    override suspend fun updateTitle(id: String, title: String, updatedAt: Long) {
+        sessions[id] = sessions.getValue(id).copy(title = title, updatedAt = updatedAt)
+    }
     override suspend fun deleteSession(id: String) { rows.removeAll { it.sessionId == id }; afterDelete() }
     override suspend fun imagePathsFor(sessionId: String) = rows.filter { it.sessionId == sessionId }.mapNotNull { it.imagePath }
     override suspend fun imagePathForMessage(id: String) = rows.firstOrNull { it.id == id }?.imagePath

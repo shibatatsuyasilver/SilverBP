@@ -1,6 +1,7 @@
 package com.silverbp.android.recognition.chat
 
 import com.silverbp.android.di.ServiceLocator
+import com.silverbp.android.recognition.NativeCloudClient
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.settings.UserSettings
 import kotlinx.coroutines.flow.first
@@ -10,7 +11,7 @@ import kotlinx.coroutines.flow.first
  * Re-reads settings on every call so backend toggles in Settings take effect
  * on the next user turn — same UX as OCR.
  *
- * Cloud chat does NOT reuse [UserSettings.geminiModel]. That field is the
+ * Gemini chat does NOT reuse [UserSettings.geminiModel]. That field is the
  * model the user picked for OCR — Gemma cloud (e.g. `gemma-4-31b-it`)
  * works for structured JSON extraction but produces verbose CoT-style chat
  * replies that no amount of prompting reliably tames. We always pick
@@ -28,8 +29,12 @@ object ChatRecognizerFactory {
     fun forSettings(
         settings: UserSettings,
         backend: RecognitionBackend = settings.recognitionBackend,
-    ): ChatRecognizer =
-        when (backend) {
+    ): ChatRecognizer {
+        // The only override is Nano's on-device weekly report via Gemma.
+        require(backend == settings.recognitionBackend ||
+            (backend == RecognitionBackend.Local && settings.recognitionBackend == RecognitionBackend.AICore))
+        return when (backend) {
+            RecognitionBackend.OpenAI, RecognitionBackend.Anthropic -> NativeCloudClient(settings).chatRecognizer()
             RecognitionBackend.Cloud -> GeminiCloudChatRecognizer(
                 apiKey = settings.geminiApiKey,
                 modelId = DEFAULT_CHAT_MODEL,
@@ -37,4 +42,5 @@ object ChatRecognizerFactory {
             RecognitionBackend.Local -> GemmaLocalChatRecognizer()
             RecognitionBackend.AICore -> AICoreChatRecognizer()
         }
+    }
 }

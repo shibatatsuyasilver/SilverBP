@@ -38,6 +38,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
 import com.silverbp.android.recognition.decodeFileWithExif
 import com.silverbp.android.ui.capture.CameraControls
+import com.silverbp.android.ui.capture.PhotoConsentDialog
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -60,6 +61,7 @@ fun MachineCaptureScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val capture by vm.capturePhase.collectAsStateWithLifecycle()
     val readiness by vm.readiness.collectAsStateWithLifecycle()
+    PhotoConsentDialog(vm.photoConsent)
 
     var hasPermission by remember {
         mutableStateOf(
@@ -117,7 +119,7 @@ fun MachineCaptureScreen(
             hasPermission = hasPermission,
             readiness = readiness,
             analyzing = if (capture is MachineCapturePhase.Analyzing) stringResource(R.string.machine_analyzing) else null,
-            error = if (capture is MachineCapturePhase.Error) stringResource(R.string.machine_analyze_failed) else null,
+            error = (capture as? MachineCapturePhase.Error)?.message,
             guidance = stringResource(R.string.machine_capture_hint),
             icon = Icons.Filled.FitnessCenter,
             shutterLabel = stringResource(R.string.machine_capture_title),

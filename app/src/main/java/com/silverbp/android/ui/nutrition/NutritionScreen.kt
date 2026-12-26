@@ -72,8 +72,10 @@ import com.silverbp.android.nutrition.MealType
 import com.silverbp.android.nutrition.SodiumLevel
 import com.silverbp.android.recognition.ModelCatalog
 import com.silverbp.android.recognition.ModelLoadPhase
+import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.settings.BarcodeRegion
 import com.silverbp.android.settings.UserSettings
+import com.silverbp.android.ui.capture.PhotoConsentDialog
 import com.silverbp.android.ui.coach.components.GoalRing
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
@@ -107,6 +109,7 @@ fun NutritionScreen(
     val favorites by copyVm.favorites.collectAsStateWithLifecycle(initialValue = emptyList())
     val capture by vm.capturePhase.collectAsStateWithLifecycle()
     val readiness by vm.readiness.collectAsStateWithLifecycle()
+    PhotoConsentDialog(vm.photoConsent)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -185,8 +188,8 @@ fun NutritionScreen(
                 // disable recognition until the model is fully downloaded and loaded.
                 if (readiness.showModelBanner) {
                     ModelLoadBanner(phase = readiness.phase)
-                    if (readiness.phase is ModelLoadPhase.Idle ||
-                        readiness.phase is ModelLoadPhase.Failed
+                    if (readiness.backend == RecognitionBackend.Local &&
+                        (readiness.phase is ModelLoadPhase.Idle || readiness.phase is ModelLoadPhase.Failed)
                     ) {
                         ExpressivePrimaryButton(
                             text = stringResource(R.string.nutrition_download_model_cta),
@@ -280,7 +283,7 @@ fun NutritionScreen(
                 }
             }
 
-            when (capture) {
+            when (val phase = capture) {
                 NutritionCapturePhase.Analyzing -> CaptureOverlay {
                     CircularProgressIndicator()
                     Spacer(Modifier.height(AppSpacing.itemGap))
@@ -288,7 +291,7 @@ fun NutritionScreen(
                 }
                 is NutritionCapturePhase.Error -> CaptureOverlay {
                     Text(
-                        stringResource(R.string.nutrition_analyze_failed),
+                        phase.message,
                         color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -313,42 +316,45 @@ fun NutritionScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.height(AppSpacing.tight))
+                    val nano = readiness.backend == RecognitionBackend.AICore
                     Text(
-                        stringResource(R.string.nutrition_needs_model_body),
+                        stringResource(if (nano) R.string.photo_nutrition_nano else R.string.nutrition_needs_model_body),
                         color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(AppSpacing.sectionGap))
                     // Progress while the model downloads / loads (reuses the banner).
-                    ModelLoadBanner(phase = modelPhase)
-                    when (modelPhase) {
-                        ModelLoadPhase.Ready -> {
-                            Text(
-                                stringResource(R.string.nutrition_model_ready_reselect),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            Spacer(Modifier.height(AppSpacing.itemGap))
-                            ExpressivePrimaryButton(
-                                text = stringResource(R.string.nutrition_done),
-                                onClick = { vm.resetCapture() },
-                            )
-                        }
-                        is ModelLoadPhase.Downloading, ModelLoadPhase.Loading -> Unit
-                        else -> {
-                            ExpressivePrimaryButton(
-                                text = stringResource(R.string.nutrition_download_model_cta),
-                                onClick = {
-                                    requestModelDownloadPermission {
-                                        cellularGate.request(
-                                            downloadSizeLabel,
-                                            onProceed = { allowMetered -> vm.downloadModel(allowMetered) },
-                                            onBlocked = {},
-                                        )
-                                    }
-                                },
-                            )
+                    if (!nano) {
+                        ModelLoadBanner(phase = modelPhase)
+                        when (modelPhase) {
+                            ModelLoadPhase.Ready -> {
+                                Text(
+                                    stringResource(R.string.nutrition_model_ready_reselect),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                Spacer(Modifier.height(AppSpacing.itemGap))
+                                ExpressivePrimaryButton(
+                                    text = stringResource(R.string.nutrition_done),
+                                    onClick = { vm.resetCapture() },
+                                )
+                            }
+                            is ModelLoadPhase.Downloading, ModelLoadPhase.Loading -> Unit
+                            else -> {
+                                ExpressivePrimaryButton(
+                                    text = stringResource(R.string.nutrition_download_model_cta),
+                                    onClick = {
+                                        requestModelDownloadPermission {
+                                            cellularGate.request(
+                                                downloadSizeLabel,
+                                                onProceed = { allowMetered -> vm.downloadModel(allowMetered) },
+                                                onBlocked = {},
+                                            )
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.height(AppSpacing.itemGap))

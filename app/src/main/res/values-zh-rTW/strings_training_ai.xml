@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="training_ai_cloud_consent">允許雲端訓練分析</string>
-    <string name="training_ai_cloud_disclosure">選用雲端 Gemini 並允許教練使用運動資料後，才會依您的要求傳送訓練程度、統計、費力與恢復趨勢、課表目標、替代方案或調整關鍵字給 Google。不傳送備註、位置、血壓讀值或 Health Connect 資料。僅限本裝置，隨時可關閉。</string>
+    <string name="training_ai_cloud_consent">允許訓練分析使用 %1$s</string>
+    <string name="training_ai_cloud_disclosure">允許教練使用運動資料後，才會依您的要求傳送訓練程度、統計、費力與恢復趨勢、課表目標、替代方案或調整關鍵字。不傳送備註、位置、血壓讀值或 Health Connect 資料。授權僅限本裝置，切換服務提供者後須重新授權。</string>
     <string name="training_ai_title">AI 分析</string>
     <string name="training_ai_reduce">這週減輕負擔</string>
     <string name="training_ai_return">逐步恢復運動習慣</string>

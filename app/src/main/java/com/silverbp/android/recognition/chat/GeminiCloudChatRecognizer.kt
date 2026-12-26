@@ -9,6 +9,8 @@ import com.silverbp.android.chat.ChatMessage
 import com.silverbp.android.recognition.GeminiContent
 import com.silverbp.android.recognition.GeminiInlineData
 import com.silverbp.android.recognition.GeminiPart
+import com.silverbp.android.recognition.NativeCloudClient
+import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.decodeFileWithExif
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -63,11 +65,12 @@ class GeminiCloudChatRecognizer(
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    override fun isReady(): Boolean = apiKey.isNotBlank()
+    override fun isReady(): Boolean = NativeCloudClient.isValidApiKey(apiKey, RecognitionBackend.Cloud) &&
+        NativeCloudClient.isValidModelId(modelId)
     override fun supportsImages(): Boolean = true
 
     override fun chat(messages: List<ChatMessage>): Flow<String> = flow {
-        require(apiKey.isNotBlank()) { "Gemini API key not set" }
+        require(isReady()) { "Invalid Gemini configuration" }
 
         val systemText = messages
             .filter { it.role == ChatMessage.Role.System }
@@ -301,7 +304,7 @@ class GeminiCloudChatRecognizer(
                     if (payloadJson == "[DONE]") break
                     if (payloadJson.isEmpty()) continue
                     // Malformed chunks are errors, not silently missing answer fragments.
-                    val parsed = json.decodeFromString<ChatStreamChunk>(payloadJson)
+                    val parsed = decodeChunk(payloadJson)
                     val text = parsed.text()
                     if (text.isNotEmpty()) {
                         collector.emit(text)
@@ -327,10 +330,17 @@ class GeminiCloudChatRecognizer(
             if (!response.isSuccessful) throw ChatHttpException(response.code)
             val raw = response.body?.readLimitedText().orEmpty()
             currentCoroutineContext().ensureActive()
-            val text = json.decodeFromString<ChatStreamChunk>(raw).text()
+            val text = decodeChunk(raw).text()
             if (text.isBlank()) throw SerializationException("Empty chat response")
             text
         }
+    }
+
+    // JSON diagnostics can quote the full response body.
+    private fun decodeChunk(raw: String): ChatStreamChunk = try {
+        json.decodeFromString<ChatStreamChunk>(raw)
+    } catch (_: IllegalArgumentException) {
+        throw SerializationException("Invalid chat response")
     }
 
     private fun inlineImagePart(path: String): GeminiPart? {
@@ -364,14 +374,14 @@ class GeminiCloudChatRecognizer(
 }
 
 @Serializable
-private data class ChatRequest(
+private class ChatRequest(
     val contents: List<GeminiContent>,
     @SerialName("system_instruction") val systemInstruction: GeminiContent? = null,
     val generationConfig: ChatGenConfig,
 )
 
 @Serializable
-private data class ChatGenConfig(
+private class ChatGenConfig(
     val temperature: Double,
     val topP: Double,
     val maxOutputTokens: Int,
@@ -384,7 +394,7 @@ private data class ThinkingConfig(
 )
 
 @Serializable
-private data class ChatStreamChunk(
+private class ChatStreamChunk(
     val candidates: List<ChatCandidate>? = null,
 ) {
     fun text(): String = candidates?.firstOrNull()?.content?.parts
@@ -392,9 +402,7 @@ private data class ChatStreamChunk(
 }
 
 @Serializable
-private data class ChatCandidate(
+private class ChatCandidate(
     val content: GeminiContent? = null,
     val finishReason: String? = null,
 )
-
-internal class ChatHttpException(val statusCode: Int) : Exception("Gemini HTTP $statusCode")

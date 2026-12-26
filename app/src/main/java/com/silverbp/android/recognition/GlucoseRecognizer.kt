@@ -60,15 +60,17 @@ class AICoreGlucoseRecognizer : GlucoseRecognizer {
  * [NutritionRecognizerFactory] / [MachineDisplayRecognizerFactory].
  */
 object GlucoseRecognizerFactory {
-    suspend fun current(): GlucoseRecognizer {
-        val s: UserSettings = ServiceLocator.userSettings.flow.first()
-        return when (s.recognitionBackend) {
+    suspend fun current(): GlucoseRecognizer = forSettings(ServiceLocator.userSettings.flow.first())
+
+    fun forSettings(settings: UserSettings): GlucoseRecognizer =
+        when (settings.recognitionBackend) {
+            RecognitionBackend.OpenAI, RecognitionBackend.Anthropic ->
+                NativeCloudClient(settings).glucoseRecognizer()
             RecognitionBackend.Cloud -> GeminiCloudGlucoseRecognizer(
-                apiKey = s.geminiApiKey,
-                modelId = s.geminiModel.ifBlank { GeminiCloudRecognizer.DEFAULT_MODEL },
+                apiKey = settings.geminiApiKey,
+                modelId = settings.geminiModel.ifBlank { GeminiCloudRecognizer.DEFAULT_MODEL },
             )
             RecognitionBackend.Local -> GemmaLocalGlucoseRecognizer()
             RecognitionBackend.AICore -> AICoreGlucoseRecognizer()
         }
-    }
 }

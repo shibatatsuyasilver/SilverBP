@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="provider_cloud_summary">雲端服務商會收到照片、聊天訊息及你授權的健康資料。切換服務商後，聊天與教練會重新開啟傳送前確認，訓練教練的雲端授權也會重設。使用雲端服務需要網路與該服務商的 API 金鑰，並可能產生費用。</string>
+    <string name="provider_onboarding">拍照辨識、聊天與教練功能都需要網路。請輸入自己的 API 金鑰，使用時可能產生費用。可稍後在進階設定中更換模型。</string>
+    <string name="provider_api_key">API 金鑰</string>
+    <string name="provider_replace_key">更換 API 金鑰（選填）</string>
+    <string name="provider_key_saved">API 金鑰已儲存在此裝置</string>
+    <string name="provider_invalid_key">請輸入所選服務商的金鑰，請勿包含空格或換行。</string>
+    <string name="provider_key_private">金鑰由 Android Keystore 加密保護，僅存在此裝置，不會同步或備份。SilverBP 會在本機檢查格式。</string>
+    <string name="provider_model_id">模型 ID</string>
+    <string name="provider_invalid_model">請輸入以英文字母或數字開頭的模型 ID，最多 128 個字元。請勿輸入網址或 API 金鑰。</string>
+    <string name="provider_model_help">請選擇支援文字和圖片的模型，供聊天、教練與拍照辨識使用。</string>
+    <string name="provider_default_model">使用預設模型（%1$s）</string>
+    <string name="provider_save_error">無法安全儲存設定，請再試一次。</string>
+    <string name="provider_remove_key">移除已儲存的 API 金鑰</string>
+    <string name="provider_remove_title">要移除 %1$s 的 API 金鑰嗎？</string>
+</resources>

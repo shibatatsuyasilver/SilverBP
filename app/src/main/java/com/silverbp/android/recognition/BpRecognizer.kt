@@ -6,7 +6,7 @@ import android.graphics.Bitmap
  * Common contract for any blood-pressure-monitor OCR pipeline.
  * Implementations:
  *  - [GemmaLocalRecognizer] — wraps [GemmaBpService] (LiteRT-LM on-device)
- *  - [GeminiCloudRecognizer] — calls Google Gemini multimodal API
+ *  - [GeminiCloudRecognizer] and [NativeCloudClient] — authenticated cloud APIs
  *
  * The choice of which to use is driven by [com.silverbp.android.settings.UserSettings.recognitionBackend]
  * via [RecognizerFactory].
@@ -21,9 +21,12 @@ interface BpRecognizer {
 /**
  * User-selectable inference backend. Mirror the plain enum in [com.silverbp.android.settings.UserSettings].
  */
-enum class RecognitionBackend(val raw: String) {
+enum class RecognitionBackend(val raw: String, val isCloud: Boolean = false) {
     Local("local"),
-    Cloud("cloud"),
+    /** The original "cloud" setting always means Google Gemini. */
+    Cloud("cloud", isCloud = true),
+    OpenAI("openai", isCloud = true),
+    Anthropic("anthropic", isCloud = true),
 
     /**
      * Gemini Nano via AICore (ML Kit GenAI Prompt API). Pixel 9/10 series only.

@@ -3,7 +3,6 @@ package com.silverbp.android.ui.capture
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.silverbp.android.R
@@ -11,12 +10,12 @@ import com.silverbp.android.capture.WeightCaptureSessionHolder
 import com.silverbp.android.core.WeightSource
 import com.silverbp.android.core.WeightUnit
 import com.silverbp.android.di.ServiceLocator
-import com.silverbp.android.recognition.BpExtractionError
 import com.silverbp.android.recognition.ExtractedWeight
 import com.silverbp.android.recognition.WeightRecognizerFactory
 import com.silverbp.android.recognition.decodeUriWithExif
 import com.silverbp.android.recognition.recognitionReadinessFlow
 import com.silverbp.android.ui.confirm.WeightDraft
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,8 +25,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
-
-private const val TAG = "WeightCapture"
 
 /** Capture/analysis phase for the camera/gallery → confirm hand-off. */
 sealed interface WeightCapturePhase {
@@ -53,6 +50,7 @@ class WeightCaptureViewModel(
 
     /** Gate for the shutter / photo-pick: false when the Local backend has no model loaded. */
     val readiness = recognitionReadinessFlow(viewModelScope)
+    internal val photoConsent = PhotoConsent<Bitmap>(ServiceLocator.userSettings.flow)
 
     fun resetCapture() { _capturePhase.value = WeightCapturePhase.Idle }
 
@@ -71,53 +69,31 @@ class WeightCaptureViewModel(
     fun analyzeBitmap(bitmap: Bitmap, onReady: () -> Unit) {
         viewModelScope.launch {
             _capturePhase.value = WeightCapturePhase.Analyzing
-            val photoName = withContext(Dispatchers.IO) { runCatching { writePhoto(bitmap) }.getOrNull() }
+            var photoName: String? = null
             try {
-                val recognizer = WeightRecognizerFactory.current()
+                val recognizer = photoConsent.recognizer(bitmap, WeightRecognizerFactory::forSettings) {
+                    it.isReady()
+                } ?: run {
+                    resetCapture()
+                    return@launch
+                }
+                photoName = withContext(Dispatchers.IO) { runCatching { writePhoto(bitmap) }.getOrNull() }
                 if (recognizer.isReady()) {
                     val extracted = recognizer.analyze(bitmap)
                     WeightCaptureSessionHolder.put(draftFrom(extracted, photoName))
                     _capturePhase.value = WeightCapturePhase.Idle
                     onReady()
                 } else {
-                    // Model not loaded / no API key (emulator) — open a blank manual
+                    // Local model not loaded (emulator) — open a blank manual
                     // form, keep the photo.
                     WeightCaptureSessionHolder.put(manualDraft(photoName))
                     _capturePhase.value = WeightCapturePhase.Idle
                     onReady()
                 }
-            } catch (e: BpExtractionError.NetworkError) {
-                Log.w(TAG, "[Capture] weight network error")
-                stageManualOnError(photoName, appContext.getString(R.string.capture_err_no_network))
-            } catch (e: BpExtractionError.ApiError) {
-                Log.w(TAG, "[Capture] weight api error")
-                val msg = when (e.code) {
-                    429 -> appContext.getString(R.string.capture_err_quota)
-                    401, 403 -> appContext.getString(R.string.capture_err_invalid_key)
-                    else -> appContext.getString(R.string.capture_err_cloud_http, e.code)
-                }
-                stageManualOnError(photoName, msg)
-            } catch (e: BpExtractionError.LowConfidence) {
-                Log.i(TAG, "[Capture] weight lowConfidence")
-                stageManualOnError(
-                    photoName,
-                    appContext.getString(R.string.capture_err_low_confidence, (e.confidence * 100).toInt()),
-                )
-            } catch (e: BpExtractionError) {
-                // InvalidJson / InvalidReading (out of range) / MissingFields /
-                // ModelNotLoaded — the read was unusable; keep the photo and drop to
-                // manual entry.
-                Log.w(TAG, "[Capture] weight read unusable")
-                stageManualOnError(photoName, appContext.getString(R.string.weight_analyze_failed))
-            } catch (t: Throwable) {
-                Log.w(TAG, "[Capture] weight analysis failed")
-                stageManualOnError(
-                    photoName,
-                    appContext.getString(
-                        R.string.capture_err_generic,
-                        t.message ?: appContext.getString(R.string.err_unknown),
-                    ),
-                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                stageManualOnError(photoName, appContext.photoError(e, R.string.weight_analyze_failed))
             }
         }
     }

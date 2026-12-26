@@ -6,7 +6,7 @@ import com.silverbp.android.coach.DayOfWeekMask
 import com.silverbp.android.core.GlucoseUnit
 import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.core.WeightUnit
-import com.silverbp.android.recognition.RecognitionBackend
+import com.silverbp.android.recognition.NativeCloudClient
 import com.silverbp.android.recognition.VisionBackendOverride
 import java.nio.ByteBuffer
 import java.security.MessageDigest
@@ -41,14 +41,16 @@ internal object PortableSettingsPolicy {
         "glucose_unit" to GlucoseUnit.entries.map { it.raw },
         "guideline" to HypertensionGuideline.entries.map { it.raw },
         "primary_goal" to PrimaryGoal.entries.map { it.raw } + "",
-        "recognition_backend" to RecognitionBackend.entries.map { it.raw },
         "training_style" to TrainingStyle.entries.map { it.raw } + "",
         "vision_backend_override" to VisionBackendOverride.entries.map { it.raw },
         "weight_unit" to WeightUnit.entries.map { it.raw },
     )
-    private val sensitive = setOf("chat_persona", "gemini_api_key", "system_prompt", "user_nickname")
-    private val strings = sensitive + setOf(
-        "gemini_model", "selected_model_id", CHAT_HEALTH_POLICY, COACH_HEALTH_POLICY,
+    // Credentials (including legacy Gemini exports), provider selection and training
+    // grants are device-local. An import must never redirect requests to another cloud.
+    private val sensitive = setOf("chat_persona", "system_prompt", "user_nickname")
+    private val cloudModels = setOf("gemini_model", "openai_model", "anthropic_model")
+    private val strings = sensitive + cloudModels + setOf(
+        "selected_model_id", CHAT_HEALTH_POLICY, COACH_HEALTH_POLICY,
     ) + options.keys
 
     fun allows(key: String): Boolean =
@@ -76,8 +78,10 @@ internal object PortableSettingsPolicy {
         } else null
         is KvValue.T -> when {
             key !in strings -> null
+            key in cloudModels -> value.takeIf { NativeCloudClient.isValidModelId(it.value) }
+            // Restore the chosen categories, never permission to skip the destination review.
             key == CHAT_HEALTH_POLICY || key == COACH_HEALTH_POLICY ->
-                HealthContextPolicy.decode(value.value)?.let { KvValue.T(it.encode()) }
+                HealthContextPolicy.decode(value.value)?.let { KvValue.T(it.copy(reviewBeforeSend = true).encode()) }
             key == "user_nickname" -> KvValue.T(
                 value.value.trim().take(UserSettingsRepository.MAX_NICKNAME_LEN).trimEnd(),
             )

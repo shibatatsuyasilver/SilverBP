@@ -216,7 +216,9 @@ data class ChatSessionSummary(
     val lastSnippet: String?,
     val lastRole: ChatMessage.Role?,
     val lastCreatedAt: Instant?,
-)
+) {
+    override fun toString() = "ChatSessionSummary"
+}
 
 /**
  * Domain-side message used by the UI and the chat-recognizer pipeline.
@@ -230,6 +232,8 @@ data class ChatMessage(
     val imagePath: String? = null,
     val createdAt: Instant = Instant.now(),
 ) {
+    override fun toString() = "ChatMessage(role=$role)"
+
     enum class Role(val raw: String) {
         System(ChatRepository.ROLE_SYSTEM),
         User(ChatRepository.ROLE_USER),

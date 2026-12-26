@@ -1,6 +1,7 @@
 package com.silverbp.android.chat
 
 import com.silverbp.android.R
+import com.silverbp.android.recognition.chat.ChatHttpException
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
 import java.io.IOException
@@ -8,6 +9,12 @@ import java.io.IOException
 /** Safe UI messages: exception messages can contain cloud response/health content. */
 internal fun chatFailureMessage(error: Exception): Int = when (error) {
     is CancellationException -> throw error
+    is ChatHttpException -> when (error.statusCode) {
+        401, 403 -> R.string.capture_err_invalid_key
+        429 -> R.string.chat_err_quota
+        400, 404 -> R.string.chat_err_model
+        else -> R.string.chat_err_retry
+    }
     is IOException -> R.string.chat_err_network
     is SerializationException -> R.string.chat_err_parse
     else -> R.string.chat_err_retry

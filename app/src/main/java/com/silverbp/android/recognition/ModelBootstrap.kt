@@ -27,13 +27,10 @@ object ModelBootstrap {
 
     fun start(context: Context) {
         val downloader = ModelDownloader(context.applicationContext)
-        val status = ServiceLocator.modelLoadStatus
         scope.launch {
             val settings = ServiceLocator.userSettings.flow.first()
             when (settings.recognitionBackend) {
-                RecognitionBackend.Cloud -> {
-                    status.set(ModelLoadPhase.Ready)  // Cloud route doesn't need local preload
-                }
+                RecognitionBackend.Cloud, RecognitionBackend.OpenAI, RecognitionBackend.Anthropic -> Unit
                 RecognitionBackend.AICore -> {
                     // AICore manages its own model bytes; warm it (and trigger
                     // download if needed) so the first capture isn't the slow path.
@@ -68,6 +65,18 @@ object ModelBootstrap {
                 }
             }
         }
+    }
+
+    /** Cloud availability is independent of the shared on-device loading phase. */
+    fun onProviderSelected(backend: RecognitionBackend) {
+        if (backend.isCloud) return
+        val status = ServiceLocator.modelLoadStatus
+        if (status.isBusy) return
+        val gemma = backend == RecognitionBackend.Local
+        val loaded = if (gemma) GemmaBpService.isLoaded() else AICoreBpService.isLoaded()
+        status.set(if (loaded) ModelLoadPhase.Ready else ModelLoadPhase.Idle)
+        // Warm a previously downloaded Gemma. Nano downloads still require the Settings action.
+        if (gemma && !loaded) reloadCurrentVariant(ServiceLocator.context)
     }
 
     /**

@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,7 +50,6 @@ import com.silverbp.android.R
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.recognition.BpPrompt
 import com.silverbp.android.recognition.DeviceCapabilities
-import com.silverbp.android.recognition.GeminiCloudRecognizer
 import com.silverbp.android.recognition.ModelBootstrap
 import com.silverbp.android.recognition.ModelCatalog
 import com.silverbp.android.recognition.ModelDownloader
@@ -121,7 +121,7 @@ fun AdvancedSettingsScreen(
                 .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
-            // ===== Recognition backend (Local / Cloud / AICore) =====
+            // ===== Provider shared by chat, coaching and image recognition =====
             SettingsGroup(title = stringResource(R.string.settings_recognition_section)) {
                 RadioListRow(
                     title = stringResource(R.string.settings_backend_local_title),
@@ -130,18 +130,6 @@ fun AdvancedSettingsScreen(
                 )
                 Text(
                     stringResource(R.string.settings_backend_local_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 14.dp),
-                )
-                SettingsDivider()
-                RadioListRow(
-                    title = stringResource(R.string.settings_backend_cloud_title),
-                    selected = state.recognitionBackend == RecognitionBackend.Cloud,
-                    onClick = { vm.setRecognitionBackend(RecognitionBackend.Cloud) },
-                )
-                Text(
-                    stringResource(R.string.settings_backend_cloud_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 14.dp),
@@ -157,6 +145,20 @@ fun AdvancedSettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 14.dp),
+                )
+                for (provider in RecognitionBackend.entries.filter { it.isCloud }) {
+                    SettingsDivider()
+                    RadioListRow(
+                        title = stringResource(cloudProviderTitle(provider)),
+                        selected = state.recognitionBackend == provider,
+                        onClick = { vm.setRecognitionBackend(provider) },
+                    )
+                }
+                Text(
+                    stringResource(R.string.provider_cloud_summary),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = AppSpacing.compactCardPadding),
                 )
             }
 
@@ -325,26 +327,10 @@ fun AdvancedSettingsScreen(
                 }
             }
 
-            // ===== Cloud (Gemini) configuration =====
-            if (state.recognitionBackend == RecognitionBackend.Cloud) {
-                StandardCard(title = stringResource(R.string.settings_gemini_section)) {
-                    OutlinedTextField(
-                        value = state.geminiApiKey,
-                        onValueChange = { vm.setGeminiApiKey(it) },
-                        label = { Text(stringResource(R.string.settings_gemini_api_label)) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                    )
-                    Spacer(Modifier.size(AppSpacing.itemGap))
-                    GeminiModelDropdown(
-                        selected = state.geminiModel,
-                        onSelect = { vm.setGeminiModel(it) },
-                    )
-                    Spacer(Modifier.size(AppSpacing.itemGap))
-                    Text(
-                        stringResource(R.string.settings_gemini_help),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+            if (state.recognitionBackend.isCloud) {
+                // A provider change disposes any unsaved key and the associated input state.
+                key(state.recognitionBackend) {
+                    CloudProviderSettings(state, vm::saveCloudProvider)
                 }
             }
 
@@ -565,31 +551,6 @@ private fun ModelVariantRow(
         } else if (inProgress) {
             Spacer(Modifier.size(AppSpacing.tight))
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        }
-    }
-}
-
-@Composable
-private fun GeminiModelDropdown(selected: String, onSelect: (String) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Column {
-        OutlinedTextField(
-            value = selected,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text(stringResource(R.string.settings_gemini_model_label)) },
-            modifier = Modifier.fillMaxWidth(),
-            trailingIcon = {
-                TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "▲" else "▼") }
-            },
-        )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            GeminiCloudRecognizer.SUPPORTED_MODELS.forEach { id ->
-                DropdownMenuItem(
-                    text = { Text(id) },
-                    onClick = { onSelect(id); expanded = false },
-                )
-            }
         }
     }
 }

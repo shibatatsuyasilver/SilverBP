@@ -56,6 +56,7 @@ fun CaptureScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val phase by vm.phase.collectAsStateWithLifecycle()
     val readiness by vm.readiness.collectAsStateWithLifecycle()
+    PhotoConsentDialog(vm.photoConsent)
     val openDraft: () -> Unit = if (sessionStep == null && !workout) {
         { onCaptured("draft") }
     } else vm::sessionDraftReady

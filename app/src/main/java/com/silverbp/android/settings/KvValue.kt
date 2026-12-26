@@ -12,5 +12,7 @@ sealed class KvValue {
     data class I(val value: Int) : KvValue()
     data class L(val value: Long) : KvValue()
     data class F(val value: Float) : KvValue()
-    data class T(val value: String) : KvValue()
+    data class T(val value: String) : KvValue() {
+        override fun toString(): String = "T(redacted)"
+    }
 }

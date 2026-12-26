@@ -5,7 +5,7 @@
     <string name="ai_data_coach">生活教練</string>
     <string name="ai_data_scope_title">%1$s · 健康資料</string>
     <string name="ai_data_badge">%1$s · 檢閱授權（已選 %2$d / %3$d 類）</string>
-    <string name="ai_data_cloud">Gemini · 雲端處理</string>
+    <string name="ai_data_cloud">Google Gemini · 雲端處理</string>
     <string name="ai_data_gemma">Local Gemma · 本機處理</string>
     <string name="ai_data_aicore">AICore · 本機處理</string>
     <string name="ai_data_weekly_local">由於 AICore 限制回覆長度，週報會改用本機的 Local Gemma 處理。</string>
@@ -41,7 +41,7 @@
     <string name="ai_data_review">每次送出前檢閱</string>
     <string name="ai_data_remember">記住這次選擇</string>
     <string name="ai_data_once_hint">變更僅適用於本次送出。</string>
-    <string name="ai_data_default_hint">下次在此使用 AI 時也會套用這些設定。</string>
+    <string name="ai_data_default_hint">儲存這些選項。更換 AI 服務提供者會重新開啟送出前檢閱。</string>
     <string name="ai_data_reset">還原預設值</string>
     <string name="ai_data_confirm">確認並送出</string>
     <string name="ai_data_without">僅這次不附加背景資料並送出</string>
@@ -49,4 +49,6 @@
     <string name="ai_data_auto_coach">關閉檢閱後，教練可自動使用已授權的運動資料及暱稱撰寫今日任務標題。</string>
     <string name="ai_data_auto_chat">關閉檢閱後，聊天會直接附加所選資料。仍可在送出前點選上方的資料授權。</string>
     <string name="ai_data_save_error">無法儲存授權設定。請重試。</string>
+    <string name="ai_data_openai">OpenAI · 雲端處理</string>
+    <string name="ai_data_anthropic">Anthropic · 雲端處理</string>
 </resources>

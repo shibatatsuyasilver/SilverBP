@@ -181,7 +181,8 @@ class CoachAuthorizationTest {
     fun controllerSavesOnlyRememberedChoicesAndEditModeNeverSends() = runTest {
         val c = Capture(granted.copy(includeHealthContext = false))
         val writes = mutableListOf<HealthContextPolicy>()
-        val controller = CoachFeedbackController(this, c.settings) { policy ->
+        val controller = CoachFeedbackController(this, c.settings) { policy, backend ->
+            assertEquals(c.settings.value.recognitionBackend, backend)
             writes.add(policy)
             c.settings.value = c.settings.value.copy(coachHealthPolicy = policy)
         }
@@ -220,6 +221,32 @@ class CoachAuthorizationTest {
                 else c.settings.value.copy(coachHealthPolicy = granted.copy(includeHealthContext = false))
             assertTrue(runCatching { request.narrate(auth, snapshot).toList() }.isFailure)
             assertTrue(c.routes.isEmpty())
+        }
+    }
+
+    @Test fun nativeProvidersApplyCoachReviewToReportsAndRestrictAutomaticTitlesAndAnomalies() = runTest {
+        for (provider in listOf(RecognitionBackend.OpenAI, RecognitionBackend.Anthropic)) {
+            val c = Capture(granted.copy(reviewBeforeSend = true), provider)
+            c.narrator.dailyTask(task, titleOnly = true).narrate().toList()
+            c.narrator.narrateAnomalyTip(anomaly).toList()
+            assertTrue(c.routes.isEmpty())
+            val request = c.narrator.weeklyReport(report)
+            val auth = request.authorization(c.settings.value)
+            val review = request.build(auth.policy.copy(categories = setOf(HealthCategory.Exercise)), auth.backend)
+            assertTrue(review.isCloud)
+            assertEquals(provider, review.backend)
+            assertEquals(listOf("ok"), request.narrate(auth, review).toList())
+            assertEquals("record-exercise-1\n109/178", c.prompts.single().last().text)
+
+            c.settings.value = c.settings.value.copy(coachHealthPolicy = granted)
+            c.narrator.dailyTask(task, titleOnly = true).narrate().toList()
+            assertEquals("record-exercise-2\n47", c.prompts.last().last().text)
+            c.narrator.narrateAnomalyTip(anomaly).toList()
+            assertFalse("exercise" in c.prompts.last().last().text)
+            assertTrue("record-bp-3" in c.prompts.last().last().text)
+            c.safety = TrainingSafety.Emergency
+            c.narrator.dailyTask(task).narrate().toList()
+            assertEquals(List(3) { provider }, c.routes)
         }
     }
 }

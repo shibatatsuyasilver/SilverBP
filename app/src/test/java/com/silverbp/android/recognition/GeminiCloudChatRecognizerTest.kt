@@ -157,7 +157,7 @@ class GeminiCloudChatRecognizerTest {
             recognizer.chat(messages).toList()
             fail("Expected HTTP error")
         } catch (error: Exception) {
-            assertEquals("Gemini HTTP 401", error.message)
+            assertEquals("Cloud HTTP 401", error.message)
         }
         assertEquals(1, calls.get())
     }

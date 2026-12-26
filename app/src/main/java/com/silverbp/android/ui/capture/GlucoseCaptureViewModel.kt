@@ -3,7 +3,6 @@ package com.silverbp.android.ui.capture
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.silverbp.android.R
@@ -12,12 +11,12 @@ import com.silverbp.android.core.GlucoseSource
 import com.silverbp.android.core.GlucoseUnit
 import com.silverbp.android.core.MeasureContext
 import com.silverbp.android.di.ServiceLocator
-import com.silverbp.android.recognition.BpExtractionError
 import com.silverbp.android.recognition.ExtractedGlucose
 import com.silverbp.android.recognition.GlucoseRecognizerFactory
 import com.silverbp.android.recognition.decodeUriWithExif
 import com.silverbp.android.recognition.recognitionReadinessFlow
 import com.silverbp.android.ui.confirm.GlucoseDraft
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,8 +28,6 @@ import java.io.FileOutputStream
 import java.time.Instant
 import java.time.format.DateTimeParseException
 import java.util.UUID
-
-private const val TAG = "GlucoseCapture"
 
 /**
  * Confidence stamped on a draft whose unit the parser had to INFER (#16). Kept
@@ -49,7 +46,7 @@ sealed interface GlucoseCapturePhase {
 /**
  * Drives the glucose-meter photo → OCR → confirm hand-off. Mirrors
  * [com.silverbp.android.ui.exercise.machine.MachineCaptureViewModel]: save the
- * photo first, run the on-device/cloud recognizer, stage a [GlucoseDraft], then
+ * photo after any cloud review, run recognition, stage a [GlucoseDraft], then
  * navigate. On any failure (or when the model is not loaded, e.g. the emulator)
  * it still stages a manual draft carrying the photo so the confirm screen opens
  * as a blank manual form — manual entry is the always-available primary path.
@@ -63,6 +60,7 @@ class GlucoseCaptureViewModel(
 
     /** Gate for the shutter / photo-pick: false when the Local backend has no model loaded. */
     val readiness = recognitionReadinessFlow(viewModelScope)
+    internal val photoConsent = PhotoConsent<Bitmap>(ServiceLocator.userSettings.flow)
 
     fun resetCapture() { _capturePhase.value = GlucoseCapturePhase.Idle }
 
@@ -91,52 +89,31 @@ class GlucoseCaptureViewModel(
     fun analyzeBitmap(bitmap: Bitmap, onReady: () -> Unit) {
         viewModelScope.launch {
             _capturePhase.value = GlucoseCapturePhase.Analyzing
-            val photoName = withContext(Dispatchers.IO) { runCatching { writePhoto(bitmap) }.getOrNull() }
+            var photoName: String? = null
             try {
-                val recognizer = GlucoseRecognizerFactory.current()
+                val recognizer = photoConsent.recognizer(bitmap, GlucoseRecognizerFactory::forSettings) {
+                    it.isReady()
+                } ?: run {
+                    resetCapture()
+                    return@launch
+                }
+                photoName = withContext(Dispatchers.IO) { runCatching { writePhoto(bitmap) }.getOrNull() }
                 if (recognizer.isReady()) {
                     val extracted = recognizer.extract(bitmap)
                     GlucoseCaptureSessionHolder.put(draftFrom(extracted, photoName))
                     _capturePhase.value = GlucoseCapturePhase.Idle
                     onReady()
                 } else {
-                    // Model not loaded / no API key (emulator) — open a blank manual
+                    // Local model not loaded (emulator) — open a blank manual
                     // form, keep the photo.
                     GlucoseCaptureSessionHolder.put(manualDraft(photoName))
                     _capturePhase.value = GlucoseCapturePhase.Idle
                     onReady()
                 }
-            } catch (e: BpExtractionError.InvalidReading) {
-                // #22: out-of-range / implausible value — mirror BP's specific copy.
-                Log.i(TAG, "[Capture] glucose invalidReading")
-                failToManual(photoName, appContext.getString(R.string.capture_err_invalid_reading))
-            } catch (e: BpExtractionError.LowConfidence) {
-                Log.i(TAG, "[Capture] glucose lowConfidence")
-                failToManual(
-                    photoName,
-                    appContext.getString(R.string.capture_err_low_confidence, (e.confidence * 100).toInt()),
-                )
-            } catch (e: BpExtractionError.NetworkError) {
-                Log.w(TAG, "[Capture] glucose network error")
-                failToManual(photoName, appContext.getString(R.string.capture_err_no_network))
-            } catch (e: BpExtractionError.ApiError) {
-                Log.w(TAG, "[Capture] glucose api error")
-                val msg = when (e.code) {
-                    429 -> appContext.getString(R.string.capture_err_quota)
-                    401, 403 -> appContext.getString(R.string.capture_err_invalid_key)
-                    else -> appContext.getString(R.string.capture_err_cloud_http, e.code)
-                }
-                failToManual(photoName, msg)
-            } catch (t: Throwable) {
-                // InvalidJson / MissingFields / anything else → generic, like BP's VM.
-                Log.w(TAG, "[Capture] glucose analysis failed")
-                failToManual(
-                    photoName,
-                    appContext.getString(
-                        R.string.capture_err_generic,
-                        t.message ?: appContext.getString(R.string.err_unknown),
-                    ),
-                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                failToManual(photoName, appContext.photoError(e, R.string.glucose_analyze_failed))
             }
         }
     }

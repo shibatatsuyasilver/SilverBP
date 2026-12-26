@@ -7,6 +7,7 @@ import com.silverbp.android.coach.DayOfWeekMask
 import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.recognition.GeminiCloudRecognizer
 import com.silverbp.android.recognition.ModelCatalog
+import com.silverbp.android.recognition.NativeCloudClient
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.VisionBackendOverride
 
@@ -32,7 +33,7 @@ data class UserSettings(
      */
     val pickedAiBackend: Boolean = false,
 
-    /** "local" (default) or "cloud" — picks which [com.silverbp.android.recognition.BpRecognizer] to use. */
+    /** Device-local provider for all AI requests. The persisted "cloud" value means Gemini. */
     val recognitionBackend: RecognitionBackend = RecognitionBackend.Local,
     /** Local model id (matches one of [ModelCatalog.variants]). */
     val selectedModelId: String = ModelCatalog.default.id,
@@ -40,6 +41,11 @@ data class UserSettings(
     val geminiApiKey: String = "",
     /** Gemini model id (e.g. "gemini-2.5-flash"). */
     val geminiModel: String = GeminiCloudRecognizer.DEFAULT_MODEL,
+    /** Each provider has its own device-local, Keystore-wrapped key. */
+    val openAiApiKey: String = "",
+    val openAiModel: String = NativeCloudClient.DEFAULT_OPENAI_MODEL,
+    val anthropicApiKey: String = "",
+    val anthropicModel: String = NativeCloudClient.DEFAULT_ANTHROPIC_MODEL,
 
     /** LiteRT-LM KV-cache budget. Discrete options exposed in Settings: 1024 / 1536 / 2048 / 3072 / 4096. */
     val maxNumTokens: Int = 2048,
@@ -239,6 +245,9 @@ data class UserSettings(
      */
     val liveMapUseCanvas: Boolean = false,
 ) {
+    // Never include keys, prompts, identifiers or health settings in diagnostic output.
+    override fun toString(): String = "UserSettings(redacted)"
+
     /** Legacy readers see the effective Chat switch. The policy remains the only source of truth. */
     val chatIncludeRecordsContext: Boolean get() = chatHealthPolicy.enabledCategories.isNotEmpty()
 
@@ -246,4 +255,14 @@ data class UserSettings(
         HealthContextScope.Chat -> chatHealthPolicy
         HealthContextScope.Coach -> coachHealthPolicy
     }
+
+    // Do not use a stale key if credentials were removed or a different account was selected.
+    internal fun sameCloudProvider(other: UserSettings): Boolean =
+        recognitionBackend == other.recognitionBackend && when (recognitionBackend) {
+            RecognitionBackend.Cloud -> geminiApiKey == other.geminiApiKey && geminiModel == other.geminiModel
+            RecognitionBackend.OpenAI -> openAiApiKey == other.openAiApiKey && openAiModel == other.openAiModel
+            RecognitionBackend.Anthropic ->
+                anthropicApiKey == other.anthropicApiKey && anthropicModel == other.anthropicModel
+            RecognitionBackend.Local, RecognitionBackend.AICore -> false
+        }
 }

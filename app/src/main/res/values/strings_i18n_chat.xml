@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Chat (ChatViewModel) -->
-    <string name="chat_err_no_api_key">Enter your Gemini API key in Settings first.</string>
+    <string name="chat_err_no_api_key">Check the API key and model ID for your AI provider in Settings.</string>
     <string name="chat_err_model_not_ready">The model isn\'t ready yet. Please wait.</string>
     <string name="chat_err_images_unsupported">The current backend doesn\'t support images; using text instead.</string>
     <string name="chat_empty_response">(no content generated)</string>
@@ -12,4 +12,6 @@
     <string name="confirm_save_failed">Save failed: %1$s</string>
     <string name="chat_err_parse">The response could not be read completely. Please retry.</string>
     <string name="chat_err_retry">The response could not be completed. Please retry.</string>
+    <string name="chat_err_quota">Cloud AI quota or rate limit reached. Try again later.</string>
+    <string name="chat_err_model">The provider rejected this request. Check the model ID and whether the model supports this input.</string>
 </resources>

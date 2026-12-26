@@ -291,7 +291,7 @@ class TodayViewModel(
                 latestWeight = latestWeight,
                 weightCount = rows.weight.size,
                 weightBmi = latestWeight?.let { WeightGuideline.bmi(it.valueKg, member.heightCm) },
-                modelPhase = phase,
+                modelPhase = if (user.recognitionBackend.isCloud) ModelLoadPhase.Ready else phase,
                 guideline = member.guideline,
                 glucoseUnit = GlucoseUnit.fromRaw(user.glucoseUnit),
                 userName = user.userNickname,

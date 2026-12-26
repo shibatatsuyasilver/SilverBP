@@ -63,6 +63,7 @@ fun GlucoseCaptureScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val capture by vm.capturePhase.collectAsStateWithLifecycle()
     val readiness by vm.readiness.collectAsStateWithLifecycle()
+    PhotoConsentDialog(vm.photoConsent)
 
     var hasPermission by remember {
         mutableStateOf(

@@ -41,7 +41,6 @@
     <string name="restore_settings_ai">Assistant, model and recognition preferences</string>
     <string name="restore_settings_chat_health">General Chat AI health data permissions</string>
     <string name="restore_settings_coach_health">Coach AI health data permissions</string>
-    <string name="restore_settings_api">AI service API key</string>
     <string name="restore_settings_backup">Automatic backup frequency</string>
     <string name="restore_settings_coach">Coaching, goals and reminders</string>
     <string name="restore_members">Member matching</string>

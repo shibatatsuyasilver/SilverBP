@@ -20,6 +20,7 @@ import com.silverbp.android.health.BpSyncWorker
 import com.silverbp.android.health.ExerciseSyncWorker
 import com.silverbp.android.health.GlucoseSyncWorker
 import com.silverbp.android.health.WeightSyncWorker
+import com.silverbp.android.recognition.ModelBootstrap
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.VisionBackendOverride
 import com.silverbp.android.security.DbCipherMigration
@@ -232,17 +233,17 @@ class SettingsViewModel(
     }
 
     fun setRecognitionBackend(b: RecognitionBackend) {
-        viewModelScope.launch { repo.setRecognitionBackend(b) }
+        viewModelScope.launch {
+            repo.setRecognitionBackend(b)
+            ModelBootstrap.onProviderSelected(b)
+        }
     }
     fun setSelectedModelId(id: String) {
         viewModelScope.launch { repo.setSelectedModelId(id) }
     }
-    fun setGeminiApiKey(key: String) {
-        viewModelScope.launch { repo.setGeminiApiKey(key) }
-    }
-    fun setGeminiModel(id: String) {
-        viewModelScope.launch { repo.setGeminiModel(id) }
-    }
+    suspend fun saveCloudProvider(backend: RecognitionBackend, key: String?, modelId: String?): Boolean =
+        chatOptional { repo.setCloudProvider(backend, key, modelId) } != null
+
     fun setMaxNumTokens(v: Int) {
         viewModelScope.launch { repo.setMaxNumTokens(v) }
     }
@@ -277,14 +278,18 @@ class SettingsViewModel(
     private val policyErrors = Channel<Unit>(Channel.CONFLATED)
     val policySaveErrors = policyErrors.receiveAsFlow()
 
-    fun setHealthContextPolicy(scope: HealthContextScope, policy: HealthContextPolicy) {
+    fun setHealthContextPolicy(
+        scope: HealthContextScope,
+        policy: HealthContextPolicy,
+        expectedBackend: RecognitionBackend,
+    ) {
         viewModelScope.launch {
-            chatOptional { repo.setHealthContextPolicy(scope, policy) } ?: policyErrors.send(Unit)
+            chatOptional { repo.setHealthContextPolicy(scope, policy, expectedBackend) } ?: policyErrors.send(Unit)
         }
     }
-    fun setTrainingCloudConsent(enabled: Boolean) {
+    fun setTrainingCloudConsent(enabled: Boolean, backend: RecognitionBackend) {
         viewModelScope.launch {
-            chatOptional { repo.setTrainingCloudConsent(enabled) } ?: policyErrors.send(Unit)
+            chatOptional { repo.setTrainingCloudConsent(enabled, backend) } ?: policyErrors.send(Unit)
         }
     }
 

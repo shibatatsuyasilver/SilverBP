@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="training_ai_cloud_consent">Allow cloud training analysis</string>
-    <string name="training_ai_cloud_disclosure">When Cloud Gemini and Coach exercise access are on, send training levels, totals, effort and recovery patterns, plan targets, alternatives or schedule keywords to Google on request. Notes, locations, blood pressure readings and Health Connect data stay out. Applies only to this device. Turn off at any time.</string>
+    <string name="training_ai_cloud_consent">Allow training analysis with %1$s</string>
+    <string name="training_ai_cloud_disclosure">With Coach exercise access, your requests can share training levels, totals, effort and recovery patterns, plan targets, alternatives or schedule keywords. Notes, locations, blood pressure readings and Health Connect data stay out. Permission applies only on this device and resets when you switch providers.</string>
     <string name="training_ai_title">AI analysis</string>
     <string name="training_ai_reduce">A lighter week</string>
     <string name="training_ai_return">Building back gradually</string>

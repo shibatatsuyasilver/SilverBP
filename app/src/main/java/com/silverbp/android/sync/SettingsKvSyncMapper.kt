@@ -34,7 +34,7 @@ import kotlinx.coroutines.ensureActive
  *     1: type_tag  (uint, 0=bool, 1=int, 2=long, 3=float, 4=text)
  *     2: value     (對應的 SyncValue type)
  *
- * **敏感欄位**(Gemini API key、system prompt、chat persona、user nickname)
+ * API 金鑰只留在本機。**敏感欄位**(system prompt、chat persona、user nickname)
  * 透過 [UserSettingsRepository.snapshotKv] 已經以明文形式吐出 — AES-GCM 容器
  * 保護整個載荷的機密性. 匯入時透過 [UserSettingsRepository.applyKvBatch] 寫回,
  * 敏感欄位會以目標裝置的 Keystore 重新加密.
@@ -77,7 +77,8 @@ class SettingsKvSyncMapper internal constructor(
                 (stored as? KvValue.T)?.value.orEmpty(),
                 (kv[CHAT_INCLUDE_RECORDS] as? KvValue.B)?.value,
             )
-            kv[key] = KvValue.T(policy.encode())
+            // Legacy receivers may use another provider and cannot enforce this on import.
+            kv[key] = KvValue.T(policy.copy(reviewBeforeSend = true).encode())
             if (scope == HealthContextScope.Chat) {
                 kv[CHAT_INCLUDE_RECORDS] = KvValue.B(policy.enabledCategories.isNotEmpty())
             }

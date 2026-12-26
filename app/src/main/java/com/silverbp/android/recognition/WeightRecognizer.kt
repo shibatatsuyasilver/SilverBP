@@ -14,9 +14,7 @@ import kotlinx.coroutines.flow.first
  * [WeightRecognizerFactory], so users configure the backend once.
  *
  * A scale shows a single number (≤256 tokens), so AICore (Gemini Nano) is a fine
- * backend here — unlike the heavier nutrition pipeline, weight does NOT use any
- * local-or-cloud fallback logic; it routes exactly by [RecognitionBackend], the
- * same way [MachineDisplayRecognizerFactory] does.
+ * backend here.
  */
 interface WeightDisplayRecognizer {
     /** Backend id stored on the resulting session ("ai_local"|"ai_cloud"|"ai_aicore"). */
@@ -61,15 +59,17 @@ class AICoreWeightRecognizer : WeightDisplayRecognizer {
  * types.
  */
 object WeightRecognizerFactory {
-    suspend fun current(): WeightDisplayRecognizer {
-        val s: UserSettings = ServiceLocator.userSettings.flow.first()
-        return when (s.recognitionBackend) {
+    suspend fun current(): WeightDisplayRecognizer = forSettings(ServiceLocator.userSettings.flow.first())
+
+    fun forSettings(settings: UserSettings): WeightDisplayRecognizer =
+        when (settings.recognitionBackend) {
+            RecognitionBackend.OpenAI, RecognitionBackend.Anthropic ->
+                NativeCloudClient(settings).weightRecognizer()
             RecognitionBackend.Cloud -> GeminiCloudWeightRecognizer(
-                apiKey = s.geminiApiKey,
-                modelId = s.geminiModel.ifBlank { GeminiCloudRecognizer.DEFAULT_MODEL },
+                apiKey = settings.geminiApiKey,
+                modelId = settings.geminiModel.ifBlank { GeminiCloudRecognizer.DEFAULT_MODEL },
             )
             RecognitionBackend.Local -> GemmaLocalWeightRecognizer()
             RecognitionBackend.AICore -> AICoreWeightRecognizer()
         }
-    }
 }

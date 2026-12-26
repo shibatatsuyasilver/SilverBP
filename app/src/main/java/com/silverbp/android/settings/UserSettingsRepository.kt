@@ -1,6 +1,7 @@
 package com.silverbp.android.settings
 
 import android.content.Context
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -10,7 +11,6 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import kotlinx.coroutines.flow.first
 import com.silverbp.android.backup.auto.AutoBackupFrequency
 import com.silverbp.android.billing.EntitlementSnapshot
 import com.silverbp.android.billing.EntitlementStore
@@ -19,22 +19,31 @@ import com.silverbp.android.chat.HealthContextScope
 import com.silverbp.android.coach.DayOfWeekMask
 import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.recognition.GeminiCloudRecognizer
-import com.silverbp.android.security.KeystoreStringCipher
 import com.silverbp.android.recognition.ModelCatalog
+import com.silverbp.android.recognition.NativeCloudClient
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.VisionBackendOverride
+import com.silverbp.android.security.KeystoreStringCipher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "user_settings")
 
-class UserSettingsRepository(private val context: Context) : EntitlementStore {
+class UserSettingsRepository internal constructor(
+    private val dataStore: DataStore<Preferences>,
+    private val encrypt: (String) -> String,
+    private val decrypt: (String) -> String,
+) : EntitlementStore {
+    constructor(context: Context) : this(
+        context.dataStore, KeystoreStringCipher::encrypt, KeystoreStringCipher::decrypt,
+    )
 
     private fun protect(v: String): String =
-        if (v.isNotEmpty()) KeystoreStringCipher.encrypt(v) else v
+        if (v.isNotEmpty()) encrypt(v) else v
 
     private fun reveal(v: String): String =
-        if (KeystoreStringCipher.isEncrypted(v)) KeystoreStringCipher.decrypt(v) else v
+        if (KeystoreStringCipher.isEncrypted(v)) decrypt(v) else v
 
     private object Keys {
         val GUIDELINE = stringPreferencesKey("guideline")
@@ -48,6 +57,10 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
         val MODEL_ID = stringPreferencesKey("selected_model_id")
         val GEMINI_KEY = stringPreferencesKey("gemini_api_key")
         val GEMINI_MODEL = stringPreferencesKey("gemini_model")
+        val OPENAI_KEY = stringPreferencesKey("openai_api_key")
+        val OPENAI_MODEL = stringPreferencesKey("openai_model")
+        val ANTHROPIC_KEY = stringPreferencesKey("anthropic_api_key")
+        val ANTHROPIC_MODEL = stringPreferencesKey("anthropic_model")
         val MAX_NUM_TOKENS = intPreferencesKey("max_num_tokens")
         val SYSTEM_PROMPT = stringPreferencesKey("system_prompt")
         val VISION_OVERRIDE = stringPreferencesKey("vision_backend_override")
@@ -61,7 +74,8 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
         val CHAT_HEALTH_POLICY = stringPreferencesKey(PortableSettingsPolicy.CHAT_HEALTH_POLICY)
         val COACH_HEALTH_POLICY = stringPreferencesKey(PortableSettingsPolicy.COACH_HEALTH_POLICY)
         // Never in PortableSettingsPolicy, snapshotKv or the sync/backup stream.
-        val TRAINING_CLOUD_CONSENT = booleanPreferencesKey("training_cloud_consent")
+        val TRAINING_CLOUD_CONSENT = booleanPreferencesKey("training_cloud_consent") // legacy Gemini only
+        val TRAINING_CLOUD_BACKEND = stringPreferencesKey("training_cloud_backend")
         val ENABLE_COACH = booleanPreferencesKey("enable_coach")
         val REMINDER_ENABLED = booleanPreferencesKey("coach_reminder_enabled")
         val REMINDER_HOUR = intPreferencesKey("coach_reminder_hour")
@@ -107,7 +121,17 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
         val LIVE_MAP_USE_CANVAS = booleanPreferencesKey("live_map_use_canvas")
     }
 
-    val flow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
+    private fun Preferences.backend() = RecognitionBackend.fromRaw(this[Keys.BACKEND].orEmpty())
+
+    private fun Preferences.apiKey(key: Preferences.Key<String>, backend: RecognitionBackend): String {
+        val stored = this[key] ?: return ""
+        // Only Gemini predates Keystore storage.
+        if (key != Keys.GEMINI_KEY && !KeystoreStringCipher.isEncrypted(stored)) return ""
+        return reveal(stored).takeIf { NativeCloudClient.isValidApiKey(it, backend) }.orEmpty()
+    }
+
+    val flow: Flow<UserSettings> = dataStore.data.map { prefs ->
+        val backend = prefs.backend()
         UserSettings(
             guideline = prefs[Keys.GUIDELINE]
                 ?.let { runCatching { HypertensionGuideline.fromRaw(it) }.getOrNull() }
@@ -118,12 +142,14 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
             skippedGoogleLink = prefs[Keys.SKIPPED_GOOGLE_LINK] ?: false,
             modelDownloaded = prefs[Keys.MODEL_DOWNLOADED] ?: false,
             pickedAiBackend = prefs[Keys.PICKED_AI_BACKEND] ?: false,
-            recognitionBackend = prefs[Keys.BACKEND]
-                ?.let { RecognitionBackend.fromRaw(it) }
-                ?: RecognitionBackend.Local,
+            recognitionBackend = backend,
             selectedModelId = prefs[Keys.MODEL_ID] ?: ModelCatalog.default.id,
-            geminiApiKey = reveal(prefs[Keys.GEMINI_KEY] ?: ""),
+            geminiApiKey = prefs.apiKey(Keys.GEMINI_KEY, RecognitionBackend.Cloud),
             geminiModel = prefs[Keys.GEMINI_MODEL] ?: GeminiCloudRecognizer.DEFAULT_MODEL,
+            openAiApiKey = prefs.apiKey(Keys.OPENAI_KEY, RecognitionBackend.OpenAI),
+            openAiModel = prefs[Keys.OPENAI_MODEL] ?: NativeCloudClient.DEFAULT_OPENAI_MODEL,
+            anthropicApiKey = prefs.apiKey(Keys.ANTHROPIC_KEY, RecognitionBackend.Anthropic),
+            anthropicModel = prefs[Keys.ANTHROPIC_MODEL] ?: NativeCloudClient.DEFAULT_ANTHROPIC_MODEL,
             maxNumTokens = (prefs[Keys.MAX_NUM_TOKENS] ?: 2048).coerceIn(512, 8192),
             systemPrompt = reveal(prefs[Keys.SYSTEM_PROMPT] ?: ""),
             visionBackendOverride = prefs[Keys.VISION_OVERRIDE]
@@ -140,7 +166,10 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
                 HealthContextScope.Coach, prefs[Keys.COACH_HEALTH_POLICY],
             ),
             enableCoach = prefs[Keys.ENABLE_COACH] ?: true,
-            trainingCloudConsent = prefs[Keys.TRAINING_CLOUD_CONSENT] ?: false,
+            trainingCloudConsent = backend.isCloud && when (val target = prefs[Keys.TRAINING_CLOUD_BACKEND]) {
+                null -> backend == RecognitionBackend.Cloud && prefs[Keys.TRAINING_CLOUD_CONSENT] == true
+                else -> target == backend.raw
+            },
             reminderEnabled = prefs[Keys.REMINDER_ENABLED] ?: true,
             reminderHour = prefs[Keys.REMINDER_HOUR] ?: 7,
             reminderMinute = prefs[Keys.REMINDER_MINUTE] ?: 0,
@@ -173,64 +202,100 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
     }
 
     suspend fun setGuideline(g: HypertensionGuideline) {
-        context.dataStore.edit { it[Keys.GUIDELINE] = g.raw }
+        dataStore.edit { it[Keys.GUIDELINE] = g.raw }
     }
     suspend fun setAppThemeMode(v: AppThemeMode) {
-        context.dataStore.edit { it[Keys.APP_THEME_MODE] = v.raw }
+        dataStore.edit { it[Keys.APP_THEME_MODE] = v.raw }
     }
     suspend fun setHealthConnectEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.HC] = enabled }
+        dataStore.edit { it[Keys.HC] = enabled }
     }
     suspend fun setDidOnboard(value: Boolean) {
-        context.dataStore.edit { it[Keys.ONBOARD] = value }
+        dataStore.edit { it[Keys.ONBOARD] = value }
     }
     suspend fun setSkippedGoogleLink(value: Boolean) {
-        context.dataStore.edit { it[Keys.SKIPPED_GOOGLE_LINK] = value }
+        dataStore.edit { it[Keys.SKIPPED_GOOGLE_LINK] = value }
     }
     suspend fun setModelDownloaded(value: Boolean) {
-        context.dataStore.edit { it[Keys.MODEL_DOWNLOADED] = value }
+        dataStore.edit { it[Keys.MODEL_DOWNLOADED] = value }
     }
     suspend fun setPickedAiBackend(value: Boolean) {
-        context.dataStore.edit { it[Keys.PICKED_AI_BACKEND] = value }
+        dataStore.edit { it[Keys.PICKED_AI_BACKEND] = value }
     }
+
+    private fun MutablePreferences.requireReview(key: Preferences.Key<String>) {
+        val policy = this[key]?.let(HealthContextPolicy::decode) ?: return
+        if (!policy.reviewBeforeSend) this[key] = policy.copy(reviewBeforeSend = true).encode()
+    }
+
+    private fun MutablePreferences.selectBackend(newBackend: RecognitionBackend) {
+        if (newBackend != backend()) {
+            // A provider change must never carry over automatic sends or a training grant.
+            requireReview(Keys.CHAT_HEALTH_POLICY)
+            requireReview(Keys.COACH_HEALTH_POLICY)
+            remove(Keys.TRAINING_CLOUD_CONSENT)
+            remove(Keys.TRAINING_CLOUD_BACKEND)
+        }
+        this[Keys.BACKEND] = newBackend.raw
+    }
+
     suspend fun setRecognitionBackend(b: RecognitionBackend) {
-        context.dataStore.edit { it[Keys.BACKEND] = b.raw }
+        dataStore.edit { it.selectBackend(b) }
     }
     suspend fun setSelectedModelId(id: String) {
-        context.dataStore.edit { it[Keys.MODEL_ID] = id }
+        dataStore.edit { it[Keys.MODEL_ID] = id }
     }
-    suspend fun setGeminiApiKey(key: String) {
-        context.dataStore.edit { it[Keys.GEMINI_KEY] = protect(key) }
+
+    /** Null fields are unchanged. An empty key explicitly deletes the stored credential. */
+    suspend fun setCloudProvider(
+        backend: RecognitionBackend,
+        key: String? = null,
+        modelId: String? = null,
+        select: Boolean = false,
+    ) {
+        val (credential, model) = when (backend) {
+            RecognitionBackend.Cloud -> Keys.GEMINI_KEY to Keys.GEMINI_MODEL
+            RecognitionBackend.OpenAI -> Keys.OPENAI_KEY to Keys.OPENAI_MODEL
+            RecognitionBackend.Anthropic -> Keys.ANTHROPIC_KEY to Keys.ANTHROPIC_MODEL
+            else -> error("Expected a cloud provider")
+        }
+        require(key.isNullOrEmpty() || NativeCloudClient.isValidApiKey(key, backend))
+        require(modelId == null || NativeCloudClient.isValidModelId(modelId))
+        dataStore.edit { prefs ->
+            if (key != null) {
+                if (key.isEmpty()) prefs.remove(credential) else prefs[credential] = protect(key)
+            }
+            if (modelId != null) prefs[model] = modelId
+            if (select) prefs.selectBackend(backend)
+        }
     }
-    suspend fun setGeminiModel(id: String) {
-        context.dataStore.edit { it[Keys.GEMINI_MODEL] = id }
-    }
+
     suspend fun setMaxNumTokens(v: Int) {
-        context.dataStore.edit { it[Keys.MAX_NUM_TOKENS] = v.coerceIn(512, 8192) }
+        dataStore.edit { it[Keys.MAX_NUM_TOKENS] = v.coerceIn(512, 8192) }
     }
     suspend fun setSystemPrompt(v: String) {
-        context.dataStore.edit { it[Keys.SYSTEM_PROMPT] = protect(v) }
+        dataStore.edit { it[Keys.SYSTEM_PROMPT] = protect(v) }
     }
     suspend fun setVisionBackendOverride(v: VisionBackendOverride) {
-        context.dataStore.edit { it[Keys.VISION_OVERRIDE] = v.raw }
+        dataStore.edit { it[Keys.VISION_OVERRIDE] = v.raw }
     }
     suspend fun setEnableSpeculativeDecoding(v: Boolean) {
-        context.dataStore.edit { it[Keys.SPECULATIVE_DECODING] = v }
+        dataStore.edit { it[Keys.SPECULATIVE_DECODING] = v }
     }
     suspend fun setAllowDownloadOverCellular(v: Boolean) {
-        context.dataStore.edit { it[Keys.ALLOW_CELLULAR_DOWNLOAD] = v }
+        dataStore.edit { it[Keys.ALLOW_CELLULAR_DOWNLOAD] = v }
     }
     suspend fun setDailyStepGoal(v: Int) {
-        context.dataStore.edit { it[Keys.DAILY_STEP_GOAL] = v.coerceIn(2_000, 30_000) }
+        dataStore.edit { it[Keys.DAILY_STEP_GOAL] = v.coerceIn(2_000, 30_000) }
     }
     suspend fun setNotifyOnMedalUnlock(v: Boolean) {
-        context.dataStore.edit { it[Keys.NOTIFY_MEDAL_UNLOCK] = v }
+        dataStore.edit { it[Keys.NOTIFY_MEDAL_UNLOCK] = v }
     }
     suspend fun setDidOfferNotificationPrompt(v: Boolean) {
-        context.dataStore.edit { it[Keys.DID_OFFER_NOTIF_PROMPT] = v }
+        dataStore.edit { it[Keys.DID_OFFER_NOTIF_PROMPT] = v }
     }
     suspend fun setChatPersona(v: String) {
-        context.dataStore.edit { it[Keys.CHAT_PERSONA] = protect(v) }
+        dataStore.edit { it[Keys.CHAT_PERSONA] = protect(v) }
     }
 
     private fun Preferences.chatPolicy() = HealthContextPolicy.fromStored(
@@ -242,8 +307,13 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
         this[Keys.CHAT_INCLUDE_RECORDS] = policy.enabledCategories.isNotEmpty()
     }
 
-    suspend fun setHealthContextPolicy(scope: HealthContextScope, policy: HealthContextPolicy) {
-        context.dataStore.edit { prefs ->
+    suspend fun setHealthContextPolicy(
+        scope: HealthContextScope,
+        policy: HealthContextPolicy,
+        expectedBackend: RecognitionBackend,
+    ) {
+        dataStore.edit { prefs ->
+            check(prefs.backend() == expectedBackend)
             when (scope) {
                 HealthContextScope.Chat -> prefs.writeChatPolicy(policy)
                 HealthContextScope.Coach -> prefs[Keys.COACH_HEALTH_POLICY] = policy.encode()
@@ -253,69 +323,77 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
 
     /** Older callers only change Chat's master switch, preserving all other choices. */
     suspend fun setChatIncludeRecordsContext(v: Boolean) {
-        context.dataStore.edit { it.writeChatPolicy(it.chatPolicy().copy(includeHealthContext = v)) }
+        dataStore.edit { it.writeChatPolicy(it.chatPolicy().copy(includeHealthContext = v)) }
     }
 
-    suspend fun setTrainingCloudConsent(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.TRAINING_CLOUD_CONSENT] = enabled }
+    suspend fun setTrainingCloudConsent(enabled: Boolean, expectedBackend: RecognitionBackend? = null) {
+        dataStore.edit { prefs ->
+            prefs.remove(Keys.TRAINING_CLOUD_CONSENT)
+            if (enabled) {
+                check(expectedBackend != null && expectedBackend.isCloud && expectedBackend == prefs.backend())
+                prefs[Keys.TRAINING_CLOUD_BACKEND] = expectedBackend.raw
+            } else {
+                prefs.remove(Keys.TRAINING_CLOUD_BACKEND)
+            }
+        }
     }
 
     suspend fun setEnableCoach(v: Boolean) {
-        context.dataStore.edit { it[Keys.ENABLE_COACH] = v }
+        dataStore.edit { it[Keys.ENABLE_COACH] = v }
     }
     suspend fun setReminderEnabled(v: Boolean) {
-        context.dataStore.edit { it[Keys.REMINDER_ENABLED] = v }
+        dataStore.edit { it[Keys.REMINDER_ENABLED] = v }
     }
     suspend fun setReminderTime(hour: Int, minute: Int) {
-        context.dataStore.edit {
+        dataStore.edit {
             it[Keys.REMINDER_HOUR] = hour.coerceIn(0, 23)
             it[Keys.REMINDER_MINUTE] = minute.coerceIn(0, 59)
         }
     }
     suspend fun setReminderDaysMask(mask: Int) {
-        context.dataStore.edit { it[Keys.REMINDER_DAYS_MASK] = mask and DayOfWeekMask.ALL }
+        dataStore.edit { it[Keys.REMINDER_DAYS_MASK] = mask and DayOfWeekMask.ALL }
     }
     suspend fun setWeeklyAerobicMinTarget(v: Int) {
-        context.dataStore.edit { it[Keys.WEEKLY_AEROBIC_MIN] = v.coerceIn(60, 600) }
+        dataStore.edit { it[Keys.WEEKLY_AEROBIC_MIN] = v.coerceIn(60, 600) }
     }
     suspend fun setDailySodiumTargetMg(v: Int) {
-        context.dataStore.edit { it[Keys.DAILY_SODIUM_MG] = v.coerceIn(1000, 4000) }
+        dataStore.edit { it[Keys.DAILY_SODIUM_MG] = v.coerceIn(1000, 4000) }
     }
     suspend fun setTargetSleepHours(v: Float) {
         require(v.isFinite()) { "Invalid sleep target" }
-        context.dataStore.edit { it[Keys.TARGET_SLEEP_HOURS] = v.coerceIn(4f, 12f) }
+        dataStore.edit { it[Keys.TARGET_SLEEP_HOURS] = v.coerceIn(4f, 12f) }
     }
     suspend fun setGlucoseUnit(raw: String) {
-        context.dataStore.edit { it[Keys.GLUCOSE_UNIT] = raw }
+        dataStore.edit { it[Keys.GLUCOSE_UNIT] = raw }
     }
     suspend fun setWeightUnit(raw: String) {
-        context.dataStore.edit { it[Keys.WEIGHT_UNIT] = raw }
+        dataStore.edit { it[Keys.WEIGHT_UNIT] = raw }
     }
     suspend fun setSleepTrackingEnabled(v: Boolean) {
-        context.dataStore.edit { it[Keys.SLEEP_TRACKING] = v }
+        dataStore.edit { it[Keys.SLEEP_TRACKING] = v }
     }
     suspend fun setDietTrackingEnabled(v: Boolean) {
-        context.dataStore.edit { it[Keys.DIET_TRACKING] = v }
+        dataStore.edit { it[Keys.DIET_TRACKING] = v }
     }
     suspend fun setUserNickname(v: String) {
         val sanitized = v.trim().take(MAX_NICKNAME_LEN)
-        context.dataStore.edit { it[Keys.USER_NICKNAME] = protect(sanitized) }
+        dataStore.edit { it[Keys.USER_NICKNAME] = protect(sanitized) }
     }
     suspend fun setAcceptedPolicyVersion(v: Int) {
-        context.dataStore.edit { it[Keys.ACCEPTED_POLICY_VERSION] = v }
+        dataStore.edit { it[Keys.ACCEPTED_POLICY_VERSION] = v }
     }
 
     suspend fun setPrimaryGoal(v: PrimaryGoal) {
-        context.dataStore.edit { it[Keys.PRIMARY_GOAL] = v.raw }
+        dataStore.edit { it[Keys.PRIMARY_GOAL] = v.raw }
     }
     suspend fun setExperienceLevel(v: ExperienceLevel) {
-        context.dataStore.edit { it[Keys.EXPERIENCE_LEVEL] = v.raw }
+        dataStore.edit { it[Keys.EXPERIENCE_LEVEL] = v.raw }
     }
     suspend fun setWeeklyAvailabilityDays(v: Int) {
-        context.dataStore.edit { it[Keys.WEEKLY_AVAILABILITY_DAYS] = v.coerceIn(0, 7) }
+        dataStore.edit { it[Keys.WEEKLY_AVAILABILITY_DAYS] = v.coerceIn(0, 7) }
     }
     suspend fun setTrainingStyle(v: TrainingStyle) {
-        context.dataStore.edit { it[Keys.TRAINING_STYLE] = v.raw }
+        dataStore.edit { it[Keys.TRAINING_STYLE] = v.raw }
     }
 
     // ============================================================
@@ -323,7 +401,7 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
     // [EntitlementStore] surfaces just these two to EntitlementManager.
     // ============================================================
 
-    override val entitlementSnapshots: Flow<EntitlementSnapshot> = context.dataStore.data.map { prefs ->
+    override val entitlementSnapshots: Flow<EntitlementSnapshot> = dataStore.data.map { prefs ->
         EntitlementSnapshot(
             lastKnownEntitlement = prefs[Keys.LAST_KNOWN_ENTITLEMENT] ?: "Free",
             debugPremiumOverride = prefs[Keys.DEBUG_PREMIUM_OVERRIDE],
@@ -332,26 +410,26 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
 
     /** Cache the resolved tier so the manager can emit it on the next cold start. */
     override suspend fun setLastKnownEntitlement(raw: String) {
-        context.dataStore.edit { it[Keys.LAST_KNOWN_ENTITLEMENT] = raw }
+        dataStore.edit { it[Keys.LAST_KNOWN_ENTITLEMENT] = raw }
     }
 
     /** DEBUG-only paywall override: "premium" / "free" / null (=follow real). */
     suspend fun setDebugPremiumOverride(v: String?) {
-        context.dataStore.edit {
+        dataStore.edit {
             if (v == null) it.remove(Keys.DEBUG_PREMIUM_OVERRIDE) else it[Keys.DEBUG_PREMIUM_OVERRIDE] = v
         }
     }
 
     suspend fun setAppLockEnabled(v: Boolean) {
-        context.dataStore.edit { it[Keys.APP_LOCK_ENABLED] = v }
+        dataStore.edit { it[Keys.APP_LOCK_ENABLED] = v }
     }
     suspend fun setAppLockTimeoutSeconds(v: Int) {
-        context.dataStore.edit { it[Keys.APP_LOCK_TIMEOUT] = v.coerceIn(0, 600) }
+        dataStore.edit { it[Keys.APP_LOCK_TIMEOUT] = v.coerceIn(0, 600) }
     }
 
     /** Device-local live-map fallback toggle (black-screen safety net). */
     suspend fun setLiveMapUseCanvas(v: Boolean) {
-        context.dataStore.edit { it[Keys.LIVE_MAP_USE_CANVAS] = v }
+        dataStore.edit { it[Keys.LIVE_MAP_USE_CANVAS] = v }
     }
 
     // ============================================================
@@ -359,23 +437,23 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
     // ============================================================
 
     suspend fun setAutoBackupFrequency(v: AutoBackupFrequency) {
-        context.dataStore.edit { it[Keys.AUTO_BACKUP_FREQ] = v.raw }
+        dataStore.edit { it[Keys.AUTO_BACKUP_FREQ] = v.raw }
     }
     suspend fun setGoogleAccount(email: String, id: String) {
-        context.dataStore.edit {
+        dataStore.edit {
             it[Keys.GOOGLE_ACCOUNT_EMAIL] = email
             it[Keys.GOOGLE_ACCOUNT_ID] = id
         }
     }
     suspend fun clearGoogleAccount() {
-        context.dataStore.edit {
+        dataStore.edit {
             it.remove(Keys.GOOGLE_ACCOUNT_EMAIL)
             it.remove(Keys.GOOGLE_ACCOUNT_ID)
         }
     }
     /** Worker writes both timestamp + clears prior error on success. */
     suspend fun recordBackupSuccess(atMs: Long) {
-        context.dataStore.edit {
+        dataStore.edit {
             it[Keys.LAST_BACKUP_AT_MS] = atMs
             it[Keys.LAST_BACKUP_ERROR] = ""
             it[Keys.LAST_BACKUP_ERROR_AT_MS] = 0L
@@ -383,7 +461,7 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
     }
     /** Worker writes error text + timestamp on failure; leaves last-success untouched. */
     suspend fun recordBackupFailure(message: String, atMs: Long) {
-        context.dataStore.edit {
+        dataStore.edit {
             it[Keys.LAST_BACKUP_ERROR] = message
             it[Keys.LAST_BACKUP_ERROR_AT_MS] = atMs
         }
@@ -396,7 +474,7 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
      */
     suspend fun migrateSensitiveFields() {
         val sensitive = listOf(Keys.GEMINI_KEY, Keys.SYSTEM_PROMPT, Keys.CHAT_PERSONA, Keys.USER_NICKNAME)
-        context.dataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             for (k in sensitive) {
                 val current = prefs[k] ?: continue
                 prefs[k] = protect(reveal(current))
@@ -411,7 +489,8 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
     // snapshotKv() / applyKvSingle() / removeKv() 由 SettingsKvSyncMapper 呼叫,
     // 把 DataStore 變成可被 backup snapshot 攜帶的 type-erased KV map.
     //
-    // 敏感欄位(Gemini API key, system prompt, chat persona, nickname) 在 snapshot
+    // API keys and provider selection stay local.
+    // 敏感欄位(system prompt, chat persona, nickname) 在 snapshot
     // 時 reveal 為明文(AES-GCM 容器保護整體機密性);在 applyKvBatch 時走 protect
     // 重新包裝為目標裝置的 Keystore 加密格式.
 
@@ -419,7 +498,7 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
      * 抓 DataStore 目前的非預設值,以鍵名 → [KvValue] 的形式回傳.
      * 預設值的鍵不會出現在輸出中(備份體積、跨版本 schema 兼容性).
      */
-    suspend fun snapshotKv(): Map<String, KvValue> = snapshotKv(context.dataStore.data.first())
+    suspend fun snapshotKv(): Map<String, KvValue> = snapshotKv(dataStore.data.first())
 
     private fun snapshotKv(prefs: Preferences): Map<String, KvValue> {
         val out = LinkedHashMap<String, KvValue>()
@@ -427,9 +506,10 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
         // strings
         prefs[Keys.GUIDELINE]?.let { out[Keys.GUIDELINE.name] = KvValue.T(it) }
         prefs[Keys.APP_THEME_MODE]?.let { out[Keys.APP_THEME_MODE.name] = KvValue.T(it) }
-        prefs[Keys.BACKEND]?.let { out[Keys.BACKEND.name] = KvValue.T(it) }
         prefs[Keys.MODEL_ID]?.let { out[Keys.MODEL_ID.name] = KvValue.T(it) }
-        prefs[Keys.GEMINI_MODEL]?.let { out[Keys.GEMINI_MODEL.name] = KvValue.T(it) }
+        for (key in listOf(Keys.GEMINI_MODEL, Keys.OPENAI_MODEL, Keys.ANTHROPIC_MODEL)) {
+            prefs[key]?.takeIf(NativeCloudClient::isValidModelId)?.let { out[key.name] = KvValue.T(it) }
+        }
         prefs[Keys.VISION_OVERRIDE]?.let { out[Keys.VISION_OVERRIDE.name] = KvValue.T(it) }
         prefs[Keys.PRIMARY_GOAL]?.let { out[Keys.PRIMARY_GOAL.name] = KvValue.T(it) }
         prefs[Keys.EXPERIENCE_LEVEL]?.let { out[Keys.EXPERIENCE_LEVEL.name] = KvValue.T(it) }
@@ -445,10 +525,6 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
 
         // sensitive strings — reveal to plaintext for backup; AES-GCM container
         // protects the snapshot file as a whole.
-        prefs[Keys.GEMINI_KEY]?.let {
-            val plain = reveal(it)
-            if (plain.isNotEmpty()) out[Keys.GEMINI_KEY.name] = KvValue.T(plain)
-        }
         prefs[Keys.SYSTEM_PROMPT]?.let {
             val plain = reveal(it)
             if (plain.isNotEmpty()) out[Keys.SYSTEM_PROMPT.name] = KvValue.T(plain)
@@ -523,13 +599,15 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
             PortableSettingsPolicy.allows(key) &&
                 (value == null || PortableSettingsPolicy.normalize(key, value) == value)
         })
-        context.dataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             if (expectedFingerprint != null) {
                 val current = snapshotKv(prefs).filterKeys { it in changes }
                 check(PortableSettingsPolicy.fingerprint(current) == expectedFingerprint) {
                     "Portable settings changed during restore"
                 }
             }
+            // A legacy switch can re-enable a previously disabled Chat policy.
+            if (Keys.CHAT_INCLUDE_RECORDS.name in changes) prefs.requireReview(Keys.CHAT_HEALTH_POLICY)
             for ((key, value) in changes) {
                 when (value) {
                     null -> prefs.asMap().keys.firstOrNull { it.name == key }?.let { prefs.remove(it) }

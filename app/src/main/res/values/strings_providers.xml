@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="provider_cloud_summary">Cloud providers receive photos, chat messages and the health data you authorize. Switching providers turns review back on for Chat and Coach and resets cloud training permission. Internet access and a provider API key are required. Charges may apply.</string>
+    <string name="provider_onboarding">Uses the internet for photos, Chat and Coach. Enter your own API key. Charges may apply. You can change the model in Advanced settings.</string>
+    <string name="provider_api_key">API key</string>
+    <string name="provider_replace_key">Replace API key (optional)</string>
+    <string name="provider_key_saved">API key saved on this device</string>
+    <string name="provider_invalid_key">Enter a key for the selected provider without spaces or line breaks.</string>
+    <string name="provider_key_private">Android Keystore protects this key on your device. It stays out of sync and backups. SilverBP checks the format offline.</string>
+    <string name="provider_model_id">Model ID</string>
+    <string name="provider_invalid_model">Enter a model ID of up to 128 characters, starting with a letter or number. A URL or API key cannot be used here.</string>
+    <string name="provider_model_help">Choose a model that supports text and images for Chat, Coach and photo recognition.</string>
+    <string name="provider_default_model">Use default (%1$s)</string>
+    <string name="provider_save_error">Could not save these settings securely. Please try again.</string>
+    <string name="provider_remove_key">Remove saved API key</string>
+    <string name="provider_remove_title">Remove the API key for %1$s?</string>
+</resources>

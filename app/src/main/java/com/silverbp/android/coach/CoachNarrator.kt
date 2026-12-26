@@ -5,8 +5,10 @@ import com.silverbp.android.chat.ChatMessage
 import com.silverbp.android.chat.HealthCategory
 import com.silverbp.android.chat.HealthContextPolicy
 import com.silverbp.android.chat.HealthContextPreview
+import com.silverbp.android.chat.HealthContextScope
 import com.silverbp.android.chat.HealthContextSource
 import com.silverbp.android.chat.forWeeklyReport
+import com.silverbp.android.chat.whileAuthorized
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.chat.ChatRecognizer
@@ -178,14 +180,13 @@ class CoachNarrator(
                 Role.Anomaly -> CoachPrompts.anomalyPersona
                 Role.ExerciseTitle -> CoachPrompts.exerciseTitlePersona
             }
-            emitAll(
-                model.chat(
-                    listOf(
-                        ChatMessage(role = ChatMessage.Role.System, text = persona + "\n\n" + CoachPrompts.safetySuffix),
-                        ChatMessage(role = ChatMessage.Role.User, text = preview.renderedText),
-                    ),
-                ),
+            val messages = listOf(
+                ChatMessage(role = ChatMessage.Role.System, text = persona + "\n\n" + CoachPrompts.safetySuffix),
+                ChatMessage(role = ChatMessage.Role.User, text = preview.renderedText),
             )
+            settings.whileAuthorized(latest, HealthContextScope.Coach) {
+                emitAll(model.chat(messages))
+            }
         }
     }
 }

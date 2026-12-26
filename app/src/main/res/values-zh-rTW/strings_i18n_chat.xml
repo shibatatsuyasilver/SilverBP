@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- 聊天 (ChatViewModel) -->
-    <string name="chat_err_no_api_key">請先在「設定」輸入 Gemini API key</string>
+    <string name="chat_err_no_api_key">請到「設定」檢查所選 AI 服務的 API 金鑰與模型 ID。</string>
     <string name="chat_err_model_not_ready">模型尚未就緒,請稍候</string>
     <string name="chat_err_images_unsupported">目前後端不支援圖片,已改用文字。</string>
     <string name="chat_empty_response">(沒有產生內容)</string>
@@ -12,4 +12,6 @@
     <string name="confirm_save_failed">儲存失敗:%1$s</string>
     <string name="chat_err_parse">無法完整解析回應，請重試。</string>
     <string name="chat_err_retry">回應未完成，請重試。</string>
+    <string name="chat_err_quota">已達雲端 AI 用量或頻率上限，請稍後再試。</string>
+    <string name="chat_err_model">服務提供者拒絕此請求。請檢查模型 ID，並確認模型支援此輸入類型。</string>
 </resources>

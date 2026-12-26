@@ -22,7 +22,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
@@ -31,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.silverbp.android.R
+import com.silverbp.android.chat.chatOptional
 import com.silverbp.android.core.NetworkInfo
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.recognition.DeviceCapabilities
@@ -53,6 +54,7 @@ import com.silverbp.android.recognition.DeviceCapabilities.RecommendedBackend
 import com.silverbp.android.recognition.ModelBootstrap
 import com.silverbp.android.recognition.ModelCatalog
 import com.silverbp.android.recognition.ModelVariant
+import com.silverbp.android.recognition.NativeCloudClient
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.settings.UserSettings
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
@@ -63,6 +65,8 @@ import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.components.approxSizeLabel
 import com.silverbp.android.ui.components.rememberCellularDownloadGate
 import com.silverbp.android.ui.components.rememberModelDownloadPermissionGate
+import com.silverbp.android.ui.settings.ProviderKeyField
+import com.silverbp.android.ui.settings.cloudProviderTitle
 import com.silverbp.android.ui.theme.AppSpacing
 import kotlinx.coroutines.launch
 
@@ -94,8 +98,11 @@ fun OnboardingModelScreen(onCompleted: () -> Unit) {
 
     var recommended by remember { mutableStateOf<RecommendedBackend?>(null) }
     var selected by remember { mutableStateOf<RecognitionBackend?>(null) }
-    var apiKey by remember { mutableStateOf("") }
-    var keyError by remember { mutableStateOf(false) }
+    // Do not reuse typed credentials after switching to another provider.
+    var apiKey by remember(selected) { mutableStateOf("") }
+    var keyError by remember(selected) { mutableStateOf(false) }
+    var saveError by remember(selected) { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
     var showDownloadDialog by remember { mutableStateOf(false) }
 
     // On-device model choice. Pre-select the RAM-appropriate variant (E4B on
@@ -118,22 +125,29 @@ fun OnboardingModelScreen(onCompleted: () -> Unit) {
     }
 
     fun applyAndFinish(backend: RecognitionBackend, download: Boolean, allowMetered: Boolean = false) {
+        if (saving) return
+        val key = apiKey.trim()
+        if (backend.isCloud && !NativeCloudClient.isValidApiKey(key, backend)) {
+            keyError = true
+            return
+        }
+        saving = true
         scope.launch {
             val s = ServiceLocator.userSettings
-            when (backend) {
-                RecognitionBackend.Local -> {
-                    s.setRecognitionBackend(RecognitionBackend.Local)
-                    s.setSelectedModelId(chosenVariant.id)
+            val saved = chatOptional {
+                if (backend.isCloud) {
+                    s.setCloudProvider(backend, key = key, select = true)
+                } else {
+                    s.setRecognitionBackend(backend)
+                    if (backend == RecognitionBackend.Local) s.setSelectedModelId(chosenVariant.id)
                 }
-                RecognitionBackend.Cloud -> {
-                    s.setGeminiApiKey(apiKey.trim())
-                    s.setRecognitionBackend(RecognitionBackend.Cloud)
-                }
-                RecognitionBackend.AICore -> {
-                    s.setRecognitionBackend(RecognitionBackend.AICore)
-                }
+                s.setPickedAiBackend(true)
             }
-            s.setPickedAiBackend(true)
+            if (saved == null) {
+                saveError = true
+                saving = false
+                return@launch
+            }
             // Kick off any background model work AFTER the flag is set so the
             // HOME ModelLoadBanner reflects progress. These return immediately.
             if (backend == RecognitionBackend.Local && download) {
@@ -145,8 +159,9 @@ fun OnboardingModelScreen(onCompleted: () -> Unit) {
         }
     }
 
-    fun onContinue() {
-        when (selected) {
+    fun onContinue(choice: RecognitionBackend) {
+        if (choice != selected) return
+        when (choice) {
             RecognitionBackend.Local ->
                 if (!NetworkInfo.isMetered(context)) {
                     showDownloadDialog = true
@@ -168,11 +183,8 @@ fun OnboardingModelScreen(onCompleted: () -> Unit) {
                         onBlocked = { applyAndFinish(RecognitionBackend.Local, download = false) },
                     )
                 }
-            RecognitionBackend.Cloud ->
-                if (apiKey.isBlank()) keyError = true
-                else applyAndFinish(RecognitionBackend.Cloud, download = false)
-            RecognitionBackend.AICore -> applyAndFinish(RecognitionBackend.AICore, download = false)
-            null -> Unit
+            RecognitionBackend.Cloud, RecognitionBackend.OpenAI,
+            RecognitionBackend.Anthropic, RecognitionBackend.AICore -> applyAndFinish(choice, download = false)
         }
     }
 
@@ -227,7 +239,8 @@ fun OnboardingModelScreen(onCompleted: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            if (selected == null) {
+            val choice = selected
+            if (choice == null) {
                 Spacer(Modifier.size(AppSpacing.screenV))
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
@@ -241,39 +254,42 @@ fun OnboardingModelScreen(onCompleted: () -> Unit) {
                 desc = stringResource(R.string.onboarding_model_local_desc),
                 selected = selected == RecognitionBackend.Local,
                 recommended = recommended == RecommendedBackend.OnDevice,
-                onSelect = { selected = RecognitionBackend.Local },
+                onSelect = { if (!saving) selected = RecognitionBackend.Local },
             )
 
-            // Cloud
-            OptionCard(
-                title = stringResource(R.string.onboarding_model_cloud_title),
-                desc = stringResource(R.string.onboarding_model_cloud_desc),
-                selected = selected == RecognitionBackend.Cloud,
-                recommended = recommended == RecommendedBackend.Cloud,
-                onSelect = { selected = RecognitionBackend.Cloud },
-            ) {
-                if (selected == RecognitionBackend.Cloud) {
-                    ExpressiveSecondaryButton(
-                        text = stringResource(R.string.onboarding_model_cloud_get_key),
-                        onClick = { uriHandler.openUri(AI_STUDIO_KEY_URL) },
-                    )
-                    OutlinedTextField(
-                        value = apiKey,
-                        onValueChange = { apiKey = it; keyError = false },
-                        label = { Text(stringResource(R.string.onboarding_model_cloud_key_label)) },
-                        isError = keyError,
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        stringResource(
-                            if (keyError) R.string.onboarding_model_cloud_key_error
-                            else R.string.onboarding_model_cloud_key_help
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (keyError) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            for (provider in RecognitionBackend.entries.filter { it.isCloud }) {
+                val gemini = provider == RecognitionBackend.Cloud
+                OptionCard(
+                    title = stringResource(if (gemini) R.string.onboarding_model_cloud_title else cloudProviderTitle(provider)),
+                    desc = stringResource(if (gemini) R.string.onboarding_model_cloud_desc else R.string.provider_onboarding),
+                    selected = selected == provider,
+                    recommended = gemini && recommended == RecommendedBackend.Cloud,
+                    onSelect = { if (!saving) selected = provider },
+                ) {
+                    if (selected == provider) {
+                        if (gemini) {
+                            ExpressiveSecondaryButton(
+                                text = stringResource(R.string.onboarding_model_cloud_get_key),
+                                onClick = { uriHandler.openUri(AI_STUDIO_KEY_URL) },
+                            )
+                            Text(
+                                stringResource(R.string.onboarding_model_cloud_key_help),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        key(provider) {
+                            ProviderKeyField(
+                                value = apiKey,
+                                onValueChange = {
+                                    apiKey = it
+                                    keyError = false
+                                    saveError = false
+                                },
+                                isError = keyError,
+                                enabled = !saving,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -284,7 +300,7 @@ fun OnboardingModelScreen(onCompleted: () -> Unit) {
                     desc = stringResource(R.string.onboarding_model_aicore_desc),
                     selected = selected == RecognitionBackend.AICore,
                     recommended = true,
-                    onSelect = { selected = RecognitionBackend.AICore },
+                    onSelect = { if (!saving) selected = RecognitionBackend.AICore },
                 )
             }
 
@@ -314,14 +330,18 @@ fun OnboardingModelScreen(onCompleted: () -> Unit) {
             }
 
             Spacer(Modifier.size(AppSpacing.itemGap))
+            if (saveError) {
+                Text(stringResource(R.string.provider_save_error), color = MaterialTheme.colorScheme.error)
+            }
             ExpressivePrimaryButton(
                 text = stringResource(R.string.onboarding_model_confirm),
-                onClick = { onContinue() },
-                enabled = true,
+                onClick = { onContinue(choice) },
+                enabled = !saving,
                 fillWidth = true,
             )
             TextButton(
                 onClick = { applyAndFinish(RecognitionBackend.Local, download = false) },
+                enabled = !saving,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(

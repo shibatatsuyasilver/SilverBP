@@ -52,11 +52,11 @@ class DailyReminderWorker(
                 CoachNotifier.postDailyReminder(applicationContext, body = null)
                 return@runCatching Result.success()
             }
-            val safety = ServiceLocator.workoutStartCoordinator.current()
+            val safetyReason = ServiceLocator.workoutStartCoordinator.current().reasonRes
             val body = when {
                 today.safetyHold -> applicationContext.getString(com.silverbp.android.R.string.coach_safety_hold_body)
-                today.module == LifestyleModule.Exercise && safety.reasonRes != null ->
-                    applicationContext.getString(safety.reasonRes)
+                today.module == LifestyleModule.Exercise && safetyReason != null ->
+                    applicationContext.getString(safetyReason)
                 else -> today.title
             }
             CoachNotifier.postDailyReminder(applicationContext, body = body)

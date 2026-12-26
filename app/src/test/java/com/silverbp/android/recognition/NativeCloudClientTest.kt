@@ -1,0 +1,335 @@
+package com.silverbp.android.recognition
+
+import com.silverbp.android.chat.ChatMessage
+import com.silverbp.android.chat.ChatMessage.Role
+import com.silverbp.android.core.network.MAX_CLOUD_RESPONSE_BYTES
+import com.silverbp.android.recognition.RecognitionBackend.Anthropic
+import com.silverbp.android.recognition.RecognitionBackend.OpenAI
+import com.silverbp.android.recognition.chat.ChatHttpException
+import com.silverbp.android.settings.UserSettings
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.single
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.SerializationException
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+/** All calls terminate in an application interceptor, before any DNS lookup or connection. */
+class NativeCloudClientTest {
+    private val providers = listOf(OpenAI, Anthropic)
+    private val settings = UserSettings(
+        recognitionBackend = OpenAI,
+        openAiApiKey = "sk-proj-synthetic",
+        anthropicApiKey = "sk-ant-synthetic",
+        geminiApiKey = "AIza-synthetic",
+        systemPrompt = "private BP instructions",
+    )
+    private val jpeg = byteArrayOf(1, 2, 3)
+    private val user = ChatMessage(role = Role.User, text = "private request")
+    private val history = listOf(
+        ChatMessage(role = Role.System, text = "persona"),
+        ChatMessage(role = Role.System, text = "reviewed summary"),
+        ChatMessage(role = Role.Assistant, text = "omitted turns"),
+        ChatMessage(role = Role.User, text = "earlier question", imagePath = "old-image"),
+        ChatMessage(role = Role.Assistant, text = "earlier answer"),
+        user.copy(imagePath = "latest-image"),
+    )
+
+    private class Fixture {
+        val sent = mutableListOf<Request>()
+        var status = 200
+        var body = ""
+        var failure: IOException? = null
+
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            sent += chain.request()
+            failure?.let { throw it }
+            Response.Builder()
+                .request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(status).message("private error")
+                .header("Location", "https://other.invalid/")
+                .body(body.toResponseBody()).build()
+        }.build()
+    }
+
+    private fun Request.payload() = JSONObject(Buffer().also { body!!.writeTo(it) }.readUtf8())
+
+    private fun answer(provider: RecognitionBackend, text: String) = if (provider == OpenAI) {
+        """{"choices":[{"message":{"content":${JSONObject.quote(text)},"refusal":null},"finish_reason":"stop"}]}"""
+    } else {
+        """{"stop_reason":"end_turn","content":[{"type":"text","text":${JSONObject.quote(text)}}]}"""
+    }
+
+    @Test
+    fun openAiUsesOnlyBearerAndEncodesLatestUserPhotoAsDataUrl() = runBlocking {
+        val fixture = Fixture().apply { body = answer(OpenAI, "answer") }
+        val model = NativeCloudClient(settings.copy(openAiModel = "selected-openai"), fixture.http) {
+            assertEquals("latest-image", it)
+            jpeg
+        }.chatRecognizer()
+        assertEquals("answer", model.chat(history).single())
+        val sent = fixture.sent.single()
+        assertEquals("POST", sent.method)
+        assertEquals("https://api.openai.com/v1/chat/completions", sent.url.toString())
+        assertEquals("Bearer sk-proj-synthetic", sent.header("Authorization"))
+        assertNull(sent.header("x-api-key"))
+        assertNull(sent.header("x-goog-api-key"))
+        assertNull(sent.header("anthropic-version"))
+        assertEquals("application/json; charset=utf-8", sent.body!!.contentType().toString())
+        val body = sent.payload()
+        assertEquals("selected-openai", body.getString("model"))
+        assertFalse(body.getBoolean("store"))
+        assertTrue(body.getInt("max_completion_tokens") > 0)
+        assertFalse(body.has("max_tokens"))
+        assertFalse(body.has("system"))
+        val turns = body.getJSONArray("messages")
+        assertEquals(4, turns.length())
+        assertEquals("system", turns.getJSONObject(0).getString("role"))
+        assertEquals("persona\n\nreviewed summary", turns.getJSONObject(0).getString("content"))
+        assertEquals("earlier question", turns.getJSONObject(1).getString("content"))
+        assertEquals("assistant", turns.getJSONObject(2).getString("role"))
+        val blocks = turns.getJSONObject(3).getJSONArray("content")
+        assertEquals("image_url", blocks.getJSONObject(0).getString("type"))
+        assertEquals("data:image/jpeg;base64,AQID", blocks.getJSONObject(0).getJSONObject("image_url").getString("url"))
+        assertEquals(user.text, blocks.getJSONObject(1).getString("text"))
+        assertFalse(body.toString().contains("synthetic"))
+    }
+
+    @Test
+    fun anthropicUsesTopLevelSystemAndBase64AndOnlyReturnsTextBlocks() = runBlocking {
+        val fixture = Fixture().apply {
+            body = """{"stop_reason":"end_turn","content":[{"type":"thinking","thinking":"hidden"},
+                {"type":"text","text":"hel"},{"type":"text","text":"lo"}]}"""
+        }
+        val config = settings.copy(recognitionBackend = Anthropic, anthropicModel = "selected-claude")
+        val model = NativeCloudClient(config, fixture.http) {
+            assertEquals("latest-image", it)
+            jpeg
+        }.chatRecognizer()
+        assertEquals("hello", model.chat(history).single())
+        val sent = fixture.sent.single()
+        assertEquals("POST", sent.method)
+        assertEquals("https://api.anthropic.com/v1/messages", sent.url.toString())
+        assertNull(sent.header("Authorization"))
+        assertNull(sent.header("x-goog-api-key"))
+        assertEquals("sk-ant-synthetic", sent.header("x-api-key"))
+        assertEquals("2023-06-01", sent.header("anthropic-version"))
+        val body = sent.payload()
+        assertEquals("selected-claude", body.getString("model"))
+        assertTrue(body.getInt("max_tokens") > 0)
+        assertFalse(body.has("max_completion_tokens"))
+        assertEquals("persona\n\nreviewed summary", body.getString("system"))
+        val turns = body.getJSONArray("messages")
+        assertEquals(3, turns.length())
+        assertEquals("user", turns.getJSONObject(0).getString("role"))
+        assertEquals("earlier question", turns.getJSONObject(0).getString("content"))
+        assertEquals("assistant", turns.getJSONObject(1).getString("role"))
+        assertEquals("earlier answer", turns.getJSONObject(1).getString("content"))
+        val blocks = turns.getJSONObject(2).getJSONArray("content")
+        assertEquals("image", blocks.getJSONObject(0).getString("type"))
+        val source = blocks.getJSONObject(0).getJSONObject("source")
+        assertEquals("image/jpeg", source.getString("media_type"))
+        assertEquals("base64", source.getString("type"))
+        assertEquals("AQID", source.getString("data"))
+        assertEquals(user.text, blocks.getJSONObject(1).getString("text"))
+        assertFalse(body.toString().contains("synthetic"))
+    }
+
+    @Test
+    fun textOnlyTurnsUseProviderDefaultsWithoutAttachingOtherSettings() = runBlocking {
+        for (provider in providers) {
+            val fixture = Fixture().apply { body = answer(provider, "ok") }
+            val config = settings.copy(recognitionBackend = provider, openAiModel = "", anthropicModel = "")
+            val model = NativeCloudClient(config, fixture.http).chatRecognizer()
+            assertTrue(model.isReady())
+            assertTrue(model.supportsImages())
+            assertEquals("ok", model.chat(listOf(user)).single())
+            val body = fixture.sent.single().payload()
+            assertEquals(if (provider == OpenAI) "gpt-5.4-mini" else "claude-haiku-4-5", body.getString("model"))
+            assertFalse(body.has("system"))
+            assertFalse(body.toString().contains(settings.systemPrompt))
+            val turns = body.getJSONArray("messages")
+            assertEquals(1, turns.length())
+            assertEquals(user.text, turns.getJSONObject(0).getString("content"))
+        }
+    }
+
+    @Test
+    fun imageOnlyRequestsRoundTripExistingPromptsAndValidators() = runBlocking {
+        for (provider in providers) {
+            val fixture = Fixture()
+            val client = NativeCloudClient(settings.copy(recognitionBackend = provider), fixture.http)
+            suspend fun image(prompt: String, result: String): String {
+                fixture.body = answer(provider, result)
+                val text = client.analyzeJpeg(jpeg, prompt)
+                val body = fixture.sent.last().payload()
+                val turns = body.getJSONArray("messages")
+                val system = if (provider == OpenAI) turns.getJSONObject(0).getString("content") else body.getString("system")
+                assertEquals(prompt, system)
+                assertEquals(1, turns.getJSONObject(turns.length() - 1).getJSONArray("content").length())
+                return text
+            }
+            val bp = BpPrompt.systemAndExtract(settings.systemPrompt)
+            assertEquals(125, BpResponseParser.parse(image(bp, """{"systolic":125,"diastolic":80}""")).systolic)
+            val invalid = image(bp, """{"systolic":80,"diastolic":125}""")
+            assertThrows(BpExtractionError.InvalidReading::class.java) { BpResponseParser.parse(invalid) }
+            val glucose = image(GlucosePrompt.systemAndExtract(), """{"value":6.4}""")
+            assertTrue(GlucoseResponseParser.parse(glucose).unitInferred)
+            val weight = image(WeightPrompt.systemAndAnalyze(), """{"value":69.4,"unit":"kg"}""")
+            assertEquals(69.4, WeightResponseParser.parse(weight).value!!, 0.01)
+            val machine = image(MachineDisplayPrompt.systemAndAnalyze(), """{"time_text":"05:20"}""")
+            assertEquals("05:20", MachineResponseParser.parse(machine).timeText)
+            val meal = image(NutritionPrompt.systemAndAnalyze(), """{"items":[{"name":"麵"}]}""")
+            assertEquals("麵", NutritionResponseParser.parse(meal).items.single().name)
+        }
+    }
+
+    @Test
+    fun missingWrongOrMalformedCredentialsNeverReachHttp() = runBlocking {
+        val fixture = Fixture()
+        for (invalid in listOf(
+            settings.copy(openAiApiKey = ""),
+            settings.copy(openAiApiKey = settings.anthropicApiKey),
+            settings.copy(openAiApiKey = settings.geminiApiKey),
+            settings.copy(openAiApiKey = "private\ninvalid"),
+            settings.copy(openAiModel = "https://other.invalid"),
+            settings.copy(recognitionBackend = Anthropic, anthropicApiKey = ""),
+            settings.copy(recognitionBackend = Anthropic, anthropicApiKey = settings.openAiApiKey),
+            settings.copy(recognitionBackend = Anthropic, anthropicApiKey = settings.geminiApiKey),
+            settings.copy(recognitionBackend = Anthropic, anthropicModel = settings.anthropicApiKey),
+        )) {
+            val client = NativeCloudClient(invalid, fixture.http)
+            assertFalse(client.chatRecognizer().isReady())
+            assertFalse(client.bpRecognizer().isReady())
+            assertFalse(client.glucoseRecognizer().isReady())
+            assertFalse(client.machineRecognizer().isReady())
+            assertFalse(client.weightRecognizer().isReady())
+            assertFalse(client.nutritionRecognizer().isReady())
+            val failure = runCatching { client.chatRecognizer().chat(listOf(user)).single() }.exceptionOrNull()
+            assertTrue(failure is IllegalStateException)
+            assertFalse(failure.toString().contains("private"))
+            assertFalse(failure.toString().contains("synthetic"))
+            assertFalse(client.toString().contains("synthetic"))
+            assertFalse(client.toString().contains("private"))
+        }
+        assertTrue(fixture.sent.isEmpty())
+        assertFalse(NativeCloudClient.isValidApiKey(settings.openAiApiKey, RecognitionBackend.Cloud))
+        assertFalse(NativeCloudClient.isValidApiKey(settings.anthropicApiKey, RecognitionBackend.Cloud))
+    }
+
+    @Test
+    fun undecodableAttachmentStopsBeforeSendingTextOrPath() = runBlocking {
+        for (provider in providers) {
+            val fixture = Fixture()
+            val client = NativeCloudClient(settings.copy(recognitionBackend = provider), fixture.http) {
+                throw IOException("private image path")
+            }
+            val failure = runCatching { client.chatRecognizer().chat(history).single() }.exceptionOrNull()
+            assertTrue(failure is SerializationException)
+            assertFalse(failure.toString().contains("private"))
+            assertTrue(fixture.sent.isEmpty())
+        }
+    }
+
+    @Test
+    fun malformedTruncatedRefusedOrEmptyRepliesAreNeverEmitted() {
+        val openAi = listOf(
+            """{"choices":[{"finish_reason":"length","message":{"content":"private"}}]}""",
+            """{"choices":[{"finish_reason":"stop","message":{"refusal":"private","content":"other"}}]}""",
+            """{"choices":[{"finish_reason":"stop","message":{"content":12}}]}""",
+            """{"choices":[]}""",
+        )
+        val claude = listOf(
+            """{"stop_reason":"max_tokens","content":[{"type":"text","text":"private"}]}""",
+            """{"stop_reason":"refusal","content":[{"type":"text","text":"private"}]}""",
+            """{"stop_reason":"end_turn","content":[{"type":"thinking","thinking":"private"}]}""",
+            """{"stop_reason":"end_turn","content":[{"type":"text"}]}""",
+        )
+        for (provider in providers) {
+            val examples = if (provider == OpenAI) openAi else claude
+            for (body in examples + listOf("{private", "{}", answer(provider, "  "))) {
+                val error = assertThrows(SerializationException::class.java) {
+                    nativeResponseText(provider == OpenAI, body)
+                }
+                assertFalse(error.toString().contains("private"))
+                assertNull(error.cause)
+            }
+        }
+    }
+
+    @Test
+    fun redirectsAndHttpErrorsExposeOnlyStatusWithoutFallback() = runBlocking {
+        for (provider in providers) {
+            val fixture = Fixture().apply { body = "private details" }
+            val client = NativeCloudClient(settings.copy(recognitionBackend = provider), fixture.http)
+            for (code in listOf(307, 401, 403, 429, 503)) {
+                fixture.status = code
+                val failure = runCatching { client.chatRecognizer().chat(listOf(user)).single() }.exceptionOrNull()
+                assertEquals(code, (failure as ChatHttpException).statusCode)
+                assertFalse(failure.toString().contains("private"))
+                val imageFailure = runCatching { client.analyzeJpeg(jpeg, "private") }.exceptionOrNull()
+                assertEquals(BpExtractionError.ApiError(code), imageFailure)
+            }
+            assertEquals(10, fixture.sent.size)
+        }
+    }
+
+    @Test
+    fun networkFailuresAndOversizedBodiesAreSanitized() = runBlocking {
+        for (provider in providers) {
+            val fixture = Fixture().apply { body = "x".repeat(MAX_CLOUD_RESPONSE_BYTES.toInt() + 1) }
+            val client = NativeCloudClient(settings.copy(recognitionBackend = provider), fixture.http)
+            val limit = runCatching { client.chatRecognizer().chat(listOf(user)).single() }.exceptionOrNull()
+            assertTrue(limit is IOException)
+            fixture.body = "{private"
+            val malformed = runCatching { client.analyzeJpeg(jpeg, "private") }.exceptionOrNull()
+            assertEquals(BpExtractionError.InvalidJson, malformed)
+            fixture.failure = IOException("private ${settings.anthropicApiKey}")
+            val failure = runCatching { client.chatRecognizer().chat(listOf(user)).single() }.exceptionOrNull()
+            assertTrue(failure is IOException)
+            // Coroutine stack-trace recovery can wrap the sanitized exception.
+            generateSequence(failure) { it.cause }.forEach {
+                assertFalse(it.toString().contains("private"))
+                assertFalse(it.toString().contains("synthetic"))
+            }
+            val imageFailure = runCatching { client.analyzeJpeg(jpeg, "private") }.exceptionOrNull()
+            assertEquals(BpExtractionError.NetworkError, imageFailure)
+            assertEquals(4, fixture.sent.size)
+        }
+    }
+
+    @Test
+    fun cancellationClosesBlockingCallsWithoutRetry() = runBlocking {
+        for (provider in providers) {
+            val started = CompletableDeferred<Unit>()
+            val count = AtomicInteger()
+            val http = OkHttpClient.Builder().addInterceptor { chain ->
+                count.incrementAndGet()
+                started.complete(Unit)
+                val limit = System.nanoTime() + 5_000_000_000L
+                while (!chain.call().isCanceled() && System.nanoTime() < limit) Thread.sleep(5)
+                check(chain.call().isCanceled())
+                throw IOException("private")
+            }.build()
+            val client = NativeCloudClient(settings.copy(recognitionBackend = provider), http)
+            val job = launch { client.chatRecognizer().chat(listOf(user)).single() }
+            withTimeout(3000) {
+                started.await()
+                job.cancelAndJoin()
+            }
+            assertEquals(1, count.get())
+        }
+    }
+}

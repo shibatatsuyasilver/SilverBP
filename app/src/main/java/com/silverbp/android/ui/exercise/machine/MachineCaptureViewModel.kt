@@ -5,11 +5,15 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.silverbp.android.R
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.recognition.ExtractedMachineWorkout
 import com.silverbp.android.recognition.MachineDisplayRecognizerFactory
 import com.silverbp.android.recognition.decodeUriWithExif
 import com.silverbp.android.recognition.recognitionReadinessFlow
+import com.silverbp.android.ui.capture.PhotoConsent
+import com.silverbp.android.ui.capture.photoError
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,7 +34,7 @@ sealed interface MachineCapturePhase {
 /**
  * Drives the gym-machine console photo → OCR → confirm hand-off. Mirrors
  * [com.silverbp.android.ui.nutrition.NutritionViewModel]'s analyze flow: save
- * the photo first, run the on-device/cloud recognizer, stage a
+ * the photo after any cloud review, run recognition, stage a
  * [RecognizedMachineWorkout], then navigate. On any failure it still stages an
  * empty readout so the confirm screen opens as a manual form with the photo.
  */
@@ -43,6 +47,7 @@ class MachineCaptureViewModel(
 
     /** Gate for the shutter / photo-pick: false when the Local backend has no model loaded. */
     val readiness = recognitionReadinessFlow(viewModelScope)
+    internal val photoConsent = PhotoConsent<Bitmap>(ServiceLocator.userSettings.flow)
 
     fun resetCapture() { _capturePhase.value = MachineCapturePhase.Idle }
 
@@ -61,9 +66,15 @@ class MachineCaptureViewModel(
     fun analyzeBitmap(bitmap: Bitmap, onReady: () -> Unit) {
         viewModelScope.launch {
             _capturePhase.value = MachineCapturePhase.Analyzing
-            val photoName = withContext(Dispatchers.IO) { runCatching { writePhoto(bitmap) }.getOrNull() }
+            var photoName: String? = null
             try {
-                val recognizer = MachineDisplayRecognizerFactory.current()
+                val recognizer = photoConsent.recognizer(bitmap, MachineDisplayRecognizerFactory::forSettings) {
+                    it.isReady()
+                } ?: run {
+                    resetCapture()
+                    return@launch
+                }
+                photoName = withContext(Dispatchers.IO) { runCatching { writePhoto(bitmap) }.getOrNull() }
                 if (recognizer.isReady()) {
                     val downsized = withContext(Dispatchers.Default) { downsample(bitmap, MAX_DIM) }
                     val extracted = recognizer.analyze(downsized)
@@ -73,19 +84,22 @@ class MachineCaptureViewModel(
                     _capturePhase.value = MachineCapturePhase.Idle
                     onReady()
                 } else {
-                    // Model not loaded / no API key — open a blank manual form, keep the photo.
+                    // Local model not loaded — open a blank manual form, keep the photo.
                     MachineWorkoutDraftHolder.put(
                         RecognizedMachineWorkout(photoName, ExtractedMachineWorkout(), "manual")
                     )
                     _capturePhase.value = MachineCapturePhase.Idle
                     onReady()
                 }
-            } catch (t: Throwable) {
-                // Analysis failed — still let the user log it manually with the photo.
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
                 MachineWorkoutDraftHolder.put(
                     RecognizedMachineWorkout(photoName, ExtractedMachineWorkout(), "manual")
                 )
-                _capturePhase.value = MachineCapturePhase.Error(t.message ?: "analysis failed")
+                _capturePhase.value = MachineCapturePhase.Error(
+                    appContext.photoError(e, R.string.machine_analyze_failed),
+                )
             }
         }
     }
@@ -96,7 +110,7 @@ class MachineCaptureViewModel(
             _capturePhase.value = MachineCapturePhase.Analyzing
             val bmp = withContext(Dispatchers.IO) { decodeUriWithExif(appContext, uri) }
             if (bmp == null) {
-                _capturePhase.value = MachineCapturePhase.Error("cannot load image")
+                _capturePhase.value = MachineCapturePhase.Error(appContext.getString(R.string.capture_err_load_photo))
                 return@launch
             }
             analyzeBitmap(bmp, onReady)

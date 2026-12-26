@@ -286,13 +286,12 @@ internal fun SettingGroups(keys: Set<String>) {
         when (key) {
             "user_nickname", "app_theme_mode" -> R.string.restore_settings_profile
             "glucose_unit", "weight_unit", "guideline", "enable_health_connect" -> R.string.restore_settings_health
-            "gemini_api_key" -> R.string.restore_settings_api
             PortableSettingsPolicy.CHAT_INCLUDE_RECORDS,
             PortableSettingsPolicy.CHAT_HEALTH_POLICY -> R.string.restore_settings_chat_health
             PortableSettingsPolicy.COACH_HEALTH_POLICY -> R.string.restore_settings_coach_health
             "chat_persona", "system_prompt",
-            "gemini_model", "selected_model_id", "model_downloaded", "max_num_tokens",
-            "enable_speculative_decoding", "recognition_backend", "vision_backend_override",
+            "gemini_model", "openai_model", "anthropic_model", "selected_model_id", "model_downloaded", "max_num_tokens",
+            "enable_speculative_decoding", "vision_backend_override",
             "allow_cellular_download" -> R.string.restore_settings_ai
             "auto_backup_frequency" -> R.string.restore_settings_backup
             else -> R.string.restore_settings_coach

@@ -5,7 +5,7 @@
     <string name="ai_data_coach">Coach</string>
     <string name="ai_data_scope_title">%1$s · Health data</string>
     <string name="ai_data_badge">%1$s · Review data (%2$d of %3$d selected)</string>
-    <string name="ai_data_cloud">Gemini · Cloud processing</string>
+    <string name="ai_data_cloud">Google Gemini · Cloud processing</string>
     <string name="ai_data_gemma">Local Gemma · On-device processing</string>
     <string name="ai_data_aicore">AICore · On-device processing</string>
     <string name="ai_data_weekly_local">Weekly reports use Local Gemma on this device because AICore limits reply length.</string>
@@ -41,7 +41,7 @@
     <string name="ai_data_review">Review before every send</string>
     <string name="ai_data_remember">Remember my choices</string>
     <string name="ai_data_once_hint">Changes apply only to this request.</string>
-    <string name="ai_data_default_hint">Use these settings for future requests here.</string>
+    <string name="ai_data_default_hint">Save these choices. Changing AI providers turns review back on.</string>
     <string name="ai_data_reset">Reset to original settings</string>
     <string name="ai_data_confirm">Confirm and send</string>
     <string name="ai_data_without">Send once without background data</string>
@@ -49,4 +49,6 @@
     <string name="ai_data_auto_coach">When review is off, Coach can automatically use authorized exercise data and your nickname, if allowed, for the daily title.</string>
     <string name="ai_data_auto_chat">When review is off, Chat attaches your selection automatically. You can still tap the data badge before sending.</string>
     <string name="ai_data_save_error">Could not save permissions. Please try again.</string>
+    <string name="ai_data_openai">OpenAI · Cloud processing</string>
+    <string name="ai_data_anthropic">Anthropic · Cloud processing</string>
 </resources>

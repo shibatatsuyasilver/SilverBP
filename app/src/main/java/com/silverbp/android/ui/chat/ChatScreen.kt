@@ -98,7 +98,6 @@ import com.silverbp.android.R
 import com.silverbp.android.chat.ChatMessage
 import com.silverbp.android.chat.HealthContextScope
 import com.silverbp.android.recognition.ModelLoadPhase
-import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.decodeFileWithExif
 import com.silverbp.android.recognition.decodeUriWithExif
 import com.silverbp.android.ui.components.HeroForeground
@@ -322,7 +321,7 @@ fun ChatScreen(
                 )
             }
             if (state.modelPhase != ModelLoadPhase.Ready &&
-                state.backend != RecognitionBackend.Cloud
+                !state.backend.isCloud
             ) {
                 ModelLoadBanner(phase = state.modelPhase)
             }

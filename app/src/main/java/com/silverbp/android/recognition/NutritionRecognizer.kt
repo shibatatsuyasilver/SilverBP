@@ -46,8 +46,7 @@ class AICoreNutritionRecognizer : NutritionRecognizer {
 }
 
 /**
- * Sentinel for "no usable nutrition backend" — local model not downloaded and
- * no cloud API key. [isReady] is false so the caller can prompt the user to
+ * Sentinel for an unavailable on-device Gemma model. The caller can prompt the user to
  * download the model or configure cloud instead of silently failing.
  */
 class NotConfiguredNutritionRecognizer : NutritionRecognizer {
@@ -58,24 +57,23 @@ class NotConfiguredNutritionRecognizer : NutritionRecognizer {
 }
 
 /**
- * Resolves a [NutritionRecognizer] for FOOD photos. Unlike BP capture, nutrition
- * never uses AICore — Gemini Nano's 256-token output ceiling truncates the
- * food-identification JSON. Routing (independent of the BP backend setting):
- * prefer the on-device Gemma model when downloaded, else cloud (if an API key is
- * set), else [NotConfiguredNutritionRecognizer] so the UI can prompt for setup.
+ * Food JSON exceeds Nano's token budget. Only an on-device Gemma model may
+ * substitute for Nano. A saved cloud key never changes the selected route.
  */
 object NutritionRecognizerFactory {
-    suspend fun current(): NutritionRecognizer {
-        val s: UserSettings = ServiceLocator.userSettings.flow.first()
-        val variant = ModelCatalog.byId(s.selectedModelId)
-        return when {
-            ModelDownloader(ServiceLocator.context).isDownloaded(variant) ->
-                GemmaLocalNutritionRecognizer()
-            s.geminiApiKey.isNotBlank() -> GeminiCloudNutritionRecognizer(
-                apiKey = s.geminiApiKey,
-                modelId = s.geminiModel.ifBlank { GeminiCloudRecognizer.DEFAULT_MODEL },
+    suspend fun current(): NutritionRecognizer = forSettings(ServiceLocator.userSettings.flow.first())
+
+    fun forSettings(settings: UserSettings): NutritionRecognizer =
+        when (settings.recognitionBackend) {
+            RecognitionBackend.OpenAI, RecognitionBackend.Anthropic ->
+                NativeCloudClient(settings).nutritionRecognizer()
+            RecognitionBackend.Cloud -> GeminiCloudNutritionRecognizer(
+                apiKey = settings.geminiApiKey,
+                modelId = settings.geminiModel.ifBlank { GeminiCloudRecognizer.DEFAULT_MODEL },
             )
-            else -> NotConfiguredNutritionRecognizer()
+            RecognitionBackend.Local, RecognitionBackend.AICore ->
+                if (GemmaBpService.isLoaded() ||
+                    (settings.recognitionBackend == RecognitionBackend.Local && settings.modelDownloaded)
+                ) GemmaLocalNutritionRecognizer() else NotConfiguredNutritionRecognizer()
         }
-    }
 }

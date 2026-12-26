@@ -25,10 +25,12 @@ import kotlinx.coroutines.launch
 internal class CoachFeedbackController(
     private val scope: CoroutineScope,
     private val settings: Flow<UserSettings>,
-    private val save: suspend (HealthContextPolicy) -> Unit,
+    private val save: suspend (HealthContextPolicy, RecognitionBackend) -> Unit,
 ) {
     constructor(scope: CoroutineScope, settings: UserSettingsRepository) :
-        this(scope, settings.flow, { settings.setHealthContextPolicy(HealthContextScope.Coach, it) })
+        this(scope, settings.flow, { policy, backend ->
+            settings.setHealthContextPolicy(HealthContextScope.Coach, policy, backend)
+        })
 
     private val _state = MutableStateFlow(NarrationUi())
     val state = _state.asStateFlow()
@@ -56,7 +58,8 @@ internal class CoachFeedbackController(
             try {
                 check(expected.enabled && authorization(request).first() == expected)
                 val authorized = if (remember && preview != null) {
-                    save(preview.policy)
+                    check(preview.backend == expected.backend)
+                    save(preview.policy, if (expected.weeklyFallback) RecognitionBackend.AICore else expected.backend)
                     sending
                 } else expected
                 if (!send) return@launch
@@ -69,7 +72,8 @@ internal class CoachFeedbackController(
             } catch (failure: Exception) {
                 val message = if (failure is CoachModelUnavailable) {
                     when (failure.backend) {
-                        RecognitionBackend.Cloud -> R.string.chat_err_no_api_key
+                        RecognitionBackend.Cloud, RecognitionBackend.OpenAI, RecognitionBackend.Anthropic ->
+                            R.string.chat_err_no_api_key
                         RecognitionBackend.Local -> R.string.coach_ai_gemma_unavailable
                         RecognitionBackend.AICore -> R.string.coach_ai_aicore_unavailable
                     }

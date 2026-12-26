@@ -4,9 +4,7 @@ import com.silverbp.android.core.network.readLimitedText
 import android.graphics.Bitmap
 import android.util.Base64
 import com.silverbp.android.BuildConfig
-import com.silverbp.android.di.ServiceLocator
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -35,6 +33,7 @@ private const val TAG = "GeminiCloud"
 class GeminiCloudRecognizer(
     private val apiKey: String,
     private val modelId: String = DEFAULT_MODEL,
+    private val systemOverride: String = "",
 ) : BpRecognizer {
 
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -47,11 +46,11 @@ class GeminiCloudRecognizer(
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    override fun isReady(): Boolean = apiKey.isNotBlank()
+    override fun isReady(): Boolean = NativeCloudClient.isValidApiKey(apiKey, RecognitionBackend.Cloud) &&
+        NativeCloudClient.isValidModelId(modelId)
 
     override suspend fun extract(bitmap: Bitmap): ExtractedReading = withContext(Dispatchers.IO) {
-        require(apiKey.isNotBlank()) { "Gemini API key not set" }
-        val systemOverride = ServiceLocator.userSettings.flow.first().systemPrompt
+        require(isReady()) { "Invalid Gemini configuration" }
         val processed = bitmap.preprocessForOcr()
         val jpegBytes = ByteArrayOutputStream().use { os ->
             processed.compress(Bitmap.CompressFormat.JPEG, 90, os)
@@ -165,10 +164,11 @@ class GeminiCloudNutritionRecognizer(
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    override fun isReady(): Boolean = apiKey.isNotBlank()
+    override fun isReady(): Boolean = NativeCloudClient.isValidApiKey(apiKey, RecognitionBackend.Cloud) &&
+        NativeCloudClient.isValidModelId(modelId)
 
     override suspend fun analyze(bitmap: Bitmap): ExtractedNutrition = withContext(Dispatchers.IO) {
-        require(apiKey.isNotBlank()) { "Gemini API key not set" }
+        require(isReady()) { "Invalid Gemini configuration" }
         val jpegBytes = ByteArrayOutputStream().use { os ->
             bitmap.compress(Bitmap.CompressFormat.JPEG, 90, os)
             os.toByteArray()
@@ -252,10 +252,11 @@ class GeminiCloudMachineRecognizer(
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    override fun isReady(): Boolean = apiKey.isNotBlank()
+    override fun isReady(): Boolean = NativeCloudClient.isValidApiKey(apiKey, RecognitionBackend.Cloud) &&
+        NativeCloudClient.isValidModelId(modelId)
 
     override suspend fun analyze(bitmap: Bitmap): ExtractedMachineWorkout = withContext(Dispatchers.IO) {
-        require(apiKey.isNotBlank()) { "Gemini API key not set" }
+        require(isReady()) { "Invalid Gemini configuration" }
         val processed = bitmap.preprocessForOcr()
         val jpegBytes = ByteArrayOutputStream().use { os ->
             processed.compress(Bitmap.CompressFormat.JPEG, 90, os)
@@ -340,10 +341,11 @@ class GeminiCloudGlucoseRecognizer(
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    override fun isReady(): Boolean = apiKey.isNotBlank()
+    override fun isReady(): Boolean = NativeCloudClient.isValidApiKey(apiKey, RecognitionBackend.Cloud) &&
+        NativeCloudClient.isValidModelId(modelId)
 
     override suspend fun extract(bitmap: Bitmap): ExtractedGlucose = withContext(Dispatchers.IO) {
-        require(apiKey.isNotBlank()) { "Gemini API key not set" }
+        require(isReady()) { "Invalid Gemini configuration" }
         val processed = bitmap.preprocessForOcr()
         val jpegBytes = ByteArrayOutputStream().use { os ->
             processed.compress(Bitmap.CompressFormat.JPEG, 90, os)
@@ -430,10 +432,11 @@ class GeminiCloudWeightRecognizer(
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    override fun isReady(): Boolean = apiKey.isNotBlank()
+    override fun isReady(): Boolean = NativeCloudClient.isValidApiKey(apiKey, RecognitionBackend.Cloud) &&
+        NativeCloudClient.isValidModelId(modelId)
 
     override suspend fun analyze(bitmap: Bitmap): ExtractedWeight = withContext(Dispatchers.IO) {
-        require(apiKey.isNotBlank()) { "Gemini API key not set" }
+        require(isReady()) { "Invalid Gemini configuration" }
         val processed = bitmap.preprocessForOcr()
         val jpegBytes = ByteArrayOutputStream().use { os ->
             processed.compress(Bitmap.CompressFormat.JPEG, 90, os)
@@ -497,32 +500,32 @@ class GeminiCloudWeightRecognizer(
 // --- Gemini wire types (minimal) ---
 
 @Serializable
-private data class GeminiRequest(
+private class GeminiRequest(
     val contents: List<GeminiContent>,
     val generationConfig: GeminiGenConfig,
 )
 
 @Serializable
-internal data class GeminiContent(
+internal class GeminiContent(
     val parts: List<GeminiPart>,
     /** "user" | "model" | "system". Optional so OCR call sites stay byte-identical. */
     val role: String? = null,
 )
 
 @Serializable
-internal data class GeminiPart(
+internal class GeminiPart(
     val text: String? = null,
     @SerialName("inline_data") val inlineData: GeminiInlineData? = null,
 )
 
 @Serializable
-internal data class GeminiInlineData(
+internal class GeminiInlineData(
     @SerialName("mime_type") val mimeType: String,
     val data: String,
 )
 
 @Serializable
-private data class GeminiGenConfig(
+private class GeminiGenConfig(
     val temperature: Double,
     val topP: Double,
     val maxOutputTokens: Int,
@@ -530,12 +533,12 @@ private data class GeminiGenConfig(
 )
 
 @Serializable
-private data class GeminiResponse(
+private class GeminiResponse(
     val candidates: List<GeminiCandidate>? = null,
 )
 
 @Serializable
-private data class GeminiCandidate(
+private class GeminiCandidate(
     val content: GeminiContent? = null,
     val finishReason: String? = null,
 )

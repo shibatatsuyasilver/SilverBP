@@ -41,7 +41,6 @@
     <string name="restore_settings_ai">助理、模型與辨識設定</string>
     <string name="restore_settings_chat_health">一般聊天的 AI 健康資料授權</string>
     <string name="restore_settings_coach_health">生活教練的 AI 健康資料授權</string>
-    <string name="restore_settings_api">AI 服務 API 金鑰</string>
     <string name="restore_settings_backup">自動備份頻率</string>
     <string name="restore_settings_coach">教練、目標與提醒</string>
     <string name="restore_members">成員對應</string>

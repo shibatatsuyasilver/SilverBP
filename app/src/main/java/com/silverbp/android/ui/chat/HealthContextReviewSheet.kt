@@ -54,9 +54,11 @@ import com.silverbp.android.ui.theme.AppSpacing
 import com.silverbp.android.ui.theme.LocalSilverBpColors
 
 @Composable
-private fun backendLabel(backend: RecognitionBackend) = stringResource(
+internal fun backendLabel(backend: RecognitionBackend) = stringResource(
     when (backend) {
         RecognitionBackend.Cloud -> R.string.ai_data_cloud
+        RecognitionBackend.OpenAI -> R.string.ai_data_openai
+        RecognitionBackend.Anthropic -> R.string.ai_data_anthropic
         RecognitionBackend.Local -> R.string.ai_data_gemma
         RecognitionBackend.AICore -> R.string.ai_data_aicore
     },
@@ -90,7 +92,7 @@ fun HealthContextBadge(
     enabled: Boolean = true,
 ) {
     val semantic = LocalSilverBpColors.current
-    val cloud = backend == RecognitionBackend.Cloud
+    val cloud = backend.isCloud
     Surface(
         onClick = onClick,
         enabled = enabled,
@@ -181,7 +183,7 @@ fun HealthContextReviewSheet(
                                 Text(
                                     backendLabel(backend),
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = if (backend == RecognitionBackend.Cloud) semantic.caution else semantic.normal,
+                                    color = if (backend.isCloud) semantic.caution else semantic.normal,
                                 )
                             }
                             IconButton(onClick = onDismiss) {

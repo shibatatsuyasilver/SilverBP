@@ -16,6 +16,7 @@ import com.silverbp.android.chat.HealthContextScope
 import com.silverbp.android.chat.HealthContextSource
 import com.silverbp.android.chat.chatFailureMessage
 import com.silverbp.android.chat.chatOptional
+import com.silverbp.android.chat.whileAuthorized
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.recognition.ModelLoadPhase
 import com.silverbp.android.recognition.ModelLoadStatus
@@ -92,14 +93,13 @@ data class ChatUiState(
     val stagedImagePath: String? = null,
     val errorMessage: String? = null,
 ) {
+    override fun toString() = "ChatUiState(backend=$backend)"
+
     /** A ready session can send either text or an image, one request at a time. */
     fun canSend(input: String): Boolean {
         if (isGenerating || savingPolicy || review != null || sessionId == null) return false
         if (input.isBlank() && stagedImagePath == null) return false
-        return when (backend) {
-            RecognitionBackend.Cloud -> true
-            else -> modelPhase == ModelLoadPhase.Ready
-        }
+        return backend.isCloud || modelPhase == ModelLoadPhase.Ready
     }
 }
 
@@ -108,8 +108,8 @@ class ChatViewModel(
     private val repo: ChatRepository = ServiceLocator.chatRepository,
     private val modelStatus: ModelLoadStatus = ServiceLocator.modelLoadStatus,
     private val settings: Flow<UserSettings> = ServiceLocator.userSettings.flow,
-    private val savePolicy: suspend (HealthContextPolicy) -> Unit = {
-        ServiceLocator.userSettings.setHealthContextPolicy(HealthContextScope.Chat, it)
+    private val savePolicy: suspend (HealthContextPolicy, RecognitionBackend) -> Unit = { policy, backend ->
+        ServiceLocator.userSettings.setHealthContextPolicy(HealthContextScope.Chat, policy, backend)
     },
     private val isPremium: () -> Boolean = { ServiceLocator.entitlementManager.isPremium() },
     private val recordsContextBuilder: HealthContextSource = RecordsContextBuilder(),
@@ -282,7 +282,7 @@ class ChatViewModel(
             _ui.update { it.copy(review = null, savingPolicy = true) }
             viewModelScope.launch {
                 try {
-                    persistPolicy(preview.policy)
+                    persistPolicy(preview.policy, preview.backend)
                 } finally {
                     _ui.update { it.copy(savingPolicy = false) }
                 }
@@ -290,12 +290,12 @@ class ChatViewModel(
         }
     }
 
-    private suspend fun persistPolicy(policy: HealthContextPolicy): Boolean {
-        if (chatOptional { savePolicy(policy) } == null) {
+    private suspend fun persistPolicy(policy: HealthContextPolicy, backend: RecognitionBackend): Boolean {
+        if (chatOptional { savePolicy(policy, backend) } == null) {
             _ui.update { it.copy(errorMessage = string(R.string.ai_data_save_error)) }
             return false
         }
-        _ui.update { it.copy(policy = policy) }
+        _ui.update { if (it.backend == backend) it.copy(policy = policy) else it }
         return true
     }
 
@@ -350,7 +350,7 @@ class ChatViewModel(
                 check(preview.backend == state.backend && (reviewed != null || preview.policy == state.policy))
                 val settingsSnap = settings.first()
                 check(settingsSnap.recognitionBackend == state.backend && settingsSnap.chatHealthPolicy == state.policy)
-                if (remember && !persistPolicy(preview.policy)) return@launch
+                if (remember && !persistPolicy(preview.policy, preview.backend)) return@launch
 
                 val persona = if (isolated) CHAT_SYSTEM_PERSONA else settingsSnap.chatPersona.ifBlank { CHAT_SYSTEM_PERSONA }
                 val systemBlock = if (preview.renderedText.isEmpty()) {
@@ -400,10 +400,9 @@ class ChatViewModel(
                 currentCoroutineContext().ensureActive()
                 val recognizer = recognizerFor(latest)
                 if (!recognizer.isReady()) {
-                    val msg = when (preview.backend) {
-                        RecognitionBackend.Cloud -> string(R.string.chat_err_no_api_key)
-                        else -> string(R.string.chat_err_model_not_ready)
-                    }
+                    val msg = string(
+                        if (preview.isCloud) R.string.chat_err_no_api_key else R.string.chat_err_model_not_ready,
+                    )
                     repo.updateAssistantText(responseId, msg)
                     _ui.update {
                         it.copy(
@@ -420,12 +419,14 @@ class ChatViewModel(
                     _ui.update { it.copy(errorMessage = string(R.string.chat_err_images_unsupported)) }
                 }
 
-                recognizer.chat(transcript).collect { delta ->
-                    if (delta.isEmpty()) return@collect
-                    acc.append(delta)
-                    val snapshot = acc.toString()
-                    _ui.update { it.copy(streamingText = snapshot) }
-                    repo.updateAssistantText(responseId, snapshot)
+                settings.whileAuthorized(latest, HealthContextScope.Chat) {
+                    recognizer.chat(transcript).collect { delta ->
+                        if (delta.isEmpty()) return@collect
+                        acc.append(delta)
+                        val snapshot = acc.toString()
+                        _ui.update { it.copy(streamingText = snapshot) }
+                        repo.updateAssistantText(responseId, snapshot)
+                    }
                 }
                 if (acc.isEmpty()) {
                     val fallback = string(R.string.chat_empty_response)

@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
  * Implementations:
  *  - [GemmaLocalChatRecognizer]   — reuses the LiteRT-LM engine loaded by GemmaBpService
  *  - [AICoreChatRecognizer]       — reuses the AICore client loaded by AICoreBpService
+ *  - [com.silverbp.android.recognition.NativeCloudClient] — OpenAI or Anthropic
  *  - [GeminiCloudChatRecognizer]  — calls Gemini :streamGenerateContent over HTTP
  *
  * The factory ([ChatRecognizerFactory]) picks one based on
@@ -41,3 +42,6 @@ interface ChatRecognizer {
      */
     fun chat(messages: List<ChatMessage>): Flow<String>
 }
+
+/** No response body, request metadata or nested transport exception. */
+internal class ChatHttpException(val statusCode: Int) : Exception("Cloud HTTP $statusCode")

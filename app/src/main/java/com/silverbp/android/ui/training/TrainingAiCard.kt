@@ -36,6 +36,7 @@ import com.silverbp.android.training.ai.TrainingAuthorization
 import com.silverbp.android.training.ai.TrainingRequest
 import com.silverbp.android.training.ai.TrainingResponse
 import com.silverbp.android.training.ai.TrainingResult
+import com.silverbp.android.ui.chat.backendLabel
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.ExpressiveSecondaryButton
 import com.silverbp.android.ui.components.StandardCard
@@ -49,11 +50,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun backendName(backend: RecognitionBackend) = stringResource(when (backend) {
-    RecognitionBackend.Cloud -> R.string.ai_data_cloud
-    RecognitionBackend.Local -> R.string.ai_data_gemma
-    RecognitionBackend.AICore -> R.string.training_ai_nano
-})
+internal fun backendName(backend: RecognitionBackend) =
+    if (backend == RecognitionBackend.AICore) stringResource(R.string.training_ai_nano) else backendLabel(backend)
 
 @Composable
 internal fun TrainingAiCard(

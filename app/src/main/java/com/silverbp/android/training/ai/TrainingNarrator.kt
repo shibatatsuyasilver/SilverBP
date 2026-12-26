@@ -36,7 +36,7 @@ internal data class TrainingAuthorization(
     val cloudConsent: Boolean,
 ) {
     val allowed get() = enabled && HealthCategory.Exercise in policy.enabledCategories &&
-        (backend != RecognitionBackend.Cloud || cloudConsent)
+        (!backend.isCloud || cloudConsent)
 }
 
 private fun UserSettings.authorization() =

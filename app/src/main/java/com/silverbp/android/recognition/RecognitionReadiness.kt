@@ -17,15 +17,11 @@ data class RecognitionReadiness(
     val backend: RecognitionBackend,
     val phase: ModelLoadPhase,
 ) {
-    val ready: Boolean get() = when (backend) {
-        RecognitionBackend.Cloud -> true
-        RecognitionBackend.Local,
-        RecognitionBackend.AICore -> phase is ModelLoadPhase.Ready
-    }
+    val ready: Boolean get() = backend.isCloud || phase is ModelLoadPhase.Ready
 
     /** Show the loading banner only for on-device backends that are not ready yet. */
     val showModelBanner: Boolean get() =
-        backend != RecognitionBackend.Cloud && phase !is ModelLoadPhase.Ready
+        !backend.isCloud && phase !is ModelLoadPhase.Ready
 }
 
 /** Shared readiness [StateFlow] for any capture screen's ViewModel. */
@@ -38,5 +34,5 @@ fun recognitionReadinessFlow(scope: CoroutineScope): StateFlow<RecognitionReadin
     }.stateIn(
         scope,
         SharingStarted.WhileSubscribed(5_000),
-        RecognitionReadiness(backend = RecognitionBackend.Cloud, phase = ModelLoadPhase.Idle),
+        RecognitionReadiness(backend = RecognitionBackend.Local, phase = ModelLoadPhase.Idle),
     )
