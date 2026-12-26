@@ -36,6 +36,18 @@ class DailyReminderWorker(
 
         return runCatching {
             val plan = ServiceLocator.coachEngine.ensureCurrentPlan()
+            if ((ServiceLocator.trainingRepository.savedProfile()?.assessmentVersion ?: 0) > 0) {
+                val review = ServiceLocator.weeklyTraining.load()
+                val today = review.snapshot.today.toString()
+                if (review.draft != null || review.active?.tasks?.any {
+                        it.effectiveDate == today && it.statusRaw in setOf("planned", "partial")
+                    } == true
+                ) {
+                    // A notification is not a launch surface. Recheck on the Coach tab.
+                    CoachNotifier.postDailyReminder(applicationContext, body = null)
+                    return@runCatching Result.success()
+                }
+            }
             val today = todayTaskOf(plan) ?: run {
                 CoachNotifier.postDailyReminder(applicationContext, body = null)
                 return@runCatching Result.success()

@@ -113,15 +113,16 @@ object CoachNotifier {
         mgr.notify(NOTIF_ID_DAILY, notif)
     }
 
-    fun postWeeklyReport(context: Context) {
+    fun postWeeklyReport(context: Context, personalized: Boolean = false) {
         if (!MedalNotifier.hasPostPermission(context)) return
         val mgr = context.getSystemService<NotificationManager>() ?: return
+        val route = if (personalized) Routes.TRAINING_REVIEW else Routes.COACH_WEEKLY_REPORT
         val notif = NotificationCompat.Builder(context, CHANNEL_WEEKLY)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(context.getString(R.string.coach_notif_weekly_title))
             .setContentText(context.getString(R.string.coach_notif_weekly_body))
             .setAutoCancel(true)
-            .setContentIntent(deepLink(context, Routes.COACH_WEEKLY_REPORT, NOTIF_ID_WEEKLY))
+            .setContentIntent(deepLink(context, route, NOTIF_ID_WEEKLY))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .build()
         mgr.notify(NOTIF_ID_WEEKLY, notif)

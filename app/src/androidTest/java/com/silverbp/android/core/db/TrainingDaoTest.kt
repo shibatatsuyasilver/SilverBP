@@ -7,9 +7,20 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.silverbp.android.exercise.ActivityKind
 import com.silverbp.android.exercise.ExerciseSession
 import com.silverbp.android.settings.UserSettings
+import com.silverbp.android.training.ScheduleAction
+import com.silverbp.android.training.TrainingAnalytics
 import com.silverbp.android.training.TrainingRepository
+import com.silverbp.android.training.TrainingRoutines
+import com.silverbp.android.training.TrainingSafety
+import com.silverbp.android.training.WeeklyTrainingCoordinator
+import com.silverbp.android.training.WorkoutStartCoordinator
+import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -104,6 +115,52 @@ class TrainingDaoTest {
         assertEquals("cardio", repository.history(100, 400_000, zone).feedback.single().sessionType)
         repository.deleteFeedback("cardio", id)
         assertTrue(repository.recentFeedback(0, 900_000).isEmpty())
+    }
+
+    @Test
+    fun concurrentReviewsAndRevisionsPreserveOneOfficialPlanAndItsCredits() = withDatabase { database ->
+        val clock = Clock.fixed(Instant.parse("2026-06-01T12:00:00Z"), ZoneId.of("Asia/Taipei"))
+        val monday = "2026-06-01"
+        val repository = TrainingRepository(database, { "owner" }, { UserSettings() }, clock::millis)
+        repository.saveProfile(TrainingProfileEntity("owner", assessmentVersion = 1, availableMinutes = 45))
+        var state = TrainingSafety.Allow
+        val safety = WorkoutStartCoordinator({ flowOf(Unit) }) { state }
+        val coordinator = WeeklyTrainingCoordinator(
+            database, repository, TrainingAnalytics(repository, safety, clock) { clock.zone },
+            safety, { TrainingRoutines(history = it.strength) }, { _, _ -> "coach" }, clock,
+        )
+        coroutineScope { List(2) { async { coordinator.load() } }.awaitAll() }
+        val draft = repository.revisions(monday).single()
+        assertEquals("draft", draft.statusRaw)
+        state = TrainingSafety.Review
+        assertFalse(coordinator.generate(false))
+        assertFalse(coordinator.accept(draft.id))
+        state = TrainingSafety.Allow
+        val accepted = coroutineScope { List(2) { async { coordinator.accept(draft.id) } }.awaitAll() }
+        assertEquals(1, accepted.count { it })
+        val walk = repository.tasks(draft).single { it.effectiveDate == monday && it.trainingTypeRaw == "cardio" }
+        assertEquals(walk, coordinator.startableTask(walk.taskId))
+        assertTrue(coordinator.generate(false))
+        val preview = checkNotNull(coordinator.load().draft)
+        val session = ExerciseSession(
+            kind = ActivityKind.Walking, startedAt = clock.instant().minusSeconds(3600),
+            endedAt = clock.instant().minusSeconds(1800), activeDurationMillis = 1_800_000L, distanceMeters = 1000.0,
+        ).toEntity()
+        database.exerciseDao().insertSession(session)
+        assertFalse(coordinator.accept(preview.week.id))
+        val first = checkNotNull(coordinator.load().active)
+        assertEquals(1, first.completed)
+        assertEquals(session.id, repository.matches(walk.taskId).single().sessionId)
+        val other = first.tasks.first { it.effectiveDate > monday }
+        assertTrue(coordinator.revise(other.taskId, ScheduleAction.SKIP))
+        assertFalse(coordinator.revise(other.taskId, ScheduleAction.SKIP))
+        val after = checkNotNull(coordinator.load().active)
+        val completed = after.tasks.single { it.statusRaw == "completed" }
+        assertTrue(after.tasks.any { it.statusRaw == "skipped" })
+        assertEquals(session.id, repository.matches(completed.taskId).single().sessionId)
+        assertTrue(repository.matches(walk.taskId).isEmpty())
+        assertEquals("completed", repository.tasks(first.week).single { it.taskId == walk.taskId }.statusRaw)
+        assertEquals(listOf("accepted", "superseded", "superseded"), repository.revisions(monday).map { it.statusRaw })
     }
 
     @Test

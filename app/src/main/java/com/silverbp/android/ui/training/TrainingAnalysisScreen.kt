@@ -64,6 +64,7 @@ fun TrainingAnalysisScreen(
     onBack: () -> Unit,
     onMeasure: () -> Unit,
     onBpInsights: () -> Unit,
+    onOpenSchedule: () -> Unit,
     vm: TrainingViewModel = viewModel(),
 ) {
     LifecycleResumeEffect(vm) {
@@ -112,7 +113,7 @@ fun TrainingAnalysisScreen(
                         vm.checkin(checkin, vm::closeEditor)
                     }
                     feedback != null -> EditFeedback(feedback, saving, vm)
-                    else -> Overview(state, vm, saving, onMeasure, onBpInsights)
+                    else -> Overview(state, vm, saving, onMeasure, onBpInsights, onOpenSchedule)
                 }
                 if (error && state != null) Text(stringResource(R.string.training_save_error), color = MaterialTheme.colorScheme.error)
             }
@@ -127,6 +128,7 @@ private fun Overview(
     saving: Boolean,
     onMeasure: () -> Unit,
     onBpInsights: () -> Unit,
+    onOpenSchedule: () -> Unit,
 ) {
     val report = state.report
     val profile = state.profile
@@ -144,6 +146,7 @@ private fun Overview(
                 HeroPulsePill(stringResource(R.string.training_gentle), icon = Icons.Default.Favorite)
                 Text(stringResource(R.string.training_gentle_hint))
             }
+            ExpressiveSecondaryButton(stringResource(R.string.schedule_title), onOpenSchedule, fillWidth = true)
         }
         ExpressiveSecondaryButton(
             stringResource(if (unconfirmed) R.string.training_start_setup else R.string.training_profile),
@@ -158,18 +161,25 @@ private fun Overview(
             profile.ownerId, state.today.toString(), state.zone.id, readinessRaw = "",
         )
     }
+    LevelPrompts(state, saving) { cardio, accept, _ -> vm.respond(cardio, accept) }
+    TrainingMetrics(state, onEdit = { vm.feedbackDraft = it })
+    Text(stringResource(R.string.training_disclaimer), style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+internal fun LevelPrompts(state: TrainingSnapshot, saving: Boolean, respond: (Boolean, Boolean, String) -> Unit) {
+    if (!state.safety.canProgress || state.report.safetyHold) return
+    val report = state.report
     for (cardio in listOf(true, false)) {
         val modality = if (cardio) report.cardio else report.strength
         val suggested = modality.suggestedLevel ?: continue
         val name = stringResource(if (cardio) R.string.training_cardio else R.string.training_strength)
         StandardCard(title = stringResource(R.string.training_suggest, name, stringResource(suggested.labelRes))) {
             Text(stringResource(if (suggested > modality.level) R.string.training_upgrade else R.string.training_downgrade))
-            ExpressivePrimaryButton(stringResource(R.string.training_accept), { vm.respond(cardio, true) }, enabled = !saving)
-            ExpressiveSecondaryButton(stringResource(R.string.training_decline), { vm.respond(cardio, false) }, enabled = !saving)
+            ExpressivePrimaryButton(stringResource(R.string.training_accept), { respond(cardio, true, suggested.raw) }, enabled = !saving)
+            ExpressiveSecondaryButton(stringResource(R.string.training_decline), { respond(cardio, false, suggested.raw) }, enabled = !saving)
         }
     }
-    TrainingMetrics(state, onEdit = { vm.feedbackDraft = it })
-    Text(stringResource(R.string.training_disclaimer), style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable

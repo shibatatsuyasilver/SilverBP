@@ -100,6 +100,9 @@ fun WorkoutBpGateDialog(
     activity: ActivityKind? = null,
     resumeStartedAtMillis: Long? = null,
     previousPreId: String? = null,
+    allowLightWalk: Boolean = true,
+    /** Finish any schedule or catalog reads before the final, synchronous handoff. */
+    beforeAuthorize: suspend () -> Boolean = { true },
 ) {
     val coordinator = ServiceLocator.workoutStartCoordinator
     val data by remember(coordinator, resumeStartedAtMillis) {
@@ -111,7 +114,8 @@ fun WorkoutBpGateDialog(
     val candidates = data?.candidates.orEmpty()
     var checkedAgain by remember(data) { mutableStateOf<TrainingSafety?>(null) }
     val safety = checkedAgain ?: data?.safety
-    val canStart = safety?.canStart(activity) == true
+    val canStart = safety?.canStart(activity) == true &&
+        (allowLightWalk || safety.intensityCap != TaskIntensity.Light)
     val resuming = resumeStartedAtMillis != null
     var selected by remember(candidates, previousPreId) {
         mutableStateOf(previousPreId ?: candidates.firstOrNull()?.bpReadingId)
@@ -186,7 +190,9 @@ fun WorkoutBpGateDialog(
                             if (!checking) {
                                 checking = true
                                 scope.launch {
-                                    checkedAgain = coordinator.authorize(activity, safety) { onProceed(it, selected) }
+                                    if (beforeAuthorize()) {
+                                        checkedAgain = coordinator.authorize(activity, safety) { onProceed(it, selected) }
+                                    }
                                     checking = false
                                 }
                             }

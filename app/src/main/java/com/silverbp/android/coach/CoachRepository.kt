@@ -50,6 +50,7 @@ class CoachRepository(
     private val localSync: LocalSyncWriter? = null,
     private val medicationHistory: MedicationHistoryRepository? = null,
     private val revisions: MedicationRevisionDao? = null,
+    internal val personalized: Flow<Boolean> = flowOf(false),
 ) {
 
     suspend fun savePlan(plan: CoachPlan) {
@@ -85,7 +86,13 @@ class CoachRepository(
     suspend fun currentPlan(nowMillis: Long): CoachPlan? {
         val plan = plans.currentPlan(nowMillis) ?: return null
         val tasks = plans.tasksForPlan(plan.id)
-        return plan.toDomain(tasks)
+        return plan.toDomain(tasks).lifestyleOnlyIfPersonalized(personalized.first())
+    }
+
+    // F12 owns exercise prescriptions once the user confirms the assessment. Retain the
+    // original walk tasks for history and sync, but do not surface a competing plan.
+    private fun CoachPlan.lifestyleOnlyIfPersonalized(enabled: Boolean): CoachPlan {
+        return if (enabled) copy(tasks = tasks.filter { it.module != LifestyleModule.Exercise }) else this
     }
 
     suspend fun recentPlans(limit: Int): List<CoachPlan> {
@@ -102,8 +109,8 @@ class CoachRepository(
     fun observeCurrentPlan(nowMillis: Long): Flow<CoachPlan?> {
         return plans.observeCurrentPlan(nowMillis).flatMapLatest { plan ->
             if (plan == null) flowOf(null)
-            else plans.observeTasksForPlan(plan.id).map { tasks ->
-                plan.toDomain(tasks)
+            else combine(plans.observeTasksForPlan(plan.id), personalized) { tasks, enabled ->
+                plan.toDomain(tasks).lifestyleOnlyIfPersonalized(enabled)
             }
         }
     }

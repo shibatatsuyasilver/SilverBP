@@ -1,12 +1,15 @@
 package com.silverbp.android.core.db
 
 import androidx.room.Dao
+import androidx.room.Delete
 import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Relation
 import androidx.room.Transaction
+import androidx.room.Update
 import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
 
 data class TrainingPlanWithTasks(
     @Embedded val plan: CoachPlanEntity,
@@ -18,6 +21,10 @@ data class TrainingPlanWithTasks(
 interface TrainingDao {
     @Query("SELECT * FROM training_profile WHERE ownerId = :ownerId")
     suspend fun profile(ownerId: String): TrainingProfileEntity?
+
+    @Query("""SELECT EXISTS(SELECT 1 FROM training_profile p JOIN member m ON m.id = p.ownerId
+               WHERE m.isOwner = 1 AND p.assessmentVersion > 0)""")
+    fun observePersonalized(): Flow<Boolean>
 
     @Upsert
     suspend fun saveProfile(profile: TrainingProfileEntity)
@@ -75,6 +82,14 @@ interface TrainingDao {
     )
     suspend fun recentFeedback(ownerId: String, start: Long, end: Long): List<TrainingFeedbackEntity>
 
+    @Query(
+        """SELECT EXISTS(SELECT 1 FROM bp_reading WHERE memberId = :ownerId AND timestamp >= :start
+           AND timestamp < :end AND (systolic >= :systolic OR diastolic >= :diastolic))""",
+    )
+    suspend fun elevatedDuring(
+        ownerId: String, start: Long, end: Long, systolic: Int, diastolic: Int,
+    ): Boolean
+
     @Query("SELECT * FROM exercise_session WHERE startedAt >= :start AND startedAt < :end ORDER BY startedAt DESC, id")
     suspend fun cardioSessions(start: Long, end: Long): List<ExerciseSessionEntity>
 
@@ -110,6 +125,21 @@ interface TrainingDao {
     )
     suspend fun supersedeActive(ownerId: String, monday: String)
 
+    @Query(
+        """SELECT * FROM training_week WHERE ownerId = :ownerId AND statusRaw IN ('accepted', 'completed')
+           AND weekStartLocalDate BETWEEN :from AND :through ORDER BY weekStartLocalDate, revision DESC""",
+    )
+    suspend fun officialWeeks(ownerId: String, from: String, through: String): List<TrainingWeekEntity>
+
+    @Query(
+        """UPDATE training_week SET statusRaw = 'superseded'
+           WHERE ownerId = :ownerId AND weekStartLocalDate = :monday AND statusRaw = 'draft'""",
+    )
+    suspend fun supersedeDrafts(ownerId: String, monday: String)
+
+    @Update
+    suspend fun updateWeek(week: TrainingWeekEntity)
+
     @Insert
     suspend fun saveWeek(week: TrainingWeekEntity)
 
@@ -134,6 +164,27 @@ interface TrainingDao {
            WHERE w.ownerId = :ownerId AND d.taskId = :taskId""",
     )
     suspend fun task(ownerId: String, taskId: String): TrainingTaskDetailEntity?
+
+    @Update
+    suspend fun updateTasks(tasks: List<TrainingTaskDetailEntity>)
+
+    // Include orphaned links here so an edited/deleted workout can withdraw stale credit.
+    @Query(
+        """SELECT m.* FROM training_task_session m JOIN training_task_detail d ON m.taskId = d.taskId
+           JOIN training_week w ON w.id = d.trainingWeekId WHERE w.ownerId = :ownerId
+           AND w.statusRaw IN ('accepted', 'completed') AND d.effectiveDate BETWEEN :from AND :through
+           ORDER BY m.createdAt, m.id""",
+    )
+    suspend fun allocations(ownerId: String, from: String, through: String): List<TrainingTaskSessionEntity>
+
+    @Delete
+    suspend fun removeAllocations(rows: List<TrainingTaskSessionEntity>)
+
+    @Upsert
+    suspend fun saveAllocations(rows: List<TrainingTaskSessionEntity>)
+
+    @Query("UPDATE training_task_session SET taskId = :newId WHERE taskId = :oldId")
+    suspend fun transferAllocations(oldId: String, newId: String)
 
     @Insert
     suspend fun link(match: TrainingTaskSessionEntity)

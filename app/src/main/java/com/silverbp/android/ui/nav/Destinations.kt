@@ -96,6 +96,8 @@ object Routes {
     }
 
     const val TRAINING_ANALYSIS = "training/analysis"
+    const val TRAINING_SCHEDULE = "training/schedule"
+    const val TRAINING_REVIEW = "training/review"
     const val EXERCISE_SESSION = "exercise/session"
     const val EXERCISE_SUMMARY = "exercise/summary"
     const val WORKOUT_BP_INSIGHTS = "exercise/bp/insights"

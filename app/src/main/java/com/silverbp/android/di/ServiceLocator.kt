@@ -13,6 +13,9 @@ import com.silverbp.android.coach.CoachNarrator
 import com.silverbp.android.coach.CoachRepository
 import com.silverbp.android.training.TrainingRepository
 import com.silverbp.android.training.TrainingAnalytics
+import com.silverbp.android.training.TrainingRoutines
+import com.silverbp.android.training.WeeklyTrainingCoordinator
+import kotlinx.coroutines.launch
 import com.silverbp.android.coach.MedicationHistoryRepository
 import com.silverbp.android.coach.MedicationReminderScheduler
 import com.silverbp.android.coach.MedicationRepository
@@ -328,6 +331,15 @@ object ServiceLocator {
             localSync = localSyncWriter,
         ) {
             achievementStore.launchRefresh()
+            matchTrainingSessions()
+        }
+    }
+
+    // Saving an actual workout must succeed independently of the optional coach feature.
+    // Reviews also reconcile from Room after process death, imports and clock changes.
+    private fun matchTrainingSessions() {
+        applicationScope.launch {
+            runCatching { trainingRepository.matchCurrentWeek() }
         }
     }
 
@@ -344,7 +356,9 @@ object ServiceLocator {
     }
 
     val strengthWorkoutRepository: StrengthWorkoutRepository by SilverBpDatabase.generationLazy {
-        StrengthWorkoutRepository(database.strengthWorkoutDao(), database.exerciseLibraryDao())
+        StrengthWorkoutRepository(
+            database.strengthWorkoutDao(), database.exerciseLibraryDao(), onSessionPersisted = ::matchTrainingSessions,
+        )
     }
 
     val workoutTemplateRepository: WorkoutTemplateRepository by SilverBpDatabase.generationLazy {
@@ -392,6 +406,21 @@ object ServiceLocator {
         TrainingAnalytics(trainingRepository, workoutStartCoordinator)
     }
 
+    val weeklyTraining: WeeklyTrainingCoordinator by SilverBpDatabase.generationLazy {
+        WeeklyTrainingCoordinator(
+            database, trainingRepository, trainingAnalytics, workoutStartCoordinator,
+            routines = { history ->
+                ensureSeeded()
+                TrainingRoutines(
+                    workoutTemplateRepository.observeAll().first(),
+                    exerciseLibraryRepository.observeAll().first(),
+                    history.strength,
+                )
+            },
+            coachPlanId = coachEngine::lifestylePlanId,
+        )
+    }
+
     val coachRepository: CoachRepository by SilverBpDatabase.generationLazy {
         CoachRepository(
             plans = database.coachPlanDao(),
@@ -402,6 +431,7 @@ object ServiceLocator {
             medications = database.medicationDao(),
             revisions = database.medicationRevisionDao(),
             medicationHistory = medicationHistoryRepository,
+            personalized = database.trainingDao().observePersonalized(),
             localSync = localSyncWriter,
         )
     }

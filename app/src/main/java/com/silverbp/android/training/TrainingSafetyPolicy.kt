@@ -38,6 +38,8 @@ enum class TrainingSafety(
  * by the user's choice of a pre-workout association.
  */
 object TrainingSafetyPolicy {
+    const val CAUTION_SYSTOLIC = 140
+    const val CAUTION_DIASTOLIC = 90
     const val BLOCK_SYSTOLIC = 180
     const val BLOCK_DIASTOLIC = 110
     const val REVIEW_SYSTOLIC = 160
@@ -97,5 +99,5 @@ object TrainingSafetyPolicy {
 
     internal fun BpReading.blocks() = systolic >= BLOCK_SYSTOLIC || diastolic >= BLOCK_DIASTOLIC
     internal fun BpReading.needsReview() = systolic >= REVIEW_SYSTOLIC || diastolic >= REVIEW_DIASTOLIC
-    private fun BpReading.elevated() = systolic >= 140 || diastolic >= 90
+    private fun BpReading.elevated() = systolic >= CAUTION_SYSTOLIC || diastolic >= CAUTION_DIASTOLIC
 }

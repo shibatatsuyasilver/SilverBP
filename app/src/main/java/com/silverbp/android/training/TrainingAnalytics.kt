@@ -56,18 +56,20 @@ class TrainingAnalytics(
     override suspend fun saveFeedback(feedback: TrainingFeedbackEntity) { repository.saveFeedback(feedback) }
     override suspend fun deleteFeedback(type: String, id: String) { repository.deleteFeedback(type, id) }
 
-    override suspend fun load(): TrainingSnapshot = withContext(Dispatchers.Default) {
+    override suspend fun load(): TrainingSnapshot = review().first
+
+    internal suspend fun review(): Pair<TrainingSnapshot, TrainingHistory> = withContext(Dispatchers.Default) {
         val zone = zoneId()
         val now = clock.instant()
         val today = now.atZone(zone).toLocalDate()
         val from = today.with(DayOfWeek.MONDAY).minusWeeks(12).atStartOfDay(zone).toInstant()
         val profile = repository.profile()
-        val history = repository.history(from.toEpochMilli(), now.toEpochMilli() + 1, zone)
         val safety = coordinator.current()
+        val history = repository.history(from.toEpochMilli(), now.toEpochMilli() + 1, zone, safety)
         val result = analyze(history, profile, safety, today, zone)
         val proposed = TrainingProfileResolver.withSuggestions(profile, result.report)
         repository.saveSuggestions(profile, proposed)
-        result.copy(profile = proposed)
+        result.copy(profile = proposed) to history
     }
 
     internal companion object {
@@ -108,10 +110,26 @@ class TrainingAnalytics(
                     }.toDouble() / strength.size
                 }
             }
+            // Accepted F12 revisions replace the legacy walk schedule for the whole
+            // week. Do not turn a rest day or a future task into an adherence failure.
+            val byRevision = history.taskDetails.groupBy { it.trainingWeekId }
+            for (week in history.officialWeeks.distinctBy { it.weekStartLocalDate }) {
+                val monday = LocalDate.parse(week.weekStartLocalDate)
+                val due = byRevision[week.id].orEmpty().filter { it.effectiveDate <= today.toString() }
+                cardioAdherence.remove(monday)
+                strengthAdherence.remove(monday)
+                due.filter { it.trainingTypeRaw == "cardio" }.adherence()?.let { cardioAdherence[monday] = it }
+                due.filter { it.trainingTypeRaw == "strength" }.adherence()?.let { strengthAdherence[monday] = it }
+            }
             val report = TrainingLoadCalculator.analyze(
                 today, zone, profile, workouts, history.strength, history.feedback, history.checkins,
                 safety, cardioAdherence, strengthAdherence,
                 previousCardioEnd = history.previousCardioEnd, previousStrengthEnd = history.previousStrengthEnd,
+                officialWeeks = history.officialWeeks.map { LocalDate.parse(it.weekStartLocalDate) }.toSet(),
+                recentSafetyFlag = history.recentBpFlag || history.taskDetails.any {
+                    it.effectiveDate in today.with(DayOfWeek.MONDAY).minusWeeks(2).toString()..today.toString() &&
+                        (it.statusRaw == "safety_hold" || it.safetyReasonRaw?.startsWith("hold:") == true)
+                },
             )
             val feedback = history.feedback.associateBy { it.sessionType to it.sessionId }
             fun session(type: String, id: String, start: Long, duration: Long, difficulty: String? = null): FeedbackSession {

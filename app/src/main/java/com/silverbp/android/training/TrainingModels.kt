@@ -52,6 +52,7 @@ data class ExerciseVolume(
 enum class TrainingConfidence { LOW, MEDIUM, HIGH, LONG_TERM }
 enum class AdjustmentKind { PROGRESS, MAINTAIN, DELOAD, RESTART, SAFETY_HOLD }
 
+@kotlinx.serialization.Serializable
 data class LoadAdjustment(val kind: AdjustmentKind, val percent: Double = 0.0)
 
 data class ModalityReport(

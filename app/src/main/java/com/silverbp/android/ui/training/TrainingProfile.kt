@@ -2,11 +2,20 @@ package com.silverbp.android.ui.training
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import com.silverbp.android.R
 import com.silverbp.android.core.db.TrainingProfileEntity
 import com.silverbp.android.settings.ExperienceLevel
@@ -73,6 +82,7 @@ internal fun TrainingProfile(
         NumberChoices(R.string.training_minutes, listOf(10, 15, 20, 30, 45, 60, 90), value.availableMinutes) {
             change(value.copy(availableMinutes = it))
         }
+        TimeLimits(value, change)
         Choices(
             R.string.training_goal,
             listOf("health" to R.string.training_health) + PrimaryGoal.entries.map { it.raw to it.labelRes },
@@ -132,6 +142,38 @@ internal fun TrainingProfile(
         )
     }
     Text(stringResource(R.string.training_disclaimer), style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+private fun TimeLimits(value: TrainingProfileEntity, change: (TrainingProfileEntity) -> Unit) {
+    val limits = remember(value.dailyTimeLimitsJson) {
+        runCatching { Json.decodeFromString<Map<String, Int>>(value.dailyTimeLimitsJson) }.getOrDefault(emptyMap())
+    }
+    var expanded by rememberSaveable { mutableStateOf(limits.keys.any { it != "weekly" }) }
+    @Composable fun Limit(key: String, label: String, max: Int) {
+        OutlinedTextField(
+            value = limits[key]?.toString().orEmpty(),
+            onValueChange = { text ->
+                val minutes = text.toIntOrNull()
+                if (text.isEmpty() || (minutes != null && minutes in 1..max)) {
+                    val updated = if (minutes == null) limits - key else limits + (key to minutes)
+                    change(value.copy(dailyTimeLimitsJson = Json.encodeToString(updated)))
+                }
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            label = { Text(label) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    Limit("weekly", stringResource(R.string.schedule_weekly_limit), 7 * 1440)
+    Text(stringResource(R.string.schedule_limits_hint), style = MaterialTheme.typography.bodyMedium)
+    ExpressiveFilterChip(stringResource(R.string.schedule_daily_limit), expanded, { expanded = !expanded })
+    if (expanded) for (day in DayOfWeek.values()) {
+        if (value.availableDaysMask and (1 shl day.ordinal) != 0) {
+            Limit(day.value.toString(), day.getDisplayName(TextStyle.FULL, Locale.getDefault()), 1440)
+        }
+    }
 }
 
 @Composable

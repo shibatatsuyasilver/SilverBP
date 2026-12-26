@@ -4,6 +4,7 @@ import com.silverbp.android.coach.CoachPlan
 import com.silverbp.android.core.db.TrainingCheckinEntity
 import com.silverbp.android.core.db.TrainingFeedbackEntity
 import com.silverbp.android.core.db.TrainingTaskDetailEntity
+import com.silverbp.android.core.db.TrainingWeekEntity
 import com.silverbp.android.exercise.ExerciseSession
 import com.silverbp.android.strength.StrengthWorkoutSession
 
@@ -17,4 +18,6 @@ data class TrainingHistory(
     val taskDetails: List<TrainingTaskDetailEntity> = emptyList(),
     val previousCardioEnd: Long? = null,
     val previousStrengthEnd: Long? = null,
+    val recentBpFlag: Boolean = false,
+    val officialWeeks: List<TrainingWeekEntity> = emptyList(),
 )

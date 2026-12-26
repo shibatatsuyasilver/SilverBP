@@ -136,6 +136,11 @@ private fun NavHostController.finishMeasurement() {
     }
 }
 
+/** Analysis, schedule and review can link back to the screen that opened them. */
+private fun NavHostController.openTraining(route: String) {
+    if (previousBackStackEntry?.destination?.route == route) popBackStack() else navigate(route)
+}
+
 private const val WORKOUT_BP_RESULT = "workoutBpReadingId"
 
 /** A measured post reading takes precedence over a previous draft selection, including an unlink. */
@@ -158,11 +163,10 @@ fun AppNavHost() {
         if (pairing?.pairingSkipped == true) {
             Toast.makeText(context, R.string.bpworkout_pairing_skipped, Toast.LENGTH_LONG).show()
         }
-        // Return to the launching template list with its updated adherence history.
-        val destination = if (rootNav.previousBackStackEntry?.destination?.route == Routes.STRENGTH_TEMPLATES) {
-            Routes.STRENGTH_TEMPLATES
-        } else {
-            Routes.HOME
+        // Return to the launching routine or schedule so the new credit is visible.
+        val destination = when (val route = rootNav.previousBackStackEntry?.destination?.route) {
+            Routes.STRENGTH_TEMPLATES, Routes.TRAINING_SCHEDULE -> route
+            else -> Routes.HOME
         }
         rootNav.popBackStack(destination, inclusive = false)
     }
@@ -244,6 +248,7 @@ fun AppNavHost() {
         DeepLinkBus.routes.collect { route ->
             when (route) {
                 Routes.COACH_WEEKLY_REPORT,
+                Routes.TRAINING_REVIEW,
                 Routes.COACH_LOG_DIET,
                 Routes.COACH_LOG_SLEEP,
                 Routes.COACH_LOG_MEDICATION,
@@ -523,6 +528,25 @@ fun AppNavHost() {
                 onBack = { rootNav.popBackStack() },
                 onMeasure = { rootNav.navigate(Routes.WORKOUT_BP_CAPTURE) },
                 onBpInsights = { rootNav.navigate(Routes.WORKOUT_BP_INSIGHTS) },
+                onOpenSchedule = { rootNav.openTraining(Routes.TRAINING_SCHEDULE) },
+            )
+        }
+        composable(Routes.TRAINING_SCHEDULE) {
+            com.silverbp.android.ui.training.WeeklyScheduleScreen(
+                onBack = { rootNav.popBackStack() },
+                onMeasure = { rootNav.navigate(Routes.WORKOUT_BP_CAPTURE) },
+                onTraining = { rootNav.openTraining(Routes.TRAINING_ANALYSIS) },
+                onOpenReview = { rootNav.openTraining(Routes.TRAINING_REVIEW) },
+                onStartExercise = { rootNav.navigate(Routes.EXERCISE_SESSION) },
+                onStartStrengthSession = { rootNav.navigate(Routes.STRENGTH_SESSION) },
+            )
+        }
+        composable(Routes.TRAINING_REVIEW) {
+            com.silverbp.android.ui.training.WeeklyReviewScreen(
+                onBack = { rootNav.popBackStack() },
+                onMeasure = { rootNav.navigate(Routes.WORKOUT_BP_CAPTURE) },
+                onTraining = { rootNav.openTraining(Routes.TRAINING_ANALYSIS) },
+                onOpenSchedule = { rootNav.openTraining(Routes.TRAINING_SCHEDULE) },
             )
         }
         composable(Routes.EXERCISE_SESSION) {
@@ -548,7 +572,7 @@ fun AppNavHost() {
             ExerciseSummaryScreen(
                 vm = vm,
                 onSaved = { finishWorkout(vm.pairing) },
-                onDiscard = { rootNav.popBackStack(Routes.HOME, inclusive = false) },
+                onDiscard = { finishWorkout(null) },
                 onMeasureBp = { rootNav.navigate(Routes.WORKOUT_BP_CAPTURE) },
             )
         }
@@ -997,6 +1021,9 @@ private fun NavGraphBuilder.tabsGraph(rootNav: NavHostController, tabsNav: NavHo
     composable(TabDestination.Coach.route) {
         CoachScreen(
             onTraining = { rootNav.navigate(Routes.TRAINING_ANALYSIS) },
+            onOpenSchedule = { rootNav.navigate(Routes.TRAINING_SCHEDULE) },
+            onOpenReview = { rootNav.navigate(Routes.TRAINING_REVIEW) },
+            onStartStrengthSession = { rootNav.navigate(Routes.STRENGTH_SESSION) },
             onOpenWeeklyReport = { rootNav.navigate(Routes.COACH_WEEKLY_REPORT) },
             onOpenWeeklyPlan = { rootNav.navigate(Routes.COACH_WEEKLY_PLAN) },
             onOpenLogDiet = { rootNav.navigate(Routes.COACH_LOG_DIET) },
@@ -1008,6 +1035,7 @@ private fun NavGraphBuilder.tabsGraph(rootNav: NavHostController, tabsNav: NavHo
     }
     composable(TabDestination.Exercise.route) {
         ExerciseHomeScreen(
+            onOpenSchedule = { rootNav.navigate(Routes.TRAINING_SCHEDULE) },
             onTraining = { rootNav.navigate(Routes.TRAINING_ANALYSIS) },
             onStartSession = { rootNav.navigate(Routes.EXERCISE_SESSION) },
             onStartStrengthSession = { rootNav.navigate(Routes.STRENGTH_SESSION) },

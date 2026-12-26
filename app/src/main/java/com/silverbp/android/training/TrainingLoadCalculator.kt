@@ -67,6 +67,8 @@ object TrainingLoadCalculator {
         strengthAdherence: Map<LocalDate, Double> = emptyMap(),
         previousCardioEnd: Long? = null,
         previousStrengthEnd: Long? = null,
+        officialWeeks: Set<LocalDate> = emptySet(),
+        recentSafetyFlag: Boolean = false,
     ): TrainingReport {
         val monday = today.with(DayOfWeek.MONDAY)
         val starts = (12L downTo 0L).map { monday.minusWeeks(it) }
@@ -91,7 +93,7 @@ object TrainingLoadCalculator {
         val all = (cardioSessions + strengthSessions).filter { it.date <= today }.sortedBy { it.start }
         val byWeek = all.groupBy { it.date.with(DayOfWeek.MONDAY) }
         val weeks = starts.map { start ->
-            week(start, byWeek[start].orEmpty(), cardioAdherence[start], strengthAdherence[start])
+            week(start, byWeek[start].orEmpty(), cardioAdherence[start], strengthAdherence[start], start in officialWeeks)
         }
         val recent = all.filter { it.date > today.minusDays(7) }
         val recentDates = today.minusDays(6).toString()..today.toString()
@@ -105,11 +107,17 @@ object TrainingLoadCalculator {
         val recovery = lightRecovery || recent.any { it.fatigue || it.pain } || recentCheckins.any {
             it.readinessRaw != "ready" || fatigued(it.fatigueLevel, it.sorenessLevel) || it.sleepQualityRaw == "poor"
         }
+        val observationStart = monday.minusWeeks(2)
+        val recentFlag = recentSafetyFlag || all.any { it.date >= observationStart && (it.pain || it.fatigue) } ||
+            checkins.any {
+                it.ownerId == profile.ownerId && it.localDate in observationStart.toString()..today.toString() &&
+                    (it.readinessRaw != "ready" || fatigued(it.fatigueLevel, it.sorenessLevel) || it.sleepQualityRaw == "poor")
+            }
         val loadAcwr = RollingWeeks(today, all.filter { it.valid }).loadAcwr()
         fun report(cardioMode: Boolean, previousEnd: Long?): ModalityReport {
             val result = modality(
                 today, zone, profile, weeks, all.filter { (it.kind != null) == cardioMode },
-                cardioMode, previousEnd, hold, recovery, loadAcwr,
+                cardioMode, previousEnd, hold, recovery, loadAcwr, recentFlag,
             )
             return if (lightRecovery) result.copy(suggestedLevel = null, segmentMinutes = null) else result
         }
@@ -124,13 +132,14 @@ object TrainingLoadCalculator {
         records: List<Session>,
         cardioAdherence: Double?,
         strengthAdherence: Double?,
+        official: Boolean,
     ): TrainingWeekMetrics {
         val valid = records.filter { it.valid }
         val cardio = valid.filter { it.kind != null }
         val workouts = valid.mapNotNull { it.workout }
         val strength = StrengthVolumeCalculator.total(workouts)
         val ratings = valid.mapNotNull { it.rpe }
-        val proxy = if (strengthAdherence == null) templateAdherence(records.filter { it.workout != null }) else null
+        val proxy = if (!official && strengthAdherence == null) templateAdherence(records.filter { it.workout != null }) else null
         return TrainingWeekMetrics(
             weekStart = start,
             trainingDays = valid.distinctBy { it.date }.size,
@@ -211,6 +220,7 @@ object TrainingLoadCalculator {
         hold: Boolean,
         recovery: Boolean,
         totalLoadRatio: Double?,
+        recentFlag: Boolean,
     ): ModalityReport {
         val valid = records.filter { it.valid }
         val byWeek = valid.groupBy { it.date.with(DayOfWeek.MONDAY) }
@@ -240,7 +250,7 @@ object TrainingLoadCalculator {
         val levelChanged = profile.levelChangedAt?.localDate(zone)?.let { it >= weeks.last().weekStart } == true
         val current = byWeek[weeks.last().weekStart].orEmpty()
         val currentCovered = current.isEmpty() || current.count { it.rpe != null }.toDouble() / current.size >= MIN_COVERAGE
-        val dataComplete = currentCovered && records.none { !it.valid && it.date > today.minusDays(35) } &&
+        val dataComplete = !recentFlag && currentCovered && records.none { !it.valid && it.date > today.minusDays(35) } &&
             confidence >= TrainingConfidence.HIGH && loadRatio != null &&
             totalLoadRatio != null && totalLoadRatio < 1.25
         val stable = recent.none { it.tooHard || (it.rpe != null && it.rpe !in target) }

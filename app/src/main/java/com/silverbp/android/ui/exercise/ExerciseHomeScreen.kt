@@ -112,6 +112,7 @@ fun ExerciseHomeScreen(
     onMeasureBp: () -> Unit = {},
     onOpenBpInsights: () -> Unit = {},
     onTraining: () -> Unit = {},
+    onOpenSchedule: () -> Unit = {},
     vm: ExerciseHomeViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -178,6 +179,7 @@ fun ExerciseHomeScreen(
                 when (HubSection.entries[section]) {
                     HubSection.Plan -> PlanSection(
                         onTraining = onTraining,
+                        onOpenSchedule = onOpenSchedule,
                         state = state,
                         vm = vm,
                         onStartSession = onStartSession,
@@ -261,6 +263,7 @@ private fun RecoverSessionCard(
 @Composable
 private fun PlanSection(
     onTraining: () -> Unit,
+    onOpenSchedule: () -> Unit,
     state: ExerciseHomeUiState,
     vm: ExerciseHomeViewModel,
     onOpenTemplates: () -> Unit,
@@ -320,7 +323,10 @@ private fun PlanSection(
         com.silverbp.android.ui.training.TrainingLink(onTraining)
         BpInsightsButton(onOpenBpInsights)
 
-        if (safety.canProgress) TodayTaskCard(state = state)
+        val personalized by ServiceLocator.coachRepository.personalized.collectAsStateWithLifecycle(initialValue = false)
+        if (personalized) {
+            ExpressiveSecondaryButton(stringResource(R.string.schedule_title), onOpenSchedule, fillWidth = true)
+        } else if (safety.canProgress) TodayTaskCard(state = state)
 
         if (perm.locationDenied || !perm.hasFineLocation) {
             PermissionHint(

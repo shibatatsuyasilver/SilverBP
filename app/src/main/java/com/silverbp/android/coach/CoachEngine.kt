@@ -163,7 +163,7 @@ class CoachEngine(
             return@withLock plan
         }
         val snapshot = trainingSnapshot() ?: return@withLock plan
-        if (!snapshot.safety.canSchedule) return@withLock plan
+        if (!snapshot.safety.canSchedule || snapshot.profile.assessmentVersion > 0) return@withLock plan
         val today = LocalDate.now(clock.withZone(zone))
         val offset = ChronoUnit.DAYS.between(plan.startDate(zone), today)
         val deferred = buildTasks(
@@ -172,12 +172,21 @@ class CoachEngine(
         coachRepo.appendExerciseTasks(plan, deferred)
     }
 
-    suspend fun generateWeeklyPlan(weekStart: LocalDate = currentWeekStart()): CoachPlan {
+    /** Reuse one lifestyle plan across every F12 revision, including next week's preview. */
+    internal suspend fun lifestylePlanId(weekStart: LocalDate, snapshot: TrainingSnapshot): String = planLock.withLock {
+        val midweek = weekStart.plusDays(2).atStartOfDay(snapshot.zone).toInstant().toEpochMilli()
+        val existing = coachRepo.currentPlan(midweek)
+        existing?.id ?: generateWeeklyPlan(weekStart, snapshot).also { coachRepo.savePlan(it) }.id
+    }
+
+    suspend fun generateWeeklyPlan(weekStart: LocalDate = currentWeekStart()): CoachPlan =
+        generateWeeklyPlan(weekStart, trainingSnapshot())
+
+    private suspend fun generateWeeklyPlan(weekStart: LocalDate, snapshot: TrainingSnapshot?): CoachPlan {
         val weekStartInstant = weekStart.atStartOfDay(zone).toInstant()
         val weekStartMillis = weekStartInstant.toEpochMilli()
         val now = clock.instant()
         val s = settings.flow.first()
-        val snapshot = trainingSnapshot()
         val safety = snapshot?.safety ?: TrainingSafety.MeasureFirst
         val phase = phaseFor(snapshot?.report?.cardio?.adjustment?.kind, safety,
             hasBaseline = snapshot?.report?.weeks?.dropLast(1)?.any { it.cardioMinutes > 0 } == true)
@@ -223,9 +232,8 @@ class CoachEngine(
         val out = mutableListOf<CoachTask>()
         val profile = snapshot?.profile?.takeIf { it.assessmentVersion > 0 }
         val aerobicDays = when {
-            snapshot?.safety?.canSchedule != true -> emptySet()
-            profile == null -> aerobicDaysFor(settings.weeklyAvailabilityDays)
-            else -> (0..6).filter { profile.availableDaysMask and (1 shl it) != 0 }.take(6).toSet()
+            profile != null || snapshot?.safety?.canSchedule != true -> emptySet()
+            else -> aerobicDaysFor(settings.weeklyAvailabilityDays)
         }
         val perSessionMin = if (snapshot == null || aerobicDays.isEmpty()) 0
             else perSessionMinutes(phase, settings, snapshot, aerobicDays.size)

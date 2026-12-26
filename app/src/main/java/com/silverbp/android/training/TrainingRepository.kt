@@ -36,7 +36,7 @@ class TrainingRepository(
         "member", "training_profile", "training_checkin", "training_week", "training_task_detail",
         "training_task_session", "training_feedback", "coach_plan", "coach_task",
         "exercise_session", "strength_workout_session", "exercise_catalog_item", "set_log",
-        "bp_reading", "bp_workout_association",
+        "bp_reading", "bp_workout_association", "strength_workout_template", "strength_workout_template_item",
     ).map { Unit }
 
     suspend fun savedProfile(): TrainingProfileEntity? = dao.profile(ownerId())
@@ -122,25 +122,96 @@ class TrainingRepository(
      * Half-open start-time range, including full coach weeks intersecting it. Room batches
      * relation lookups for plans and strength sets. No routes or per-session lookups are needed.
      */
-    suspend fun history(startInclusive: Long, endExclusive: Long, zoneId: ZoneId): TrainingHistory {
+    suspend fun history(
+        startInclusive: Long,
+        endExclusive: Long,
+        zoneId: ZoneId,
+        reviewSafety: TrainingSafety? = null,
+    ): TrainingHistory {
         require(startInclusive < endExclusive)
         val owner = ownerId()
         val first = Instant.ofEpochMilli(startInclusive).atZone(zoneId).toLocalDate()
         val last = Instant.ofEpochMilli(endExclusive - 1).atZone(zoneId).toLocalDate()
         val monday = first.with(DayOfWeek.MONDAY)
+        // A review reads from a Monday through now. Include next week's accepted
+        // tasks for recovery across the Sunday/Monday boundary.
+        val through = last.with(DayOfWeek.SUNDAY).plusWeeks(if (reviewSafety == null) 0 else 1)
         return db.withGatedTransaction {
-            TrainingHistory(
+            val history = TrainingHistory(
                 cardio = dao.cardioSessions(startInclusive, endExclusive).map { it.toDomain() },
                 strength = strength.sessionsWithSets(startInclusive, endExclusive),
                 feedback = dao.feedbackInRange(owner, startInclusive, endExclusive),
                 checkins = dao.checkins(owner, first.toString(), last.toString()),
                 plans = dao.plansWithTasks(monday.atStartOfDay(zoneId).toInstant().toEpochMilli(), endExclusive)
                     .map { it.plan.toDomain(it.tasks) },
-                taskDetails = dao.taskDetails(owner, monday.toString(), last.with(DayOfWeek.SUNDAY).toString()),
+                taskDetails = dao.taskDetails(owner, monday.toString(), through.toString()),
+                recentBpFlag = reviewSafety != null && dao.elevatedDuring(
+                    owner, last.with(DayOfWeek.MONDAY).minusWeeks(2).atStartOfDay(zoneId).toInstant().toEpochMilli(),
+                    endExclusive, TrainingSafetyPolicy.CAUTION_SYSTOLIC, TrainingSafetyPolicy.CAUTION_DIASTOLIC,
+                ),
+                officialWeeks = dao.officialWeeks(owner, monday.toString(), through.toString()),
                 previousCardioEnd = dao.previousCardioEnd(startInclusive),
                 previousStrengthEnd = dao.previousStrengthEnd(startInclusive),
             )
+            if (reviewSafety == null) history else {
+                require(first == monday && startInclusive == first.atStartOfDay(zoneId).toInstant().toEpochMilli())
+                reconcile(history, owner, first, last, zoneId, endExclusive - 1, reviewSafety)
+            }
         }
+    }
+
+    /** Called on both workout save paths. A subsequent review also catches imports and missed writes. */
+    internal suspend fun matchCurrentWeek(zone: ZoneId = ZoneId.systemDefault()) {
+        val now = nowMillis()
+        val owner = ownerId()
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val monday = today.with(DayOfWeek.MONDAY)
+        val start = monday.atStartOfDay(zone).toInstant().toEpochMilli()
+        db.withGatedTransaction {
+            val tasks = dao.taskDetails(owner, monday.toString(), today.toString())
+            if (tasks.isEmpty()) return@withGatedTransaction
+            val history = TrainingHistory(
+                cardio = dao.cardioSessions(start, now + 1).map { it.toDomain() },
+                strength = strength.sessionsWithSets(start, now + 1),
+                taskDetails = tasks,
+            )
+            reconcile(history, owner, monday, today, zone, now, null)
+        }
+    }
+
+    private suspend fun reconcile(
+        history: TrainingHistory,
+        owner: String,
+        first: LocalDate,
+        today: LocalDate,
+        zone: ZoneId,
+        now: Long,
+        safety: TrainingSafety?,
+    ): TrainingHistory {
+        val due = history.taskDetails.filter { it.effectiveDate <= today.toString() }
+        if (due.isEmpty()) return history
+        val old = dao.allocations(owner, first.toString(), today.toString())
+        val result = TrainingCompletionMatcher.match(history.copy(taskDetails = due), old, zone, now)
+        val ids = result.links.mapTo(mutableSetOf()) { it.id }
+        val removed = old.filterNot { it.id in ids }
+        val saved = result.links - old.toSet()
+        if (removed.isNotEmpty()) dao.removeAllocations(removed)
+        if (saved.isNotEmpty()) dao.saveAllocations(saved)
+
+        val updated = result.tasks.map { task ->
+            if (safety == null || task.effectiveDate != today.toString()) return@map task
+            // Keep the original task available for a light alternative. Never persist clearance.
+            val reason = when {
+                task.statusRaw in setOf("planned", "partial") && !task.permittedBy(safety) -> "hold:${safety.name}"
+                task.safetyReasonRaw?.startsWith("hold:") == true && task.statusRaw != "skipped" -> null
+                else -> task.safetyReasonRaw
+            }
+            if (reason == task.safetyReasonRaw) task else task.copy(safetyReasonRaw = reason, updatedAt = now)
+        }
+        val changed = updated - due.toSet()
+        if (changed.isEmpty()) return history
+        dao.updateTasks(changed)
+        return history.copy(taskDetails = updated + history.taskDetails.filter { it.effectiveDate > today.toString() })
     }
 
     suspend fun revisions(monday: String) = dao.revisions(ownerId(), monday)
@@ -152,11 +223,7 @@ class TrainingRepository(
         require(start.dayOfWeek == DayOfWeek.MONDAY)
         ZoneId.of(week.zoneId)
         require(tasks.all { it.trainingWeekId == week.id && LocalDate.parse(it.effectiveDate) in start..start.plusDays(6) })
-        db.withGatedTransaction {
-            if (week.statusRaw == "accepted") dao.supersedeActive(week.ownerId, week.weekStartLocalDate)
-            dao.saveWeek(week)
-            dao.saveTasks(tasks)
-        }
+        WeeklyPlanStore(db).append(week.plan(tasks))
     }
 
     suspend fun tasks(week: TrainingWeekEntity): List<TrainingTaskDetailEntity> {

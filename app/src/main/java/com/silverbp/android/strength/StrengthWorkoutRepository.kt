@@ -29,6 +29,7 @@ class StrengthWorkoutRepository(
     private val libraryDao: ExerciseLibraryDao,
     private val localSync: LocalSyncWriter? = null,
     private val localize: (ExerciseCatalogItem) -> ExerciseCatalogItem = { it.localized() },
+    private val onSessionPersisted: () -> Unit = {},
 ) {
 
     private val syncWriter: LocalSyncWriter?
@@ -79,6 +80,7 @@ class StrengthWorkoutRepository(
         } else {
             dao.delete(id)
         }
+        onSessionPersisted()
     }
 
     suspend fun count(): Int = dao.count()
@@ -111,5 +113,6 @@ class StrengthWorkoutRepository(
         } else {
             dao.insertSessionWithSets(sessionEntity, setEntities)
         }
+        onSessionPersisted()
     }
 }
