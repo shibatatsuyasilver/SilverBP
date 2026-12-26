@@ -26,7 +26,7 @@ data class StrengthSessionWithSets(
  * is deleted — see [SetLogEntity]'s ForeignKey definition.
  */
 @Dao
-interface StrengthWorkoutDao {
+interface StrengthWorkoutDao : TrainingWorkoutCleanup {
 
     // Room batches the @Relation lookups by parent id within this transaction.
     @Transaction
@@ -175,10 +175,12 @@ interface StrengthWorkoutDao {
         deletedAt: Long,
     ) {
         val setIds = setIdsForSession(id)
+        val training = removeWorkoutTraining("strength:$id", hlc, deletedAt)
         delete(id)
         upsertTombstones(
             buildList {
                 add(TombstoneEntity(entityType = sessionEntityType, pk = id, hlc = hlc, deletedAt = deletedAt))
+                addAll(training)
                 setIds.forEach { setId ->
                     add(TombstoneEntity(entityType = setEntityType, pk = setId, hlc = hlc, deletedAt = deletedAt))
                 }

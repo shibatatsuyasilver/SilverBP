@@ -2,6 +2,7 @@ package com.silverbp.android.sync
 
 import android.util.Log
 import com.silverbp.android.backup.RestoreDecision
+import com.silverbp.android.backup.trainingTypes
 import com.silverbp.android.core.db.AchievementDao
 import com.silverbp.android.core.db.BpDao
 import com.silverbp.android.core.db.BpWorkoutAssociationDao
@@ -24,6 +25,7 @@ import com.silverbp.android.sync.engine.HlcClock
 import com.silverbp.android.sync.engine.OrphanRecordException
 import com.silverbp.android.sync.engine.SyncEntityType
 import com.silverbp.android.sync.engine.SyncRecord
+import com.silverbp.android.sync.engine.SyncValue
 import com.silverbp.android.sync.protocol.SyncRecordSink
 import com.silverbp.android.sync.protocol.SyncRecordSource
 import com.silverbp.android.sync.protocol.UnknownRecordTypeException
@@ -102,8 +104,20 @@ private fun dependencyRank(type: SyncEntityType): Int = when (type) {
     SyncEntityType.FOOD_LOG -> 160
     SyncEntityType.GLUCOSE_READING -> 170
     SyncEntityType.WEIGHT_LOG -> 180
+    SyncEntityType.TRAINING_PROFILE, SyncEntityType.TRAINING_FEEDBACK, SyncEntityType.TRAINING_CHECKIN -> 181
+    SyncEntityType.TRAINING_WEEK -> 182
+    SyncEntityType.TRAINING_TASK_DETAIL -> 183
+    SyncEntityType.TRAINING_TASK_SESSION -> 184
     SyncEntityType.ROUTE_POINT -> 190
     else -> 1_000
+}
+
+/** Replacing a week retires the prior revision in the same HLC group. Its
+ * random ID cannot decide whether it applies before or after the new week. */
+internal fun trainingCandidate(record: SyncRecord): SyncCandidate {
+    val retiresWeek = record.type == SyncEntityType.TRAINING_WEEK &&
+        (record.isTombstone || record.payload[6] == SyncValue.Text("superseded"))
+    return SyncCandidate(record, dependencyRank(record.type) - if (retiresWeek) 1 else 0)
 }
 
 /**
@@ -227,6 +241,7 @@ class CombinedRoomSyncSource(
     private val localSyncDao: LocalSyncMutationDao? = null,
     private val medicationRevisionDao: MedicationRevisionDao,
     private val medicationRevisionMapper: MedicationRevisionSyncMapper,
+    private val trainingMapper: TrainingSyncMappers? = null,
 ) : SyncRecordSource {
 
     override suspend fun recordsSince(
@@ -546,10 +561,17 @@ class CombinedRoomSyncSource(
             )
         }
 
+        // Explicit owner adapter only. Keep these rows, including their
+        // tombstones, off legacy watermarks and care-sharing channels.
+        trainingMapper?.snapshot(clock)?.forEach { record ->
+            candidates += trainingCandidate(record)
+        }
         if (syncDao != null) {
             for (t in syncDao.tombstonesSince(peerLastHlcSeen.packed)) {
                 val record = t.toSyncRecord() ?: continue
-                candidates += SyncCandidate(record, dependencyRank(record.type))
+                if (record.type in trainingTypes) {
+                    if (trainingMapper != null) candidates += trainingCandidate(record)
+                } else candidates += SyncCandidate(record, dependencyRank(record.type))
             }
         }
 
@@ -700,6 +722,8 @@ class CombinedRoomSyncSource(
             }
         }
 
+        trainingMapper?.let { out += it.snapshot(clock) }
+
         // 11. chat_session + chat_message (Backup-only — 不參與 LAN sync)
         if (includeChat && chatDao != null && chatSessionMapper != null && chatMessageMapper != null) {
             // Sessions first so child messages' FK resolves on import.
@@ -725,7 +749,9 @@ class CombinedRoomSyncSource(
         if (syncDao != null) {
             val tombstones = syncDao.tombstonesSince("0".repeat(32))
             for (t in tombstones) {
-                out += t.toSyncRecord() ?: continue
+                val record = t.toSyncRecord() ?: continue
+                if (record.type in trainingTypes && trainingMapper == null) continue
+                out += record
             }
         }
 
@@ -788,6 +814,7 @@ class CombinedRoomSyncSink(
     // it.
     private val syncDao: SyncDao? = null,
     private val medicationRevisionMapper: MedicationRevisionSyncMapper,
+    private val trainingMapper: TrainingSyncMappers? = null,
 ) : SyncRecordSink {
     private val perTypeCount = java.util.concurrent.ConcurrentHashMap<SyncEntityType, Int>()
 
@@ -803,7 +830,7 @@ class CombinedRoomSyncSink(
             medicationDoseMapper.save(record, id, versions.doseRevision(id))
         } else if (record.type == SyncEntityType.MEDICATION_REVISION) {
             medicationRevisionMapper.insertForRestore(record)
-        } else if (dispatch(record) == null) {
+        } else if (dispatch(record, restoring = true) == null) {
             return RestoreDecision.SkipUnsupported
         }
         versions.accept(record, decision)
@@ -811,10 +838,11 @@ class CombinedRoomSyncSink(
     }
 
     /** Null only if the optional mapper was not wired. */
-    private suspend fun dispatch(record: SyncRecord): Unit? =
+    private suspend fun dispatch(record: SyncRecord, restoring: Boolean = false): Unit? =
         when (record.type) {
+            in trainingTypes -> trainingMapper?.apply(record, restoring)
             SyncEntityType.BP_READING -> bpMapper.apply(record)
-            SyncEntityType.EXERCISE_SESSION -> exerciseSessionMapper.apply(record)
+            SyncEntityType.EXERCISE_SESSION -> applyWorkout(record, exerciseSessionMapper::apply)
             SyncEntityType.ROUTE_POINT -> routePointMapper.apply(record)
             SyncEntityType.MEDICATION -> medicationMapper.apply(record)
             SyncEntityType.MEDICATION_REVISION -> medicationRevisionMapper.apply(record)
@@ -827,7 +855,9 @@ class CombinedRoomSyncSink(
             SyncEntityType.SLEEP_LOG -> sleepLogMapper.apply(record)
             SyncEntityType.DIET_CHECK -> dietCheckMapper.apply(record)
             SyncEntityType.EXERCISE_CATALOG_ITEM -> exerciseCatalogItemMapper?.apply(record)
-            SyncEntityType.STRENGTH_WORKOUT_SESSION -> strengthWorkoutSessionMapper?.apply(record)
+            SyncEntityType.STRENGTH_WORKOUT_SESSION -> strengthWorkoutSessionMapper?.let {
+                applyWorkout(record, it::apply)
+            }
             SyncEntityType.SET_LOG -> setLogMapper?.apply(record)
             SyncEntityType.BP_WORKOUT_ASSOCIATION -> bpWorkoutAssociationMapper?.apply(record)
             SyncEntityType.CHAT_SESSION -> chatSessionMapper?.apply(record)
@@ -849,6 +879,12 @@ class CombinedRoomSyncSink(
             }
         }
 
+    private suspend fun applyWorkout(record: SyncRecord, write: suspend (SyncRecord) -> Unit) {
+        if (record.isTombstone && trainingMapper != null) {
+            trainingMapper.deleteWorkout(record) { write(record) }
+        } else write(record)
+    }
+
     /**
      * Local high-water HLC for [record]'s identity: max(live row hlc, tombstone
      * hlc). Null when the type isn't pk-gated or there's no local trace, in
@@ -863,7 +899,11 @@ class CombinedRoomSyncSink(
     }
 
     private val gate = com.silverbp.android.sync.engine.LwwMerger(
-        inner = { record -> dispatch(record) },
+        inner = { record ->
+            if (dispatch(record) == null && record.type in trainingTypes) {
+                throw UnknownRecordTypeException("Training transfer unavailable")
+            }
+        },
         localHlc = { record -> localHlc(record) },
     )
 

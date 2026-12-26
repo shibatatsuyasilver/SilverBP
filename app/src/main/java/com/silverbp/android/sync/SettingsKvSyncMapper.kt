@@ -60,7 +60,9 @@ class SettingsKvSyncMapper internal constructor(
 
     /** 抓 DataStore snapshot,把每個非預設鍵編成一筆 SyncRecord. */
     suspend fun snapshotRecords(clock: HlcClock): List<SyncRecord> {
-        val kv = snapshot().toMutableMap()
+        // Apply the same allowlist in both directions. Device-only grants (including
+        // training cloud consent) must stay local even if the snapshot grows.
+        val kv = snapshot().filterKeys(PortableSettingsPolicy::allows).toMutableMap()
         // A legacy-only snapshot stays legacy-only. For newer snapshots, export both
         // the effective Chat authorization and its switch, even after a partial import.
         // A corrupt policy must never turn into an absent (default-on) Chat grant.

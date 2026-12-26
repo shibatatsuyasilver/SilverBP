@@ -8,6 +8,7 @@ import com.silverbp.android.chat.HealthContextSection
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.chat.ChatRecognizer
 import com.silverbp.android.settings.UserSettings
+import com.silverbp.android.training.TrainingSafety
 import com.silverbp.android.ui.coach.CoachFeedbackController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -52,10 +53,12 @@ class CoachAuthorizationTest {
             ),
         )
         var ready = true
+        var safety = TrainingSafety.Allow
         var reads = 0
         val routes = mutableListOf<RecognitionBackend>()
         val prompts = mutableListOf<List<ChatMessage>>()
         val narrator = CoachNarrator(
+            safety = { safety },
             settings = settings,
             recordsBuilder = { approved, route ->
                 reads++
@@ -72,6 +75,18 @@ class CoachAuthorizationTest {
         override fun isReady() = ready
         override fun supportsImages() = false
         override fun chat(messages: List<ChatMessage>) = flowOf("ok").also { prompts.add(messages) }
+    }
+
+    @Test
+    fun liveBlockAlsoStopsLegacyTitlesAndReportsAfterReview() = runTest {
+        val c = Capture(granted)
+        val request = c.narrator.weeklyReport(report)
+        val authorization = request.authorization(c.settings.value)
+        val preview = request.build(granted, authorization.backend)
+        c.safety = TrainingSafety.Block
+        request.narrate(authorization, preview).toList()
+        c.narrator.dailyTask(task, titleOnly = true).narrate().toList()
+        assertTrue(c.routes.isEmpty())
     }
 
     @Test
@@ -93,6 +108,7 @@ class CoachAuthorizationTest {
     @Test
     fun weightOnlyDoesNotLeakOtherReportMetricsPlanOrNickname() = runTest {
         val c = Capture(granted.copy(categories = setOf(HealthCategory.Weight)))
+        c.safety = TrainingSafety.MeasureFirst
         c.narrator.dailyTask(task).narrate().toList()
         c.narrator.weeklyReport(report).narrate().toList()
         c.narrator.narrateAnomalyTip(anomaly).toList()

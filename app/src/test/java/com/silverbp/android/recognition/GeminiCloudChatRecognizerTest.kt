@@ -3,6 +3,11 @@ package com.silverbp.android.recognition
 import com.silverbp.android.chat.ChatMessage
 import com.silverbp.android.recognition.chat.GeminiCloudChatRecognizer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.SerializationException
@@ -34,6 +39,27 @@ class GeminiCloudChatRecognizerTest {
         Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
             .code(code).message("test").body(body).build()
     }.build())
+
+    @Test
+    fun cancellationStopsAnAlreadyBlockingCallWithoutRetry() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val calls = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            calls.incrementAndGet()
+            started.complete(Unit)
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (!chain.call().isCanceled() && System.nanoTime() < deadline) Thread.sleep(5)
+            check(chain.call().isCanceled())
+            throw IOException("cancelled")
+        }.build()
+        val recognizer = GeminiCloudChatRecognizer("test-key", "gemini-test", client)
+        val job = launch { recognizer.chat(messages).toList() }
+        withTimeout(3000) {
+            started.await()
+            job.cancelAndJoin()
+        }
+        assertEquals(1, calls.get())
+    }
 
     @Test
     fun `unsupported stream falls back exactly once`() = runTest {

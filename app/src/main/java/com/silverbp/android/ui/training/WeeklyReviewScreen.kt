@@ -19,6 +19,7 @@ fun WeeklyReviewScreen(
     onTraining: () -> Unit,
     onOpenSchedule: () -> Unit,
     vm: WeeklyTrainingViewModel = viewModel(),
+    onSettings: () -> Unit = {},
 ) {
     WeeklyPage(R.string.schedule_review, vm, onBack, onMeasure, onTraining) { state, overview ->
         val snapshot = overview.snapshot
@@ -51,6 +52,7 @@ fun WeeklyReviewScreen(
         }
         LevelPrompts(snapshot, state.saving, vm::respond)
         val next = overview.next
+        TrainingAiCard(snapshot, next ?: overview.active ?: overview.draft, onSettings)
         StandardCard(title = stringResource(R.string.schedule_next_week), accent = MaterialTheme.colorScheme.primary) {
             if (next != null) PlanSummary(next, overview.active)
             if (snapshot.safety.canProgress) {

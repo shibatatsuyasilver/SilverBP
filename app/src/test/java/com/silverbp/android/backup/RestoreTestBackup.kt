@@ -13,6 +13,7 @@ internal class RestoreTestBackup(
     declaredCount: Int = records.size,
     manifestChat: Boolean = includesChat,
     schema: Int = if (version == 1) 17 else 25,
+    payloadOverride: ByteArray? = null,
 ) {
     val code = RecoveryCode.generate()
     val bytes: ByteArray
@@ -20,7 +21,7 @@ internal class RestoreTestBackup(
 
     init {
         val manifest = BackupCodec.Manifest(version, "android", schema, "0000000000000001", manifestChat)
-        val payload = BackupCodec.encodePayload(manifest, records)
+        val payload = payloadOverride ?: BackupCodec.encodePayload(manifest, records)
         val dek = BackupCrypto.newDek()
         val header = BackupCodec.Header(
             formatVersion = version, sourcePlatform = "android", sourceAppVer = "test",

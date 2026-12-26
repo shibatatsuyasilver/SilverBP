@@ -49,6 +49,9 @@ internal object LwwTables {
         SyncEntityType.MEMBER -> "member" to "id"
         SyncEntityType.GLUCOSE_READING -> "glucose_reading" to "id"
         SyncEntityType.WEIGHT_LOG -> "weight_log" to "id"
+        SyncEntityType.TRAINING_PROFILE, SyncEntityType.TRAINING_FEEDBACK, SyncEntityType.TRAINING_WEEK,
+        SyncEntityType.TRAINING_TASK_SESSION, SyncEntityType.TRAINING_CHECKIN -> type.tableName to "id"
+        SyncEntityType.TRAINING_TASK_DETAIL -> type.tableName to "taskId"
         // Not pk-gated (see object KDoc): pass through to the mapper's own
         // apply semantics.
         else -> null

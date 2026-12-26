@@ -4,6 +4,7 @@ import com.silverbp.android.core.db.SilverBpDatabase
 import com.silverbp.android.core.db.TrainingProfileEntity
 import com.silverbp.android.core.db.TrainingTaskDetailEntity
 import com.silverbp.android.core.db.TrainingWeekEntity
+import com.silverbp.android.sync.LocalSyncWriter
 import java.time.LocalDate
 import java.util.UUID
 import kotlinx.serialization.Serializable
@@ -17,6 +18,8 @@ internal data class WeekDecision(
     val preference: AdjustmentKind?,
     val previousMinutes: Int,
     val previousSets: Int,
+    /** Confirmed day and duration constraints apply to later edits of this week only. */
+    val limits: TrainingIntent? = null,
 )
 
 private val weekJson = Json { ignoreUnknownKeys = true }
@@ -69,6 +72,7 @@ internal data class WeekRevisions(
         coachPlanId: String,
         now: Long,
         accepted: Boolean,
+        limits: TrainingIntent? = null,
     ): WeeklyPlan {
         val id = UUID.randomUUID().toString()
         val tasks = schedule.tasks.mapIndexed { index, task ->
@@ -78,7 +82,7 @@ internal data class WeekRevisions(
         val previous = snapshot.report.weeks.find { it.weekStart == monday.minusWeeks(1) }
         val decision = WeekDecision(
             schedule.cardio, schedule.strength, preference,
-            previous?.cardioMinutes?.toInt() ?: 0, previous?.effectiveSets ?: 0,
+            previous?.cardioMinutes?.toInt() ?: 0, previous?.effectiveSets ?: 0, limits,
         )
         return TrainingWeekEntity(
             id = id,
@@ -110,7 +114,8 @@ internal data class WeekRevisions(
 }
 
 /** Ignore only revision-local identity and write timestamps when comparing snapshots. */
-internal fun TrainingTaskDetailEntity.content() = copy(taskId = "", trainingWeekId = "", updatedAt = 0)
+internal fun TrainingTaskDetailEntity.content() =
+    copy(taskId = "", trainingWeekId = "", updatedAt = 0, hlcUpdatedAt = "0")
 
 internal fun WeeklyPlan.sameProposal(fresh: WeeklySchedule): Boolean =
     cardio == fresh.cardio && strength == fresh.strength &&
@@ -131,7 +136,7 @@ internal fun WeeklyPlan.transfersTo(replacement: WeeklyPlan): Map<String, String
     return transfers
 }
 
-internal class WeeklyPlanStore(private val db: SilverBpDatabase) {
+internal class WeeklyPlanStore(private val db: SilverBpDatabase, private val localSync: LocalSyncWriter?) {
     private val dao = db.trainingDao()
 
     suspend fun read(owner: String, monday: LocalDate) = db.withGatedTransaction { revisions(owner, monday) }
@@ -152,7 +157,8 @@ internal class WeeklyPlanStore(private val db: SilverBpDatabase) {
     ): Boolean = db.withGatedTransaction {
         val owner = profile.ownerId
         val latest = dao.profile(owner) ?: return@withGatedTransaction false
-        if (!before.permits(owner, plan) || latest.copy(updatedAt = profile.updatedAt) != profile ||
+        val sameProfile = latest.copy(updatedAt = profile.updatedAt, hlcUpdatedAt = profile.hlcUpdatedAt) == profile
+        if (!before.permits(owner, plan) || !sameProfile ||
             revisions(owner, before.monday) != before
         ) {
             return@withGatedTransaction false
@@ -174,15 +180,22 @@ internal class WeeklyPlanStore(private val db: SilverBpDatabase) {
         val transfers = if (plan.accepted && before.active != null) {
             before.active.transfersTo(plan) ?: return false
         } else emptyMap()
-        if (plan.accepted) dao.supersedeActive(owner, date)
+        // One HLC group keeps the revision, its snapshots and transferred
+        // workout credits together across incremental batch boundaries.
+        val hlc = localSync?.nextHlc() ?: "0"
+        val week = plan.week.copy(hlcUpdatedAt = hlc)
+        val tasks = plan.tasks.map { it.copy(hlcUpdatedAt = hlc) }
+        if (plan.accepted) dao.supersedeActive(owner, date, hlc)
         if (accepting) {
-            dao.updateWeek(plan.week)
+            dao.updateWeek(week)
+            // Include the snapshots even when this peer never saw the draft.
+            dao.updateTasks(tasks)
         } else {
-            if (plan.accepted || plan.week.statusRaw == "draft") dao.supersedeDrafts(owner, date)
-            dao.saveWeek(plan.week)
-            dao.saveTasks(plan.tasks)
+            if (plan.accepted || plan.week.statusRaw == "draft") dao.supersedeDrafts(owner, date, hlc)
+            dao.saveWeek(week)
+            dao.saveTasks(tasks)
         }
-        for ((from, to) in transfers) dao.transferAllocations(from, to)
+        for ((from, to) in transfers) dao.transferAllocations(from, to, hlc)
         return true
     }
 }

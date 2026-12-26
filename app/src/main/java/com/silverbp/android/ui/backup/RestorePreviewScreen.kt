@@ -144,6 +144,7 @@ internal fun RestorePreviewContent(
                 }
                 HorizontalDivider()
                 GrantImpact(preview.careGrantCount)
+                TrainingImpact(preview)
                 CountLine(R.string.restore_settings_impact, preview.settingsChanges)
                 SettingGroups(preview.changedSettingKeys)
             }

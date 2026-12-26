@@ -643,6 +643,7 @@ internal fun ExportDialog(
         )
     }
     var includeChat by remember { mutableStateOf(true) }
+    var includeCheckins by remember { mutableStateOf(true) }
 
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream"),
@@ -652,7 +653,7 @@ internal fun ExportDialog(
             vm.export(
                 uri = uri,
                 passphrase = passphrase,
-                options = BackupManager.ExportOptions(includeChat = includeChat),
+                options = BackupManager.ExportOptions(includeChat = includeChat, includeTrainingCheckins = includeCheckins),
             )
             onDismiss()
         }
@@ -746,6 +747,11 @@ internal fun ExportDialog(
                             label = stringResource(R.string.backup_export_include_chat),
                             checked = includeChat,
                             onChange = { includeChat = it },
+                        )
+                        ToggleLine(
+                            label = stringResource(R.string.backup_export_include_training_checkins),
+                            checked = includeCheckins,
+                            onChange = { includeCheckins = it },
                         )
                     }
                 },

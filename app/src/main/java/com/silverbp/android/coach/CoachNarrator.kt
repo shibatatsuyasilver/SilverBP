@@ -12,6 +12,8 @@ import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.chat.ChatRecognizer
 import com.silverbp.android.recognition.chat.ChatRecognizerFactory
 import com.silverbp.android.settings.UserSettings
+import com.silverbp.android.training.TrainingSafety
+import com.silverbp.android.training.ai.TrainingNarrator
 import com.silverbp.android.ui.chat.RecordsContextBuilder
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -42,8 +44,28 @@ class CoachNarrator(
     private val label: (Int, Array<out Any>) -> String = { id, args ->
         ServiceLocator.context.getString(id, *args)
     },
+    private val safety: suspend () -> TrainingSafety = { ServiceLocator.workoutStartCoordinator.current() },
 ) {
+    /** F12 shares the backend factory but cannot access the general records builder. */
+    internal val training by lazy {
+        TrainingNarrator(settings, recognizer, safety, current = { snapshot, plan ->
+            val fresh = ServiceLocator.trainingAnalytics.load()
+            fresh == snapshot && (plan == null || ServiceLocator.trainingRepository.let { repository ->
+                val week = repository.revisions(plan.week.weekStartLocalDate)
+                    .firstOrNull { it.statusRaw == plan.week.statusRaw }
+                week == plan.week && repository.tasks(week).toSet() == plan.tasks.toSet()
+            })
+        })
+    }
+
     internal enum class Role { Daily, Weekly, Anomaly, ExerciseTitle }
+
+    // A hard stop also suppresses legacy Coach prompts. A missing pre-workout
+    // measurement alone must not disable unrelated lifestyle reports.
+    private suspend fun blocked(): Boolean = when (safety()) {
+        TrainingSafety.Block, TrainingSafety.Emergency, TrainingSafety.Restricted -> true
+        else -> false
+    }
 
     /** Plan titles, phase and BP-derived intensity/safety flags stay local. */
     internal fun dailyTask(today: CoachTask?, titleOnly: Boolean = false): Request =
@@ -121,7 +143,7 @@ class CoachNarrator(
         ): Flow<String> = flow {
             val current = settings.first()
             val auth = authorization(current)
-            if (!auth.enabled) return@flow
+            if (!auth.enabled || blocked()) return@flow
             if (expected != null) check(expected == auth)
             val preview = if (reviewed != null) {
                 check(expected != null && reviewed === lastPreview && reviewed.backend == auth.backend)
@@ -146,6 +168,7 @@ class CoachNarrator(
             // A local edit, restore or LAN revocation during the read cancels the send.
             val latest = settings.first()
             check(authorization(latest) == auth)
+            if (blocked()) return@flow
             currentCoroutineContext().ensureActive()
             val model = recognizer(latest, preview.backend)
             if (!model.isReady()) throw CoachModelUnavailable(preview.backend)

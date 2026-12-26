@@ -20,6 +20,7 @@ import java.util.Base64
  * that read it. Neither pass retains the local health rows or backup payloads.
  */
 internal class RestoreVersions {
+    val training = TrainingRestoreIndex()
     private val live = mutableMapOf<SyncEntityType, MutableMap<String, String>>()
     private val tombstones = mutableMapOf<SyncEntityType, MutableMap<String, String>>()
     private val doses = DoseIndex()
@@ -121,12 +122,29 @@ internal class RestoreVersions {
         }
         if (record.isTombstone) return deletion(record, local != null)
         if (record.payload.isEmpty() || !record.hasRequiredFields()) return SkipInvalid
+        if (type == TRAINING_FEEDBACK || type == TRAINING_TASK_SESSION) {
+            val workout = when (record.text(2)) {
+                "cardio" -> EXERCISE_SESSION
+                "strength" -> STRENGTH_WORKOUT_SESSION
+                else -> return SkipInvalid
+            }
+            if (record.text(3) !in ids(workout)) {
+                // A local workout deletion must win over a stale orphaned link.
+                return if (record.text(3) in tombstones[workout].orEmpty()) KeepNewerLocal else SkipInvalid
+            }
+            if (type == TRAINING_TASK_SESSION && local != null && training.archivedTask(record.text(1))) {
+                // An archived competing plan must not take credit from a local task.
+                return KeepNewerLocal
+            }
+        }
         // These mappers skip empty parent keys, or throw for an absent parent.
         val parent = when (type) {
             MEDICATION_SCHEDULE, MEDICATION_DOSE, MEDICATION_REVISION -> MEDICATION
             ROUTE_POINT -> EXERCISE_SESSION
             SET_LOG -> STRENGTH_WORKOUT_SESSION
             COACH_TASK -> COACH_PLAN
+            TRAINING_TASK_DETAIL -> TRAINING_WEEK
+            TRAINING_TASK_SESSION -> TRAINING_TASK_DETAIL
             CHAT_MESSAGE -> CHAT_SESSION
             else -> null
         }
@@ -153,7 +171,9 @@ internal class RestoreVersions {
         val remove = if (exists) Delete else RecordTombstone
         return when (record.type) {
             BP_READING, GLUCOSE_READING, WEIGHT_LOG, FOOD_LOG, DIET_CHECK, EXERCISE_SESSION,
-            STRENGTH_WORKOUT_SESSION, BP_WORKOUT_ASSOCIATION -> remove
+            STRENGTH_WORKOUT_SESSION, BP_WORKOUT_ASSOCIATION,
+            TRAINING_PROFILE, TRAINING_WEEK, TRAINING_FEEDBACK, TRAINING_CHECKIN,
+            TRAINING_TASK_DETAIL, TRAINING_TASK_SESSION -> remove
             MEMBER -> if (record.pk in owners) SkipInvalid else remove
             MEDICATION -> if (record.erasesMedication) remove else if (exists) Update else RecordTombstone
             MEDICATION_SCHEDULE -> {
@@ -180,7 +200,17 @@ internal class RestoreVersions {
             if (type != CHAT_SESSION && type != CHAT_MESSAGE) {
                 tombstones.getOrPut(type) { HashMap() }[id] = record.hlc.packed
             }
-            if (decision == Delete) remove(type, id)
+            if (decision == Delete) remove(type, id, record.hlc.packed)
+            if (type == EXERCISE_SESSION || type == STRENGTH_WORKOUT_SESSION) {
+                val key = if (type == EXERCISE_SESSION) "cardio:$id" else "strength:$id"
+                for (child in listOf(TRAINING_FEEDBACK, TRAINING_TASK_SESSION)) {
+                    if (key !in ids(child)) continue
+                    val markers = tombstones.getOrPut(child) { HashMap() }
+                    markers[key] = maxOf(markers[key].orEmpty(), record.hlc.packed)
+                    remove(child, key, record.hlc.packed)
+                    cascades[child] = (cascades[child] ?: 0) + 1
+                }
+            }
             return
         }
         val localId = if (type == MEDICATION_DOSE) doseId(record) else id
@@ -203,6 +233,17 @@ internal class RestoreVersions {
                 link(type, record.text(1), id)
             }
             MEMBER -> if ((record.payload[2] as? SyncValue.Bool)?.value == true) owners.add(id)
+            TRAINING_WEEK -> training.putWeek(
+                id, record.text(1), record.text(3), (record.payload[5] as SyncValue.Int64).value.toInt(), record.text(6),
+            )
+            TRAINING_TASK_DETAIL -> {
+                training.putTask(id, record.text(1), record.text(2), record.text(4))
+                link(type, record.text(1), id)
+            }
+            TRAINING_TASK_SESSION -> {
+                training.putMatch(id, record.text(1))
+                link(type, record.text(1), id)
+            }
             CHAT_MESSAGE, ROUTE_POINT, SET_LOG, MEDICATION_REVISION -> link(type, record.text(1), id)
             else -> Unit
         }
@@ -216,7 +257,7 @@ internal class RestoreVersions {
         group.add(id)
     }
 
-    private fun remove(type: SyncEntityType, id: String) {
+    private fun remove(type: SyncEntityType, id: String, version: String? = null) {
         live[type]?.remove(id)
         if (type == DIET_CHECK) dietSources.remove(id)
         if (type == MEDICATION_SCHEDULE) scheduleParents.remove(id)
@@ -225,6 +266,15 @@ internal class RestoreVersions {
             CHAT_SESSION -> cascade(CHAT_MESSAGE, id)
             EXERCISE_SESSION -> cascade(ROUTE_POINT, id)
             STRENGTH_WORKOUT_SESSION -> cascade(SET_LOG, id)
+            TRAINING_WEEK -> {
+                training.removeWeek(id)
+                cascade(TRAINING_TASK_DETAIL, id)
+            }
+            TRAINING_TASK_DETAIL -> {
+                training.removeTask(id)
+                cascade(TRAINING_TASK_SESSION, id)
+            }
+            TRAINING_TASK_SESSION -> training.removeMatch(id, version, live[TRAINING_TASK_DETAIL])
             BP_READING -> cascade(READING_TAG, id)
             MEDICATION -> {
                 discontinued.remove(id)
@@ -242,6 +292,11 @@ internal class RestoreVersions {
         removed.forEach {
             live[child]?.remove(it)
             byChild[child]?.remove(it)
+            if (child == TRAINING_TASK_SESSION) training.removeMatch(it, null, null)
+            if (child == TRAINING_TASK_DETAIL) {
+                training.removeTask(it)
+                cascade(TRAINING_TASK_SESSION, it)
+            }
             if (child == MEDICATION_SCHEDULE) scheduleParents.remove(it)
             if (child == MEDICATION_DOSE) {
                 doses.remove(it)
@@ -281,6 +336,17 @@ internal class RestoreVersions {
             )
             CHAT_MESSAGE, ROUTE_POINT -> link(type, row.text("sessionId"), id)
             SET_LOG -> link(type, row.text("workoutSessionId"), id)
+            TRAINING_WEEK -> training.putWeek(
+                id, row.text("ownerId"), row.text("weekStartLocalDate"), row.text("revision").toInt(), row.text("statusRaw"),
+            )
+            TRAINING_TASK_DETAIL -> {
+                training.putTask(id, row.text("trainingWeekId"), row.text("trainingTypeRaw"), row.text("statusRaw"))
+                link(type, row.text("trainingWeekId"), id)
+            }
+            TRAINING_TASK_SESSION -> {
+                training.putMatch(id, row.text("taskId"))
+                link(type, row.text("taskId"), id)
+            }
             STRENGTH_WORKOUT_TEMPLATE -> row.text("lastUsedAt").toLongOrNull()?.let { templateUsage[id] = it }
             STRENGTH_WORKOUT_TEMPLATE_ITEM -> link(type, row.text("templateId"), id)
             READING_TAG -> link(type, row.text("readingId"), id)

@@ -3,6 +3,7 @@ package com.silverbp.android.backup
 import com.silverbp.android.backup.BackupManager.ImportMode
 import com.silverbp.android.sync.CombinedRoomSyncSink
 import com.silverbp.android.sync.RestoreVersions
+import com.silverbp.android.sync.TrainingTaskSessionSyncMapper
 import com.silverbp.android.sync.engine.OrphanRecordException
 import com.silverbp.android.sync.engine.SyncEntityType
 import com.silverbp.android.sync.engine.SyncRecord
@@ -30,6 +31,18 @@ internal class RestorePlanBuilder(
     val legacy: Boolean get() = members.isEmpty()
     private val targetOwner = if (replace) sourceOwner else local.ownerId ?: sourceOwner
     private val remap = sourceOwner != null && sourceOwner != targetOwner
+    private var trainingConflicts = 0
+    private var unmatchedTrainingLinks = 0
+
+    // Resolve only when the first task is reached, after all workouts and deletion
+    // markers. A missing workout cannot leave behind an apparent manual completion.
+    private val uncreditedTasks by lazy {
+        backup.trainingMatches().mapNotNull(TrainingTaskSessionSyncMapper::decode).filter { link ->
+            val workout = if (link.sessionType == "cardio") SyncEntityType.EXERCISE_SESSION
+                else SyncEntityType.STRENGTH_WORKOUT_SESSION
+            link.sessionId !in target.ids(workout)
+        }.map { it.taskId }.toSet()
+    }
 
     init {
         require(legacy || sourceOwner != null) { "Expected one backup owner" }
@@ -78,6 +91,8 @@ internal class RestorePlanBuilder(
             unknownRecords = backup.unknownRecords,
             memberMappings = mappings(),
             careGrantCount = local.careGrantCount,
+            trainingConflicts = trainingConflicts,
+            unmatchedTrainingLinks = unmatchedTrainingLinks,
             sourceFingerprint = backup.fingerprint,
             localFingerprint = local.fingerprint,
         )
@@ -87,10 +102,16 @@ internal class RestorePlanBuilder(
         sink: CombinedRoomSyncSink,
         revoked: Int,
         saveTemplate: suspend (WorkoutTemplateBackup) -> Unit = { error("Missing template writer") },
+    ): RestoreResult = apply(sink::applyRestore, revoked, saveTemplate)
+
+    suspend fun apply(
+        write: suspend (SyncRecord, RestoreVersions) -> RestoreDecision,
+        revoked: Int,
+        saveTemplate: suspend (WorkoutTemplateBackup) -> Unit = { error("Missing template writer") },
     ): RestoreResult {
         val counts = classify(saveTemplate) { record ->
             try {
-                sink.applyRestore(record, target)
+                write(record, target)
             } catch (failure: OrphanRecordException) {
                 // The mapper rejected this record before writing. All unexpected failures,
                 // including database errors and cancellation, roll the transaction back.
@@ -142,7 +163,18 @@ internal class RestorePlanBuilder(
                 // Never demote the current owner or fold a different relative into the owner.
                 record.type == SyncEntityType.MEMBER && record.pk == targetOwner && record.pk != sourceOwner ->
                     RestoreDecision.SkipInvalid
-                else -> resolveMember(record)?.let { process(it) } ?: RestoreDecision.SkipInvalid
+                else -> resolveMember(record)?.let { resolved ->
+                    val result = process(resolved)
+                    if (result.writesData && record.type == SyncEntityType.TRAINING_WEEK &&
+                        resolved.payload[6] != record.payload[6]
+                    ) trainingConflicts++
+                    // The owner, task and link are valid. Only the workout is missing.
+                    // Leave the link in the encrypted source for a later confirmed Merge.
+                    if (result == RestoreDecision.SkipInvalid && record.type == SyncEntityType.TRAINING_TASK_SESSION) {
+                        unmatchedTrainingLinks++
+                    }
+                    result
+                } ?: RestoreDecision.SkipInvalid
             }
             count(record.type, decision)
         }
@@ -156,6 +188,15 @@ internal class RestorePlanBuilder(
     /** Missing fields in single-member backups bind to the owner. Explicit dangling IDs
      * are invalid, never silently reassigned to another person's health history. */
     private fun resolveMember(record: SyncRecord): SyncRecord? {
+        if (record.type in trainingTypes) {
+            // All six training types are owner-only. A family member in the backup
+            // cannot acquire a profile or attach feedback to the owner's workout.
+            if (sourceOwner == null || targetOwner == null || targetOwner !in target.ids(SyncEntityType.MEMBER)) {
+                return null
+            }
+            val withdrawCredit = record.type == SyncEntityType.TRAINING_TASK_DETAIL && record.pk in uncreditedTasks
+            return target.training.resolve(record, sourceOwner, targetOwner, withdrawCredit)
+        }
         if (record.isTombstone) return record
         val tag = when (record.type) {
             SyncEntityType.BP_READING -> 17

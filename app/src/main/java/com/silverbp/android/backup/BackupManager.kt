@@ -42,6 +42,7 @@ class BackupManager(
     private val invalidateOwnerCache: () -> Unit,
     private val careGrants: CareGrantRepository,
     private val previews: RestorePreviewRepository,
+    private val revokeTrainingCloudConsent: suspend () -> Unit,
     private val cancelForSchedule: (String) -> Unit = {},
     private val scheduleActive: suspend () -> Unit = {},
 ) {
@@ -71,6 +72,7 @@ class BackupManager(
          * 進階使用者可關掉以縮小檔頭(極小差別).
          */
         val includeKeystoreWrap: Boolean = true,
+        val includeTrainingCheckins: Boolean = true,
     )
 
     /** A recipient export never traverses snapshotAll, chat, settings, or the owner backup payload. */
@@ -125,6 +127,9 @@ class BackupManager(
                     it.type == SyncEntityType.CHAT_SESSION || it.type == SyncEntityType.CHAT_MESSAGE
                 }
             }
+            if (!options.includeTrainingCheckins) {
+                records.removeAll { it.type == SyncEntityType.TRAINING_CHECKIN }
+            }
             // DataStore 設定走獨立 mapper.
             records += settingsKvMapper.snapshotRecords(hlcClock)
 
@@ -138,6 +143,7 @@ class BackupManager(
                 sourcePlatform = "android",
                 hlcNodeIdHex = localNodeIdHex,
                 includesChat = options.includeChat,
+                includesTrainingCheckins = options.includeTrainingCheckins,
             )
             val plaintext = BackupCodec.encodePayload(manifest, records)
             _exportPhase.value = Phase.Encoding(1f)
@@ -262,6 +268,9 @@ class BackupManager(
                     preview.verifyRoomResult(result)
                     check(database.memberDao().getOwner() != null) { "Missing owner after restore" }
                     val stopped = enabledBefore - schedules.allEnabled().map { it.id }
+                    // Fail closed before restored records become visible. Even an older
+                    // backup with no preferences can change the owner's training history.
+                    revokeTrainingCloudConsent()
                     // Advancing once past the maximum is sufficient even for a 100k-row restore.
                     backup.highWater?.let { hlcClock.observe(it) }
                     Committed(result, stopped, local.settings, backup.header)
@@ -313,6 +322,12 @@ class BackupManager(
         // set_log, chat_message, reading_tag),所以順序不嚴格但這樣寫比較清楚.
         db.execSQL("DELETE FROM reading_tag")
         db.execSQL("DELETE FROM tag")
+        db.execSQL("DELETE FROM training_task_session")
+        db.execSQL("DELETE FROM training_task_detail")
+        db.execSQL("DELETE FROM training_week")
+        db.execSQL("DELETE FROM training_feedback")
+        db.execSQL("DELETE FROM training_checkin")
+        db.execSQL("DELETE FROM training_profile")
         db.execSQL("DELETE FROM route_point")
         db.execSQL("DELETE FROM exercise_session")
         db.execSQL("DELETE FROM medication_schedule")

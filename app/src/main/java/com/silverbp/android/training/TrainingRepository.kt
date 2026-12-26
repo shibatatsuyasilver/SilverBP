@@ -1,6 +1,7 @@
 package com.silverbp.android.training
 
 import com.silverbp.android.core.db.SilverBpDatabase
+import com.silverbp.android.core.db.TombstoneEntity
 import com.silverbp.android.core.db.TrainingCheckinEntity
 import com.silverbp.android.core.db.TrainingFeedbackEntity
 import com.silverbp.android.core.db.TrainingProfileEntity
@@ -15,6 +16,8 @@ import com.silverbp.android.settings.TrainingStyle
 import com.silverbp.android.settings.UserSettings
 import com.silverbp.android.strength.DifficultyFeedback
 import com.silverbp.android.strength.StrengthWorkoutRepository
+import com.silverbp.android.sync.LocalSyncWriter
+import com.silverbp.android.sync.engine.SyncEntityType
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -28,6 +31,7 @@ class TrainingRepository(
     private val ownerId: suspend () -> String,
     private val settings: suspend () -> UserSettings,
     private val nowMillis: () -> Long = System::currentTimeMillis,
+    internal val localSync: LocalSyncWriter? = null,
 ) {
     private val dao = db.trainingDao()
     private val strength = StrengthWorkoutRepository(db.strengthWorkoutDao(), db.exerciseLibraryDao())
@@ -51,9 +55,12 @@ class TrainingRepository(
         return db.withGatedTransaction {
             val latest = dao.profile(owner)
             if (latest != null && latest != current) return@withGatedTransaction latest
-            draft.copy(updatedAt = nowMillis()).also { dao.saveProfile(it) }
+            draft.stamped().also { dao.saveProfile(it) }
         }
     }
+
+    private fun TrainingProfileEntity.stamped() =
+        copy(updatedAt = nowMillis(), hlcUpdatedAt = localSync?.nextHlc() ?: "0")
 
     suspend fun saveProfile(profile: TrainingProfileEntity) {
         require(profile.ownerId == ownerId() && profile.id == profile.ownerId)
@@ -61,7 +68,7 @@ class TrainingRepository(
         require(profile.recentDaysPerWeek in 0..7 && profile.breakDays >= 0)
         require(profile.cardioExperienceMonths >= 0 && profile.strengthExperienceMonths >= 0)
         require(ExperienceLevel.fromRaw(profile.cardioLevel) != null && ExperienceLevel.fromRaw(profile.strengthLevel) != null)
-        dao.saveProfile(profile.copy(updatedAt = nowMillis()))
+        dao.saveProfile(profile.stamped())
     }
 
     /** Recomputing a report must never overwrite a more recent user decision or change a confirmed level. */
@@ -74,7 +81,7 @@ class TrainingRepository(
         )
         if (expected.assessmentVersion == 0 || suggested == expected || expected.ownerId != ownerId()) return
         db.withGatedTransaction {
-            if (dao.profile(expected.ownerId) == expected) dao.saveProfile(suggested.copy(updatedAt = nowMillis()))
+            if (dao.profile(expected.ownerId) == expected) dao.saveProfile(suggested.stamped())
         }
     }
 
@@ -86,10 +93,17 @@ class TrainingRepository(
         ZoneId.of(checkin.zoneId)
         require(checkin.readinessRaw in setOf("ready", "tired", "rest", "pain", "emergency"))
         validateRatings(checkin.fatigueLevel, checkin.sorenessLevel)
-        dao.saveCheckin(checkin.copy(id = "${checkin.ownerId}:${checkin.localDate}", updatedAt = nowMillis()))
+        dao.saveCheckin(checkin.copy(
+            id = "${checkin.ownerId}:${checkin.localDate}", updatedAt = nowMillis(),
+            hlcUpdatedAt = localSync?.nextHlc() ?: "0",
+        ))
     }
 
-    suspend fun deleteCheckin(localDate: String) = dao.deleteCheckin(ownerId(), localDate)
+    suspend fun deleteCheckin(localDate: String) {
+        val owner = ownerId()
+        if (localSync == null) dao.deleteCheckin(owner, localDate)
+        else localSync.delete(SyncEntityType.TRAINING_CHECKIN, "$owner:$localDate")
+    }
 
     suspend fun feedback(sessionType: String, sessionId: String) = dao.feedback(ownerId(), sessionType, sessionId)
 
@@ -104,11 +118,20 @@ class TrainingRepository(
         db.withGatedTransaction {
             val duration = workoutDuration(type, id)
             val old = dao.feedback(owner, type, id)
-            dao.saveFeedback(feedback.copy(ownerId = owner).forStorage(old, duration, nowMillis()))
+            val row = feedback.copy(ownerId = owner).forStorage(old, duration, nowMillis())
+            dao.saveFeedback(row.copy(hlcUpdatedAt = localSync?.nextHlc() ?: "0"))
         }
     }
 
-    suspend fun deleteFeedback(sessionType: String, sessionId: String) = dao.deleteFeedback(ownerId(), sessionType, sessionId)
+    suspend fun deleteFeedback(sessionType: String, sessionId: String) {
+        val owner = ownerId()
+        db.withGatedTransaction {
+            if (localSync == null) dao.deleteFeedback(owner, sessionType, sessionId)
+            else dao.feedback(owner, sessionType, sessionId)?.let {
+                localSync.delete(SyncEntityType.TRAINING_FEEDBACK, it.id)
+            }
+        }
+    }
 
     private suspend fun workoutDuration(type: String, id: String): Long = when (type) {
         "cardio" -> requireNotNull(db.exerciseDao().findById(id)).toDomain().trainingMillis
@@ -195,9 +218,6 @@ class TrainingRepository(
         val ids = result.links.mapTo(mutableSetOf()) { it.id }
         val removed = old.filterNot { it.id in ids }
         val saved = result.links - old.toSet()
-        if (removed.isNotEmpty()) dao.removeAllocations(removed)
-        if (saved.isNotEmpty()) dao.saveAllocations(saved)
-
         val updated = result.tasks.map { task ->
             if (safety == null || task.effectiveDate != today.toString()) return@map task
             // Keep the original task available for a light alternative. Never persist clearance.
@@ -209,9 +229,22 @@ class TrainingRepository(
             if (reason == task.safetyReasonRaw) task else task.copy(safetyReasonRaw = reason, updatedAt = now)
         }
         val changed = updated - due.toSet()
+        if (changed.isEmpty() && removed.isEmpty() && saved.isEmpty()) return history
+        val hlc = localSync?.nextHlc() ?: "0"
+        if (removed.isNotEmpty()) {
+            dao.removeAllocations(removed)
+            // The matcher already recalculated credit, including replacement workouts.
+            if (localSync != null) for (row in removed) {
+                db.localSyncMutationDao().upsertTombstone(
+                    TombstoneEntity(SyncEntityType.TRAINING_TASK_SESSION.tableName, row.id, hlc, now),
+                )
+            }
+        }
+        if (saved.isNotEmpty()) dao.saveAllocations(saved.map { it.copy(hlcUpdatedAt = hlc) })
         if (changed.isEmpty()) return history
-        dao.updateTasks(changed)
-        return history.copy(taskDetails = updated + history.taskDetails.filter { it.effectiveDate > today.toString() })
+        val stamped = changed.associate { it.taskId to it.copy(hlcUpdatedAt = hlc) }
+        dao.updateTasks(stamped.values.toList())
+        return history.copy(taskDetails = history.taskDetails.map { stamped[it.taskId] ?: it })
     }
 
     suspend fun revisions(monday: String) = dao.revisions(ownerId(), monday)
@@ -223,7 +256,7 @@ class TrainingRepository(
         require(start.dayOfWeek == DayOfWeek.MONDAY)
         ZoneId.of(week.zoneId)
         require(tasks.all { it.trainingWeekId == week.id && LocalDate.parse(it.effectiveDate) in start..start.plusDays(6) })
-        WeeklyPlanStore(db).append(week.plan(tasks))
+        WeeklyPlanStore(db, localSync).append(week.plan(tasks))
     }
 
     suspend fun tasks(week: TrainingWeekEntity): List<TrainingTaskDetailEntity> {
@@ -237,7 +270,7 @@ class TrainingRepository(
             val task = requireNotNull(dao.task(owner, match.taskId))
             require(task.trainingTypeRaw == match.sessionType)
             workoutDuration(match.sessionType, match.sessionId) // Reject orphan links, independent of RPE.
-            dao.link(match)
+            dao.link(match.copy(id = "${match.sessionType}:${match.sessionId}", hlcUpdatedAt = localSync?.nextHlc() ?: "0"))
         }
     }
 
@@ -246,7 +279,15 @@ class TrainingRepository(
         return dao.matches(taskId)
     }
 
-    suspend fun unlink(sessionType: String, sessionId: String) = dao.unlink(ownerId(), sessionType, sessionId)
+    suspend fun unlink(sessionType: String, sessionId: String) {
+        val owner = ownerId()
+        db.withGatedTransaction {
+            if (localSync == null) dao.unlink(owner, sessionType, sessionId)
+            else dao.matchId(owner, sessionType, sessionId)?.let {
+                localSync.delete(SyncEntityType.TRAINING_TASK_SESSION, it)
+            }
+        }
+    }
 }
 
 internal fun TrainingProfileEntity.prefill(settings: UserSettings): TrainingProfileEntity {

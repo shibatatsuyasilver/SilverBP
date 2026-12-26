@@ -17,8 +17,46 @@ data class TrainingPlanWithTasks(
     val tasks: List<CoachTaskEntity>,
 )
 
+data class TrainingMatchForSync(
+    @Embedded val match: TrainingTaskSessionEntity,
+    val hasWorkout: Boolean,
+)
+
 @Dao
 interface TrainingDao {
+    // Owner snapshots use separate queries from analytics, including drafts,
+    // superseded revisions and history outside the current review window.
+    @Query("SELECT * FROM training_week WHERE ownerId = :owner ORDER BY weekStartLocalDate, revision")
+    suspend fun allWeeks(owner: String): List<TrainingWeekEntity>
+
+    @Query("""SELECT d.* FROM training_task_detail d JOIN training_week w ON d.trainingWeekId = w.id
+              WHERE w.ownerId = :owner ORDER BY w.weekStartLocalDate, w.revision, d.taskId""")
+    suspend fun allTasks(owner: String): List<TrainingTaskDetailEntity>
+
+    @Query("""SELECT m.*, (
+               (m.sessionType = 'cardio' AND EXISTS (SELECT 1 FROM exercise_session WHERE id = m.sessionId))
+            OR (m.sessionType = 'strength' AND EXISTS (SELECT 1 FROM strength_workout_session WHERE id = m.sessionId))
+              ) AS hasWorkout FROM training_task_session m JOIN training_task_detail d ON m.taskId = d.taskId
+              JOIN training_week w ON w.id = d.trainingWeekId WHERE w.ownerId = :owner ORDER BY m.id""")
+    suspend fun allMatches(owner: String): List<TrainingMatchForSync>
+
+    @Query("SELECT * FROM training_checkin WHERE ownerId = :owner ORDER BY localDate")
+    suspend fun allCheckins(owner: String): List<TrainingCheckinEntity>
+
+    @Query("""SELECT EXISTS(SELECT 1 FROM exercise_session WHERE id = :id AND :type = 'cardio'
+              UNION ALL SELECT 1 FROM strength_workout_session WHERE id = :id AND :type = 'strength')""")
+    suspend fun hasWorkout(type: String, id: String): Boolean
+
+    @Query("SELECT * FROM training_week WHERE ownerId = :owner AND id = :weekId")
+    suspend fun week(owner: String, weekId: String): TrainingWeekEntity?
+
+    // REPLACE would cascade to the historical task snapshots and their links.
+    @Upsert
+    suspend fun upsertWeek(week: TrainingWeekEntity)
+
+    @Upsert
+    suspend fun upsertTask(task: TrainingTaskDetailEntity)
+
     @Query("SELECT * FROM training_profile WHERE ownerId = :ownerId")
     suspend fun profile(ownerId: String): TrainingProfileEntity?
 
@@ -120,10 +158,10 @@ interface TrainingDao {
     suspend fun revisions(ownerId: String, monday: String): List<TrainingWeekEntity>
 
     @Query(
-        """UPDATE training_week SET statusRaw = 'superseded'
+        """UPDATE training_week SET statusRaw = 'superseded', hlcUpdatedAt = :hlc
            WHERE ownerId = :ownerId AND weekStartLocalDate = :monday AND statusRaw = 'accepted'""",
     )
-    suspend fun supersedeActive(ownerId: String, monday: String)
+    suspend fun supersedeActive(ownerId: String, monday: String, hlc: String)
 
     @Query(
         """SELECT * FROM training_week WHERE ownerId = :ownerId AND statusRaw IN ('accepted', 'completed')
@@ -132,10 +170,10 @@ interface TrainingDao {
     suspend fun officialWeeks(ownerId: String, from: String, through: String): List<TrainingWeekEntity>
 
     @Query(
-        """UPDATE training_week SET statusRaw = 'superseded'
+        """UPDATE training_week SET statusRaw = 'superseded', hlcUpdatedAt = :hlc
            WHERE ownerId = :ownerId AND weekStartLocalDate = :monday AND statusRaw = 'draft'""",
     )
-    suspend fun supersedeDrafts(ownerId: String, monday: String)
+    suspend fun supersedeDrafts(ownerId: String, monday: String, hlc: String)
 
     @Update
     suspend fun updateWeek(week: TrainingWeekEntity)
@@ -183,11 +221,16 @@ interface TrainingDao {
     @Upsert
     suspend fun saveAllocations(rows: List<TrainingTaskSessionEntity>)
 
-    @Query("UPDATE training_task_session SET taskId = :newId WHERE taskId = :oldId")
-    suspend fun transferAllocations(oldId: String, newId: String)
+    @Query("UPDATE training_task_session SET taskId = :newId, hlcUpdatedAt = :hlc WHERE taskId = :oldId")
+    suspend fun transferAllocations(oldId: String, newId: String, hlc: String)
 
     @Insert
     suspend fun link(match: TrainingTaskSessionEntity)
+
+    @Query("""SELECT m.id FROM training_task_session m JOIN training_task_detail d ON m.taskId = d.taskId
+               JOIN training_week w ON w.id = d.trainingWeekId WHERE w.ownerId = :ownerId
+               AND m.sessionType = :sessionType AND m.sessionId = :sessionId""")
+    suspend fun matchId(ownerId: String, sessionType: String, sessionId: String): String?
 
     @Query(
         """DELETE FROM training_task_session WHERE sessionType = :sessionType AND sessionId = :sessionId

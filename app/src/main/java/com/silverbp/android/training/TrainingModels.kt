@@ -14,6 +14,7 @@ data class TrainingReport(
     val loadAcwr: Double?,
     val recoveryFlag: Boolean,
     val safetyHold: Boolean,
+    val trends: TrainingTrends = TrainingTrends(),
 )
 
 data class TrainingWeekMetrics(

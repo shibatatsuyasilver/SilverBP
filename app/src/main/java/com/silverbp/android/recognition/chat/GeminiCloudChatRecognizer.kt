@@ -11,6 +11,8 @@ import com.silverbp.android.recognition.GeminiInlineData
 import com.silverbp.android.recognition.GeminiPart
 import com.silverbp.android.recognition.decodeFileWithExif
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +28,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -252,6 +255,20 @@ class GeminiCloudChatRecognizer(
         return t
     }
 
+    // execute() and body reads block. Propagate a timeout or consent withdrawal immediately,
+    // even when there is no next chunk on which to check the coroutine's cancellation.
+    private suspend inline fun <T> execute(request: Request, read: (Response) -> T): T {
+        val call = client.newCall(request)
+        val cancellation = Job(currentCoroutineContext().job)
+        cancellation.invokeOnCompletion { cause -> if (cause != null) call.cancel() }
+        return try {
+            currentCoroutineContext().ensureActive()
+            call.execute().use(read)
+        } finally {
+            cancellation.complete()
+        }
+    }
+
     /** Returns true iff at least one delta was emitted. Caller passes the FlowCollector. */
     private suspend fun streamSse(collector: FlowCollector<String>, payload: String): Boolean {
         val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:streamGenerateContent?alt=sse"
@@ -264,10 +281,10 @@ class GeminiCloudChatRecognizer(
             .build()
 
         currentCoroutineContext().ensureActive()
-        return client.newCall(request).execute().use { response ->
+        return execute(request) { response ->
             if (!response.isSuccessful) {
                 // Retry only endpoints that do not support streaming. Never log bodies.
-                if (response.code in setOf(400, 404, 405, 501)) return@use false
+                if (response.code in setOf(400, 404, 405, 501)) return@execute false
                 throw ChatHttpException(response.code)
             }
             var emitted = false
@@ -306,7 +323,7 @@ class GeminiCloudChatRecognizer(
             .addHeader("Content-Type", "application/json")
             .post(payload.toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        return client.newCall(request).execute().use { response ->
+        return execute(request) { response ->
             if (!response.isSuccessful) throw ChatHttpException(response.code)
             val raw = response.body?.readLimitedText().orEmpty()
             currentCoroutineContext().ensureActive()

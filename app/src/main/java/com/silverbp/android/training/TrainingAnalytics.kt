@@ -24,6 +24,7 @@ data class TrainingSnapshot(
     val report: TrainingReport,
     val checkin: TrainingCheckinEntity?,
     val sessions: List<FeedbackSession>,
+    val currentPlan: WeeklyPlan? = null,
 )
 
 data class FeedbackSession(
@@ -126,6 +127,8 @@ class TrainingAnalytics(
                 safety, cardioAdherence, strengthAdherence,
                 previousCardioEnd = history.previousCardioEnd, previousStrengthEnd = history.previousStrengthEnd,
                 officialWeeks = history.officialWeeks.map { LocalDate.parse(it.weekStartLocalDate) }.toSet(),
+                tasks = history.officialWeeks.filter { it.ownerId == profile.ownerId }
+                    .distinctBy { it.weekStartLocalDate }.flatMap { byRevision[it.id].orEmpty() },
                 recentSafetyFlag = history.recentBpFlag || history.taskDetails.any {
                     it.effectiveDate in today.with(DayOfWeek.MONDAY).minusWeeks(2).toString()..today.toString() &&
                         (it.statusRaw == "safety_hold" || it.safetyReasonRaw?.startsWith("hold:") == true)
@@ -149,6 +152,9 @@ class TrainingAnalytics(
                 today, zone, profile, safety, report,
                 history.checkins.firstOrNull { it.localDate == today.toString() },
                 sessions.sortedByDescending { it.startedAt },
+                history.officialWeeks.firstOrNull {
+                    it.ownerId == profile.ownerId && it.weekStartLocalDate == today.with(DayOfWeek.MONDAY).toString()
+                }?.let { it.plan(byRevision[it.id].orEmpty()) },
             )
         }
     }

@@ -4,6 +4,31 @@ import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
+import com.silverbp.android.sync.engine.SyncEntityType
+
+/** Shared by both workout delete transactions. Polymorphic workout keys have no SQL foreign key. */
+interface TrainingWorkoutCleanup {
+    @Query("DELETE FROM training_feedback WHERE id = :id")
+    suspend fun deleteTrainingFeedback(id: String): Int
+
+    @Query("DELETE FROM training_task_session WHERE id = :id")
+    suspend fun deleteTrainingMatch(id: String): Int
+
+    // Completion with no prior matches means a manually completed task to the matcher.
+    // Remove the stale credit before deleting its link so review can recompute it.
+    @Query("""UPDATE training_task_detail SET statusRaw = 'planned', updatedAt = :now, hlcUpdatedAt = :hlc
+              WHERE taskId = (SELECT taskId FROM training_task_session WHERE id = :id)
+              AND statusRaw IN ('completed', 'partial') AND hlcUpdatedAt < :hlc""")
+    suspend fun clearTrainingCredit(id: String, hlc: String, now: Long)
+
+    suspend fun removeWorkoutTraining(id: String, hlc: String, now: Long): List<TombstoneEntity> {
+        clearTrainingCredit(id, hlc, now)
+        return buildList {
+            if (deleteTrainingFeedback(id) > 0) add(TombstoneEntity("training_feedback", id, hlc, now))
+            if (deleteTrainingMatch(id) > 0) add(TombstoneEntity("training_task_session", id, hlc, now))
+        }
+    }
+}
 
 /**
  * Sync metadata writes that must be transactionally paired with local Room
@@ -11,7 +36,7 @@ import androidx.room.Upsert
  * local hard delete cannot commit without its tombstone.
  */
 @Dao
-interface LocalSyncMutationDao {
+interface LocalSyncMutationDao : TrainingWorkoutCleanup {
     @Upsert
     suspend fun upsertTombstone(tombstone: TombstoneEntity)
 
@@ -38,6 +63,7 @@ interface LocalSyncMutationDao {
 
     @Transaction
     suspend fun deleteExerciseSessionWithTombstone(id: String, entityType: String, hlc: String, deletedAt: Long) {
+        removeWorkoutTraining("cardio:$id", hlc, deletedAt).forEach { upsertTombstone(it) }
         deleteExerciseSession(id)
         upsertTombstone(TombstoneEntity(entityType = entityType, pk = id, hlc = hlc, deletedAt = deletedAt))
     }
@@ -122,4 +148,51 @@ interface LocalSyncMutationDao {
 
     @Query("UPDATE weight_log SET hlcUpdatedAt = :hlc WHERE id = :id")
     suspend fun stampWeightLogHlc(id: String, hlc: String)
+
+    @Query("UPDATE training_profile SET hlcUpdatedAt = :hlc WHERE id = :id")
+    suspend fun stampTrainingProfile(id: String, hlc: String)
+
+    @Query("UPDATE training_feedback SET hlcUpdatedAt = :hlc WHERE id = :id")
+    suspend fun stampTrainingFeedback(id: String, hlc: String)
+
+    @Query("UPDATE training_week SET hlcUpdatedAt = :hlc WHERE id = :id")
+    suspend fun stampTrainingWeek(id: String, hlc: String)
+
+    @Query("UPDATE training_task_detail SET hlcUpdatedAt = :hlc WHERE taskId = :id")
+    suspend fun stampTrainingTask(id: String, hlc: String)
+
+    @Query("UPDATE training_task_session SET hlcUpdatedAt = :hlc WHERE id = :id")
+    suspend fun stampTrainingMatch(id: String, hlc: String)
+
+    @Query("UPDATE training_checkin SET hlcUpdatedAt = :hlc WHERE id = :id")
+    suspend fun stampTrainingCheckin(id: String, hlc: String)
+
+    @Query("DELETE FROM training_profile WHERE id = :id")
+    suspend fun deleteTrainingProfile(id: String)
+
+    @Query("DELETE FROM training_week WHERE id = :id")
+    suspend fun deleteTrainingWeek(id: String)
+
+    @Query("DELETE FROM training_task_detail WHERE taskId = :id")
+    suspend fun deleteTrainingTask(id: String)
+
+    @Query("DELETE FROM training_checkin WHERE id = :id")
+    suspend fun deleteTrainingCheckin(id: String)
+
+    @Transaction
+    suspend fun deleteTrainingWithTombstone(type: SyncEntityType, id: String, hlc: String, deletedAt: Long) {
+        when (type) {
+            SyncEntityType.TRAINING_PROFILE -> deleteTrainingProfile(id)
+            SyncEntityType.TRAINING_FEEDBACK -> deleteTrainingFeedback(id)
+            SyncEntityType.TRAINING_WEEK -> deleteTrainingWeek(id)
+            SyncEntityType.TRAINING_TASK_DETAIL -> deleteTrainingTask(id)
+            SyncEntityType.TRAINING_TASK_SESSION -> {
+                clearTrainingCredit(id, hlc, deletedAt)
+                deleteTrainingMatch(id)
+            }
+            SyncEntityType.TRAINING_CHECKIN -> deleteTrainingCheckin(id)
+            else -> error("Expected a training record")
+        }
+        upsertTombstone(TombstoneEntity(type.tableName, id, hlc, deletedAt))
+    }
 }

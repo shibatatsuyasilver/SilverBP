@@ -304,6 +304,9 @@ class PeerCareSyncIntegrationTest {
         assertTrue(runCatching { peers.b.sink.apply(snapshot.copy(hlc = sequence,
             payload = mapOf(1 to SyncValue.Text(Json.encodeToString(encrypted))))) }.isFailure)
         assertTrue(runCatching { peers.b.sink.apply(snapshot.copy(type = SyncEntityType.BP_READING)) }.isFailure)
+        for (type in SyncEntityType.entries.filter { it.tableName.startsWith("training_") }) {
+            assertTrue(runCatching { peers.b.sink.apply(snapshot.copy(type = type)) }.isFailure)
+        }
         assertEquals(peers.a.allowed(), peers.b.snapshot(grant.id))
         assertEquals(peers.b.originalRows, peers.b.store.records)
     }

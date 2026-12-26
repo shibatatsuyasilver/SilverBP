@@ -91,6 +91,7 @@ import com.silverbp.android.sync.MemberSyncMapper
 import com.silverbp.android.sync.RoutePointSyncMapper
 import com.silverbp.android.sync.RoomLocalSyncWriter
 import com.silverbp.android.sync.SyncCoordinator
+import com.silverbp.android.sync.TrainingSyncMappers
 import com.silverbp.android.sync.pairing.PairingKeyStore
 
 /**
@@ -399,7 +400,7 @@ object ServiceLocator {
     }
 
     val trainingRepository: TrainingRepository by SilverBpDatabase.generationLazy {
-        TrainingRepository(database, { memberRepository.ownerId() }, { userSettings.flow.first() })
+        TrainingRepository(database, { memberRepository.ownerId() }, { userSettings.flow.first() }, localSync = localSyncWriter)
     }
 
     val trainingAnalytics: TrainingAnalytics by SilverBpDatabase.generationLazy {
@@ -512,6 +513,9 @@ object ServiceLocator {
 
     val memberSyncMapper: MemberSyncMapper
         get() = syncModule.memberSyncMapper
+
+    val trainingSyncMappers: TrainingSyncMappers
+        get() = syncModule.trainingSyncMappers
 
     val glucoseReadingSyncMapper: GlucoseReadingSyncMapper
         get() = syncModule.glucoseReadingSyncMapper

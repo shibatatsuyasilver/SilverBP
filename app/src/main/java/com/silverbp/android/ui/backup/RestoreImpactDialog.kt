@@ -52,6 +52,7 @@ internal fun RestoreImpactDialog(
                 val unsupported = preview.total(RestoreDecision.SkipUnsupported)
                 if (unsupported > 0) Text(stringResource(R.string.restore_unsupported_warning, unsupported))
                 GrantImpact(preview.careGrantCount)
+                TrainingImpact(preview)
                 if (replace) {
                     ExpressiveSecondaryButton(
                         text = stringResource(R.string.restore_backup_first),

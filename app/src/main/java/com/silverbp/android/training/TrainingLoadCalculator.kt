@@ -3,6 +3,7 @@ package com.silverbp.android.training
 import com.silverbp.android.core.db.TrainingCheckinEntity
 import com.silverbp.android.core.db.TrainingFeedbackEntity
 import com.silverbp.android.core.db.TrainingProfileEntity
+import com.silverbp.android.core.db.TrainingTaskDetailEntity
 import com.silverbp.android.exercise.ActivityKind
 import com.silverbp.android.exercise.ExerciseSession
 import com.silverbp.android.exercise.trainingMillis
@@ -69,6 +70,7 @@ object TrainingLoadCalculator {
         previousStrengthEnd: Long? = null,
         officialWeeks: Set<LocalDate> = emptySet(),
         recentSafetyFlag: Boolean = false,
+        tasks: List<TrainingTaskDetailEntity> = emptyList(),
     ): TrainingReport {
         val monday = today.with(DayOfWeek.MONDAY)
         val starts = (12L downTo 0L).map { monday.minusWeeks(it) }
@@ -124,6 +126,10 @@ object TrainingLoadCalculator {
         return TrainingReport(
             weeks, report(true, previousCardioEnd), report(false, previousStrengthEnd),
             loadAcwr, recovery, hold,
+            TrainingTrends.calculate(
+                today, all.filter { it.valid }.map { TrainingObservation(it.date, it.duration, it.sets, it.rpe) },
+                tasks, checkins.filter { it.ownerId == profile.ownerId },
+            ),
         )
     }
 

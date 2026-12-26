@@ -113,6 +113,7 @@ internal fun WeeklyCoachCard(
             icon = Icons.Default.BarChart, fillWidth = true)
     }
     LevelPrompts(snapshot, state.saving, vm::respond)
+    TrainingAiCard(snapshot, plan ?: overview.draft, brief = true)
 }
 
 @Composable

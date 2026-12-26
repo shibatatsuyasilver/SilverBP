@@ -113,9 +113,9 @@ internal class TrainingCalendar(
         private val walks by lazy { freeDates("cardio") }
         private val lifts by lazy { freeDates("strength") }
 
-        fun fits(task: TrainingTaskDetailEntity, date: LocalDate): Boolean {
+        fun fits(task: TrainingTaskDetailEntity, date: LocalDate, maxDays: Int = 6): Boolean {
             val dates = if (task.trainingTypeRaw == "strength") lifts else walks
-            return date in dates && (occupied + date).size <= 6 &&
+            return date in dates && (occupied + date).size <= minOf(6, maxDays) &&
                 (task.targetMinutes ?: 0) in 1..free.getValue(date)
         }
 

@@ -525,6 +525,7 @@ fun AppNavHost() {
         }
         composable(Routes.TRAINING_ANALYSIS) {
             com.silverbp.android.ui.training.TrainingAnalysisScreen(
+                onSettings = { rootNav.navigate(Routes.SETTINGS) },
                 onBack = { rootNav.popBackStack() },
                 onMeasure = { rootNav.navigate(Routes.WORKOUT_BP_CAPTURE) },
                 onBpInsights = { rootNav.navigate(Routes.WORKOUT_BP_INSIGHTS) },
@@ -533,6 +534,7 @@ fun AppNavHost() {
         }
         composable(Routes.TRAINING_SCHEDULE) {
             com.silverbp.android.ui.training.WeeklyScheduleScreen(
+                onSettings = { rootNav.navigate(Routes.SETTINGS) },
                 onBack = { rootNav.popBackStack() },
                 onMeasure = { rootNav.navigate(Routes.WORKOUT_BP_CAPTURE) },
                 onTraining = { rootNav.openTraining(Routes.TRAINING_ANALYSIS) },
@@ -543,6 +545,7 @@ fun AppNavHost() {
         }
         composable(Routes.TRAINING_REVIEW) {
             com.silverbp.android.ui.training.WeeklyReviewScreen(
+                onSettings = { rootNav.navigate(Routes.SETTINGS) },
                 onBack = { rootNav.popBackStack() },
                 onMeasure = { rootNav.navigate(Routes.WORKOUT_BP_CAPTURE) },
                 onTraining = { rootNav.openTraining(Routes.TRAINING_ANALYSIS) },

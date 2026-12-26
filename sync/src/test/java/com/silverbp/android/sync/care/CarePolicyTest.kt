@@ -38,6 +38,20 @@ class CarePolicyTest {
         assertEquals(mapOf("systolic" to "120"), shared.values)
     }
 
+    @Test fun `exercise sharing grants no training or recovery details`() {
+        val exercise = row.copy(type = CareDataType.Exercise, values = mapOf(
+            "activityKind" to "strength", "durationMillis" to "600000",
+            "sessionRpe" to "8", "fatigueLevel" to "9", "painNotes" to "private",
+            "exercisePlanJson" to "private", "discomfortReported" to "true",
+            "readinessRaw" to "rest", "analysis" to "private", "taskId" to "private",
+        ))
+        for (grantMask in listOf(CareDataType.Exercise.bit, CareGrant.ALL_TYPES)) {
+            val scope = grant.copy(dataTypes = grantMask)
+            val shared = CarePolicy.filter(scope, listOf(exercise), 20).single()
+            assertEquals(mapOf("activityKind" to "strength", "durationMillis" to "600000"), shared.values)
+        }
+    }
+
     @Test fun `consented prescription summaries exclude reasons and older peers receive the original projection`() {
         val medication = grant.copy(dataTypes = CareDataType.Medication.bit)
         val dose = row.copy(type = CareDataType.Medication,

@@ -125,4 +125,15 @@
     <string name="restore_type_care">家庭照護分享</string>
     <string name="restore_type_settings">設定</string>
     <string name="restore_type_blob">檔案中繼資料</string>
+    <string name="backup_export_include_training_checkins">包含每日恢復狀況回報</string>
+    <string name="restore_training_loss">本機有 %1$,d 筆訓練資料未包含在這份備份中。取代後將刪除這些資料，可能包括訓練設定及運動回饋。</string>
+    <string name="restore_training_conflicts">備份中有 %1$,d 份同週課表與本機衝突。確認合併後，本機課表將繼續生效，備份中的衝突課表會保留為歷史版本。</string>
+    <string name="restore_training_unmatched">有 %1$,d 筆訓練關聯找不到對應的運動紀錄，會先保留在備份中。補齊運動紀錄後，可再次合併。</string>
+    <string name="restore_training_consent">還原後將關閉雲端 AI 訓練分析，須重新同意才會啟用。</string>
+    <string name="restore_type_training_profile">訓練設定</string>
+    <string name="restore_type_training_feedback">運動回饋</string>
+    <string name="restore_type_training_week">每週訓練課表</string>
+    <string name="restore_type_training_task">訓練任務明細</string>
+    <string name="restore_type_training_match">訓練任務與運動關聯</string>
+    <string name="restore_type_training_checkin">每日恢復狀況回報</string>
 </resources>

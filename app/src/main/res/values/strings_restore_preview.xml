@@ -117,6 +117,17 @@
     <string name="restore_type_set">Workout sets</string>
     <string name="restore_type_strength_template">Strength workout templates</string>
     <string name="restore_type_strength_template_item">Planned exercises in templates</string>
+    <string name="backup_export_include_training_checkins">Include daily recovery check-ins</string>
+    <string name="restore_training_loss">Replacing data will erase %1$,d local training records missing from this backup. They may include training settings and workout feedback.</string>
+    <string name="restore_training_conflicts">Competing weekly plans in this backup (%1$,d) will be saved as history. Confirm Merge to keep your local plans active.</string>
+    <string name="restore_training_unmatched">Some training links (%1$,d) have no matching workout. They will stay in the backup. Once the workouts are available, you can retry Merge.</string>
+    <string name="restore_training_consent">Cloud AI for training will stay off until you give permission again.</string>
+    <string name="restore_type_training_profile">Training profiles</string>
+    <string name="restore_type_training_feedback">Workout feedback</string>
+    <string name="restore_type_training_week">Weekly training plans</string>
+    <string name="restore_type_training_task">Training task details</string>
+    <string name="restore_type_training_match">Training task and workout links</string>
+    <string name="restore_type_training_checkin">Daily recovery check-ins</string>
     <string name="restore_type_bp_workout">Blood pressure and workout links</string>
     <string name="restore_type_food">Food logs</string>
     <string name="restore_type_member">Family members</string>

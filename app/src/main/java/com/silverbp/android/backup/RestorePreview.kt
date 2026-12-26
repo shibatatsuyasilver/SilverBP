@@ -4,6 +4,11 @@ import com.silverbp.android.sync.engine.SyncEntityType
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
+internal val trainingTypes = setOf(
+    SyncEntityType.TRAINING_PROFILE, SyncEntityType.TRAINING_FEEDBACK, SyncEntityType.TRAINING_WEEK,
+    SyncEntityType.TRAINING_TASK_DETAIL, SyncEntityType.TRAINING_TASK_SESSION, SyncEntityType.TRAINING_CHECKIN,
+)
+
 class StaleRestorePreviewException : IOException("Restore preview has expired or changed")
 class InvalidRecoveryCodeException : IOException("Unable to unlock backup")
 
@@ -40,6 +45,8 @@ data class RestorePreview(
     override val unknownRecords: Map<Int, Int> = emptyMap(),
     override val memberMappings: List<MemberMapping> = emptyList(),
     override val careGrantCount: Int = 0,
+    val trainingConflicts: Int = 0,
+    val unmatchedTrainingLinks: Int = 0,
     internal val sourceFingerprint: String = "",
     internal val localFingerprint: String = "",
     internal val checkedAtNanos: Long = System.nanoTime(),
@@ -50,6 +57,7 @@ data class RestorePreview(
         }
 
     val chatLossWarning: Boolean get() = mode == BackupManager.ImportMode.Replace && !includesChat
+    val trainingRemovals: Int get() = trainingTypes.sumOf { removedByReplace[it] ?: 0 }
 
     /** Check the committed set of Room decisions while the transaction can still roll back.
      * A rejected Merge row is reported as Failed. Settings are verified independently. */

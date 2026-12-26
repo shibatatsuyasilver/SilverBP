@@ -61,6 +61,15 @@ internal class BackupInspection private constructor(
                 record.type == SyncEntityType.STRENGTH_WORKOUT_TEMPLATE ||
                     record.type == SyncEntityType.STRENGTH_WORKOUT_TEMPLATE_ITEM -> TEMPLATE
                 record.type == SyncEntityType.MEDICATION_SCHEDULE && record.isTombstone -> SCHEDULE_DELETE
+                record.type == SyncEntityType.TRAINING_WEEK -> {
+                    // Retire a shared earlier revision before resolving any competing
+                    // official plan, regardless of the order the source used.
+                    val status = (record.payload[6] as? SyncValue.Text)?.value
+                    if (record.isTombstone || status == "superseded") TRAINING else ACTIVE_WEEK
+                }
+                record.type == SyncEntityType.TRAINING_TASK_DETAIL -> TRAINING_TASK
+                record.type == SyncEntityType.TRAINING_TASK_SESSION -> TRAINING_MATCH
+                record.type in trainingTypes -> TRAINING
                 else -> ROOM
             }
         }
@@ -76,11 +85,13 @@ internal class BackupInspection private constructor(
 
     fun settings() = records(SETTINGS)
     fun members() = records(MEMBER)
+    fun trainingMatches() = records(TRAINING_MATCH)
     fun templates() = WorkoutTemplateBackup.decode(records(TEMPLATE))
 
     // Resolve prescriptions before their doses even if a peer interleaved
     // records. Apply v23 schedule tombstones after the paired parent delete.
-    fun roomRecords() = members() + records(MEDICATION) + records(REVISION) + records(ROOM) + records(SCHEDULE_DELETE)
+    fun roomRecords() = members() + records(MEDICATION) + records(REVISION) + records(ROOM) + records(SCHEDULE_DELETE) +
+        records(TRAINING) + records(ACTIVE_WEEK) + records(TRAINING_TASK) + trainingMatches()
 
     override fun close() = buffer.fill(0)
 
@@ -92,6 +103,10 @@ internal class BackupInspection private constructor(
         private const val MEDICATION: Byte = 4
         private const val REVISION: Byte = 5
         private const val TEMPLATE: Byte = 6
+        private const val TRAINING: Byte = 7
+        private const val ACTIVE_WEEK: Byte = 8
+        private const val TRAINING_TASK: Byte = 9
+        private const val TRAINING_MATCH: Byte = 10
 
         suspend fun read(
             input: InputStream,

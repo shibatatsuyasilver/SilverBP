@@ -20,6 +20,9 @@ interface WeeklyTrainingData {
         action: ScheduleAction,
         expected: TrainingTaskDetailEntity? = null,
     ): Boolean
+    suspend fun preview(intent: TrainingIntent, expected: WeeklyOverview): TrainingPreview?
+    suspend fun applyPreview(preview: TrainingPreview): Boolean
+    suspend fun applyAlternative(alternative: TrainingAlternative, expected: WeeklyOverview): Boolean
     suspend fun respond(cardio: Boolean, accept: Boolean, expected: String?): Boolean
 }
 
@@ -30,6 +33,24 @@ data class WeeklyOverview(
     val next: WeeklyPlan? = null,
     val previous: WeeklyPlan? = null,
     val alternatives: Map<String, Map<ScheduleAction, TrainingTaskDetailEntity>> = emptyMap(),
+    val rankedAlternatives: List<TrainingAlternative> = emptyList(),
+)
+
+/** The choice ID is an action code. The corresponding revision and task ID stay on this device. */
+data class TrainingAlternative(
+    val action: ScheduleAction,
+    val taskId: String,
+    val preview: TrainingTaskDetailEntity,
+) {
+    val id: String get() = action.name.lowercase()
+}
+
+/** Transient until explicitly accepted. No request text or model output is saved. */
+class TrainingPreview internal constructor(
+    val plan: WeeklyPlan,
+    val intent: TrainingIntent,
+    val before: WeeklyPlan,
+    internal val expected: WeeklyOverview,
 )
 
 data class WeeklyPlan(

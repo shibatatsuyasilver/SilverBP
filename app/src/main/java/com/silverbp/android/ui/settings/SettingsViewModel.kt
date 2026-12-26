@@ -282,6 +282,12 @@ class SettingsViewModel(
             chatOptional { repo.setHealthContextPolicy(scope, policy) } ?: policyErrors.send(Unit)
         }
     }
+    fun setTrainingCloudConsent(enabled: Boolean) {
+        viewModelScope.launch {
+            chatOptional { repo.setTrainingCloudConsent(enabled) } ?: policyErrors.send(Unit)
+        }
+    }
+
     fun setEnableCoach(v: Boolean) {
         viewModelScope.launch {
             repo.setEnableCoach(v)

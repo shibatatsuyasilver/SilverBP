@@ -41,6 +41,7 @@ internal class RestoreFixture : Closeable {
     val cancelled = mutableListOf<String>()
     val settings = mutableMapOf<String, KvValue>("app_theme_mode" to KvValue.T("dark"))
     var failSettings = false
+    var trainingCloudConsent = true
     var edits = 0
     private val mapper = SettingsKvSyncMapper({ settings.toMap() }) { changes, expected ->
         edits++
@@ -73,6 +74,7 @@ internal class RestoreFixture : Closeable {
     private val member = MemberSyncMapper(db.memberDao(), db.syncDao())
     private val strength = StrengthWorkoutSessionSyncMapper(db.strengthWorkoutDao(), db.syncDao())
     private val sets = SetLogSyncMapper(db.strengthWorkoutDao())
+    private val training = TrainingSyncMappers(db)
     val manager = BackupManager(
         database = db,
         sourceFactory = {
@@ -83,6 +85,7 @@ internal class RestoreFixture : Closeable {
                 clock, syncDao = db.syncDao(), memberDao = db.memberDao(), memberMapper = member,
                 strengthWorkoutDao = db.strengthWorkoutDao(), strengthWorkoutSessionMapper = strength, setLogMapper = sets,
                 medicationRevisionDao = db.medicationRevisionDao(), medicationRevisionMapper = revisions,
+                trainingMapper = training,
             )
         },
         sinkFactory = {
@@ -91,6 +94,7 @@ internal class RestoreFixture : Closeable {
                 syncDao = db.syncDao(), memberMapper = member, settingsKvMapper = mapper,
                 strengthWorkoutSessionMapper = strength, setLogMapper = sets,
                 medicationRevisionMapper = revisions,
+                trainingMapper = training,
             )
         },
         settingsKvMapper = mapper,
@@ -103,6 +107,7 @@ internal class RestoreFixture : Closeable {
         invalidateOwnerCache = members::invalidateOwnerCache,
         careGrants = grants,
         previews = RestorePreviewRepository(db, mapper, grants),
+        revokeTrainingCloudConsent = { trainingCloudConsent = false },
         cancelForSchedule = { cancelled += it },
     )
 
@@ -168,9 +173,11 @@ internal class RestoreFixture : Closeable {
         return exportData()
     }
 
-    suspend fun exportData(): ByteArray {
+    suspend fun exportData(includeCheckins: Boolean = true): ByteArray {
         val out = ByteArrayOutputStream()
-        manager.export(out, code, BackupManager.ExportOptions(includeChat = false, includeKeystoreWrap = false))
+        manager.export(out, code, BackupManager.ExportOptions(
+            includeChat = false, includeKeystoreWrap = false, includeTrainingCheckins = includeCheckins,
+        ))
         return out.toByteArray()
     }
 
@@ -219,7 +226,7 @@ internal class RestoreFixture : Closeable {
                 }
             }
         }
-        return listOf(rows, settings.toMap(), edits, cancelled.toList(), clock.lastSeen)
+        return listOf(rows, settings.toMap(), edits, cancelled.toList(), clock.lastSeen, trainingCloudConsent)
     }
 
     private object NoPairing : PairingKeyStore {

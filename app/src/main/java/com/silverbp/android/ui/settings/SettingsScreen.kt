@@ -347,6 +347,13 @@ fun SettingsScreen(
                 )
                 if (state.enableCoach) {
                     SettingsDivider()
+                    SwitchListRow(
+                        title = stringResource(R.string.training_ai_cloud_consent),
+                        subtitle = stringResource(R.string.training_ai_cloud_disclosure),
+                        checked = state.trainingCloudConsent,
+                        onCheckedChange = vm::setTrainingCloudConsent,
+                    )
+                    SettingsDivider()
                     SleepTrackingRow(
                         enabled = state.sleepTrackingEnabled,
                         onEnable = { vm.onSleepGrantResult(it) },

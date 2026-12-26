@@ -2,12 +2,16 @@ package com.silverbp.android.ui.training
 
 import com.silverbp.android.core.db.TrainingTaskDetailEntity
 import com.silverbp.android.core.db.TrainingWeekEntity
+import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.training.AdjustmentKind
 import com.silverbp.android.training.LoadAdjustment
 import com.silverbp.android.training.ScheduleAction
+import com.silverbp.android.training.TrainingAlternative
 import com.silverbp.android.training.TrainingAnalytics
 import com.silverbp.android.training.TrainingFixtures
 import com.silverbp.android.training.TrainingHistory
+import com.silverbp.android.training.TrainingIntent
+import com.silverbp.android.training.TrainingPreview
 import com.silverbp.android.training.TrainingSafety
 import com.silverbp.android.training.WeeklyOverview
 import com.silverbp.android.training.WeeklyPlan
@@ -151,6 +155,91 @@ class WeeklyTrainingViewModelTest {
         assertEquals(plan, vm.state.value.overview?.active)
     }
 
+    @Test fun adjustmentsOnlyPublishTheSpecificPreviewTheUserConfirmed() = runTest {
+        vm.start()
+        runCurrent()
+        vm.preview(null, data.model)
+        runCurrent()
+        assertTrue(vm.state.value.noMatch)
+        val intent = TrainingIntent(maxSessionMinutes = 10)
+        vm.preview(intent, data.model)
+        runCurrent()
+        val first = checkNotNull(vm.state.value.preview)
+        assertFalse(vm.state.value.noMatch)
+        assertEquals(plan, data.model.active)
+        vm.discardPreview()
+        vm.preview(intent, data.model)
+        runCurrent()
+        vm.applyPreview(first)
+        runCurrent()
+        assertNull(data.applied)
+        val second = checkNotNull(vm.state.value.preview)
+        vm.applyPreview(second)
+        runCurrent()
+        assertTrue(data.applied === second)
+        assertNull(vm.state.value.preview)
+    }
+
+    @Test fun aNewSafetyHoldDropsThePreviewAndDiscardsLateModelResponses() = runTest {
+        val expected = data.model
+        val intent = TrainingIntent(gentle = true)
+        vm.start()
+        runCurrent()
+        vm.preview(intent, expected)
+        runCurrent()
+        val preview = checkNotNull(vm.state.value.preview)
+        data.model = data.model.copy(snapshot = snapshot.copy(safety = TrainingSafety.Block))
+        vm.start()
+        runCurrent()
+        vm.applyPreview(preview)
+        vm.preview(intent, expected)
+        runCurrent()
+        assertNull(vm.state.value.preview)
+        assertNull(data.applied)
+        assertFalse(vm.state.value.canGenerate)
+    }
+
+    @Test fun lateInterpretationCannotReplaceAPreviewAlreadyUnderReview() = runTest {
+        vm.start()
+        runCurrent()
+        val request = TrainingIntent(maxSessionMinutes = 15)
+        val fallback = Interpretation(RecognitionBackend.AICore, false)
+        vm.preview(request, data.model, fallback)
+        runCurrent()
+        val first = checkNotNull(vm.state.value.preview)
+        vm.preview(TrainingIntent(gentle = true), data.model, fallback.copy(verified = true))
+        runCurrent()
+        assertTrue(first === vm.state.value.preview)
+        assertEquals(fallback, vm.state.value.interpretation)
+        vm.discardPreview()
+        vm.preview(request, data.model, fallback.copy(safetyOverride = TrainingSafety.Block))
+        runCurrent()
+        assertNull(vm.state.value.preview)
+        assertTrue(vm.state.value.noMatch)
+        assertEquals(TrainingSafety.Block, vm.state.value.interpretation?.safetyOverride)
+    }
+
+    @Test fun modelCanOnlyRankOfferedEditsOfTheSameRevision() = runTest {
+        val moved = walk.copy(effectiveDate = today.plusDays(2).toString())
+        val choice = TrainingAlternative(ScheduleAction.MOVE, walk.taskId, moved)
+        val before = data.model.copy(rankedAlternatives = listOf(choice))
+        data.model = before
+        vm.start()
+        runCurrent()
+        vm.applyAlternative(choice.copy(preview = moved.copy(targetMinutes = 20)), before)
+        runCurrent()
+        assertNull(data.chosen)
+        data.model = before.copy(active = plan.copy(week = plan.week.copy(id = "updated")))
+        vm.start()
+        runCurrent()
+        vm.applyAlternative(choice, before)
+        runCurrent()
+        assertNull(data.chosen)
+        vm.applyAlternative(choice, data.model)
+        runCurrent()
+        assertEquals(choice, data.chosen)
+    }
+
     @Test fun reviewCanPreviewAndAcceptACutWithoutReplacingTheCurrentWeek() = runTest {
         vm.start()
         runCurrent()
@@ -209,6 +298,8 @@ class WeeklyTrainingViewModelTest {
         var generations = 0
         var fail = false
         var edit: TrainingTaskDetailEntity? = null
+        var applied: TrainingPreview? = null
+        var chosen: TrainingAlternative? = null
         var response: Pair<Boolean, String?>? = null
 
         override fun changes() = flowOf(Unit)
@@ -236,6 +327,21 @@ class WeeklyTrainingViewModelTest {
         override suspend fun revise(taskId: String, action: ScheduleAction, expected: TrainingTaskDetailEntity?): Boolean {
             edit = expected
             return model.alternatives[taskId]?.get(action) == expected
+        }
+
+        override suspend fun preview(intent: TrainingIntent, expected: WeeklyOverview): TrainingPreview {
+            val draft = plan.copy(week = plan.week.copy(id = "custom", statusRaw = "draft"), tasks = listOf(walk))
+            return TrainingPreview(draft, intent, plan, expected)
+        }
+
+        override suspend fun applyPreview(preview: TrainingPreview): Boolean {
+            applied = preview
+            return true
+        }
+
+        override suspend fun applyAlternative(alternative: TrainingAlternative, expected: WeeklyOverview): Boolean {
+            chosen = alternative
+            return true
         }
 
         override suspend fun respond(cardio: Boolean, accept: Boolean, expected: String?): Boolean {

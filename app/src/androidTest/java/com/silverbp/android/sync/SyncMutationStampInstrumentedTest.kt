@@ -9,9 +9,19 @@ import com.silverbp.android.core.db.CoachPlanEntity
 import com.silverbp.android.core.db.CoachTaskEntity
 import com.silverbp.android.core.db.MemberEntity
 import com.silverbp.android.core.db.SilverBpDatabase
+import com.silverbp.android.core.db.TrainingFeedbackEntity
+import com.silverbp.android.core.db.TrainingTaskDetailEntity
+import com.silverbp.android.core.db.TrainingTaskSessionEntity
+import com.silverbp.android.core.db.TrainingWeekEntity
+import com.silverbp.android.core.db.toEntity
 import com.silverbp.android.core.member.MemberRepository
+import com.silverbp.android.exercise.ActivityKind
+import com.silverbp.android.exercise.ExerciseSession
+import com.silverbp.android.settings.UserSettings
 import com.silverbp.android.sync.engine.Hlc
 import com.silverbp.android.sync.engine.HlcClock
+import com.silverbp.android.sync.engine.SyncEntityType
+import com.silverbp.android.training.TrainingRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -20,6 +30,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -45,6 +56,37 @@ class SyncMutationStampInstrumentedTest {
     }
 
     @After fun tearDown() = db.close()
+
+    @Test fun trainingRevisionAndWorkoutDeletionLeaveConsistentVersionsAndNoCredit() = runBlocking {
+        val repo = TrainingRepository(db, { "owner" }, { UserSettings() }, localSync = writer)
+        val week = TrainingWeekEntity(
+            "week", "owner", "plan", "2026-06-01", "UTC", 1, statusRaw = "accepted", createdAt = 1,
+        )
+        val task = TrainingTaskDetailEntity("task", week.id, "cardio", week.weekStartLocalDate, "completed", updatedAt = 2)
+        repo.saveWeek(week, listOf(task))
+        val group = repo.revisions(week.weekStartLocalDate).single().hlcUpdatedAt
+        assertTrue(Hlc(group) > Hlc.ZERO)
+        assertEquals(group, repo.tasks(week).single().hlcUpdatedAt)
+        val workout = ExerciseSession(
+            kind = ActivityKind.Walking, startedAt = Instant.EPOCH, endedAt = Instant.ofEpochMilli(60_000),
+            activeDurationMillis = 60_000L, distanceMeters = 10.0,
+        ).toEntity()
+        db.exerciseDao().insertSession(workout)
+        val feedback = TrainingFeedbackEntity("cardio", workout.id, sessionRpe = 4)
+        repo.saveFeedback(feedback)
+        val first = repo.feedback("cardio", workout.id)!!.hlcUpdatedAt
+        repo.saveFeedback(feedback.copy(sessionRpe = 5))
+        assertTrue(repo.feedback("cardio", workout.id)!!.hlcUpdatedAt > first)
+        repo.link(TrainingTaskSessionEntity("task", "cardio", workout.id, matchSourceRaw = "auto", createdAt = 3))
+
+        writer.delete(SyncEntityType.EXERCISE_SESSION, workout.id)
+        val marker = db.syncDao().tombstoneFor("exercise_session", workout.id)!!
+        assertEquals(marker.hlc, db.syncDao().tombstoneFor("training_feedback", feedback.id)!!.hlc)
+        assertEquals(marker.hlc, db.syncDao().tombstoneFor("training_task_session", feedback.id)!!.hlc)
+        assertTrue(db.trainingDao().allMatches("owner").isEmpty())
+        assertEquals("planned", repo.tasks(week).single().statusRaw)
+        assertEquals(marker.hlc, repo.tasks(week).single().hlcUpdatedAt)
+    }
 
     @Test fun archiving_a_member_bumps_its_hlc_so_the_archive_can_sync() = runBlocking {
         val id = UUID.randomUUID()

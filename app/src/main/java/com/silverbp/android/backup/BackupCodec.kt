@@ -68,6 +68,7 @@ object BackupCodec {
         const val SCHEMA_VERSION = 3
         const val HLC_NODE_ID_HEX = 4
         const val INCLUDES_CHAT = 5
+        const val INCLUDES_TRAINING_CHECKINS = 6
     }
 
     /** Header CBOR 內容 — encrypted payload 的 metadata + key wrap. */
@@ -108,6 +109,8 @@ object BackupCodec {
         val schemaVersion: Int = SilverBpDatabase.VERSION,
         val hlcNodeIdHex: String,
         val includesChat: Boolean,
+        // Optional v2 key. Older backups predate training or omit this choice.
+        val includesTrainingCheckins: Boolean? = null,
     )
 
     data class DecodedPayload(
@@ -330,12 +333,16 @@ object BackupCodec {
     /** 編碼 manifest map. */
     fun encodeManifest(m: Manifest): ByteArray {
         val w = CborWriter()
-        w.writeMapHeader(5)
+        w.writeMapHeader(if (m.includesTrainingCheckins == null) 5 else 6)
         w.writeUInt(ManifestKey.MANIFEST_VERSION.toLong()); w.writeUInt(m.manifestVersion.toLong())
         w.writeUInt(ManifestKey.SOURCE_PLATFORM.toLong()); w.writeText(m.sourcePlatform)
         w.writeUInt(ManifestKey.SCHEMA_VERSION.toLong()); w.writeUInt(m.schemaVersion.toLong())
         w.writeUInt(ManifestKey.HLC_NODE_ID_HEX.toLong()); w.writeText(m.hlcNodeIdHex)
         w.writeUInt(ManifestKey.INCLUDES_CHAT.toLong()); w.writeBool(m.includesChat)
+        m.includesTrainingCheckins?.let {
+            w.writeUInt(ManifestKey.INCLUDES_TRAINING_CHECKINS.toLong())
+            w.writeBool(it)
+        }
         return w.toByteArray()
     }
 
@@ -347,6 +354,7 @@ object BackupCodec {
         var schema = 0
         var nodeId = ""
         var includesChat = true
+        var includesTrainingCheckins: Boolean? = null
         val seen = HashSet<Int>()
         repeat(entries) {
             when (r.readUniqueKey(seen, "manifest_key")) {
@@ -355,11 +363,12 @@ object BackupCodec {
                 ManifestKey.SCHEMA_VERSION -> schema = r.readUIntInt("schema_version")
                 ManifestKey.HLC_NODE_ID_HEX -> nodeId = r.readText()
                 ManifestKey.INCLUDES_CHAT -> includesChat = r.readBool()
+                ManifestKey.INCLUDES_TRAINING_CHECKINS -> includesTrainingCheckins = r.readBool()
                 else -> skipValue(r)
             }
         }
         require(r.remaining == 0) { "Trailing backup manifest data" }
-        return Manifest(version, platform, schema, nodeId, includesChat)
+        return Manifest(version, platform, schema, nodeId, includesChat, includesTrainingCheckins)
     }
 
     /**
@@ -408,6 +417,9 @@ object BackupCodec {
                 unknown[tag] = (unknown[tag] ?: 0) + 1
             }
             if (record != null) {
+                require(manifest.includesTrainingCheckins != false || record.type != SyncEntityType.TRAINING_CHECKIN) {
+                    "Unexpected training check-in"
+                }
                 counts[record.type] = (counts[record.type] ?: 0) + 1
                 onRecord(pos, record)
             }

@@ -1,11 +1,14 @@
 package com.silverbp.android.ui.training
 
+import androidx.activity.compose.BackHandler
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -47,6 +50,7 @@ import com.silverbp.android.training.ScheduleAction
 import com.silverbp.android.training.TrainingSafety
 import com.silverbp.android.training.WeeklyOverview
 import com.silverbp.android.training.WeeklyPlan
+import com.silverbp.android.training.canSchedule
 import com.silverbp.android.training.permittedBy
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressiveFilterChip
@@ -70,8 +74,16 @@ fun WeeklyScheduleScreen(
     onStartExercise: () -> Unit,
     onStartStrengthSession: () -> Unit,
     vm: WeeklyTrainingViewModel = viewModel(),
+    onSettings: () -> Unit = {},
 ) {
-    WeeklyPage(R.string.schedule_title, vm, onBack, onMeasure, onTraining) { state, overview ->
+    val back = { if (vm.state.value.preview == null) onBack() else vm.discardPreview() }
+    WeeklyPage(R.string.schedule_title, vm, back, onMeasure, onTraining) { state, overview ->
+        val change = state.preview
+        if (change != null) {
+            BackHandler { back() }
+            AdjustmentPreview(change, overview, vm, state)
+            return@WeeklyPage
+        }
         val active = overview.active
         val draft = overview.draft
         val snapshot = overview.snapshot
@@ -106,6 +118,11 @@ fun WeeklyScheduleScreen(
             }
         }
         if (plan != null) {
+            if (snapshot.canSchedule && (plan.accepted || active == null)) AdjustmentEntry(overview, state, vm)
+            TrainingAiCard(snapshot, plan, onSettings,
+                alternatives = if (plan.accepted) overview.rankedAlternatives else emptyList(),
+                replacesDraft = draft != null,
+                onApply = { vm.applyAlternative(it, overview) })
             if (snapshot.profile.gentleMode) Text(stringResource(R.string.training_gentle_hint))
             WeekDays(plan, overview) { task ->
                 if (plan.accepted) {
@@ -139,8 +156,8 @@ internal fun WeeklyPage(
 ) {
     val state = vm.weeklyState()
     val scroll = rememberScrollState()
-    LaunchedEffect(state.error) {
-        if (state.error) scroll.scrollTo(0)
+    LaunchedEffect(state.error, state.preview) {
+        if (state.error || state.preview != null) scroll.scrollTo(0)
     }
     Scaffold(bottomBar = { MedicalDisclaimer() }, topBar = {
         AppTopBar(stringResource(title), navigationIcon = {
@@ -150,7 +167,7 @@ internal fun WeeklyPage(
         })
     }) { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(scroll).padding(AppSpacing.screenH),
+            modifier = Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(scroll).padding(AppSpacing.screenH),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
             WeeklyLoadStatus(state, vm::start)
@@ -228,7 +245,7 @@ internal fun PlanSummary(plan: WeeklyPlan, previous: WeeklyPlan?) {
 }
 
 @Composable
-private fun dayLabel(date: LocalDate): String {
+internal fun dayLabel(date: LocalDate): String {
     val locale = LocalConfiguration.current.locales[0]
     return date.format(DateTimeFormatter.ofPattern("EEE · M/d", locale))
 }

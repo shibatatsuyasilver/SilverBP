@@ -91,6 +91,8 @@ data class UserSettings(
     val chatPersona: String = "",
     val chatHealthPolicy: HealthContextPolicy = HealthContextPolicy.defaults(HealthContextScope.Chat),
     val coachHealthPolicy: HealthContextPolicy = HealthContextPolicy.defaults(HealthContextScope.Coach),
+    /** Device-local opt-in, separate from both cloud recognition and Coach record access. */
+    val trainingCloudConsent: Boolean = false,
 
     /**
      * Master toggle for the lifestyle Coach feature. When false the Coach tab

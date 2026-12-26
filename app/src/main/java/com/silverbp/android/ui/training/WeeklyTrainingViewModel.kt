@@ -5,8 +5,13 @@ import androidx.lifecycle.viewModelScope
 import com.silverbp.android.core.db.TrainingTaskDetailEntity
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.exercise.ActivityKind
+import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.training.AdjustmentKind
 import com.silverbp.android.training.ScheduleAction
+import com.silverbp.android.training.TrainingAlternative
+import com.silverbp.android.training.TrainingIntent
+import com.silverbp.android.training.TrainingPreview
+import com.silverbp.android.training.TrainingSafety
 import com.silverbp.android.training.WeeklyOverview
 import com.silverbp.android.training.WeeklyPlan
 import com.silverbp.android.training.WeeklyTrainingData
@@ -22,10 +27,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+internal data class Interpretation(
+    val requested: RecognitionBackend,
+    val verified: Boolean,
+    val safetyOverride: TrainingSafety? = null,
+)
+
 internal data class WeeklyUiState(
     val overview: WeeklyOverview? = null,
     val saving: Boolean = false,
     val error: Boolean = false,
+    val preview: TrainingPreview? = null,
+    val noMatch: Boolean = false,
+    val interpretation: Interpretation? = null,
 ) {
     val todayTasks get() = overview?.active?.takeIf { it.accepted }?.tasks.orEmpty().filter {
         it.effectiveDate == overview?.snapshot?.today?.toString()
@@ -76,7 +90,11 @@ class WeeklyTrainingViewModel(
                 data.changes().conflate().collect {
                     mutex.withLock {
                         val overview = data.load()
-                        mutableState.update { it.copy(overview = overview, error = it.error && it.overview != null) }
+                        mutableState.update {
+                            val stale = it.preview != null && it.overview != overview
+                            it.copy(overview = overview, error = stale || (it.error && it.overview != null),
+                                preview = it.preview.takeUnless { stale })
+                        }
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -100,6 +118,41 @@ class WeeklyTrainingViewModel(
     fun revise(taskId: String, action: ScheduleAction, preview: TrainingTaskDetailEntity) {
         if (state.value.overview?.alternatives?.get(taskId)?.get(action) == preview) {
             write { data.revise(taskId, action, preview) }
+        }
+    }
+
+    internal fun preview(intent: TrainingIntent?, expected: WeeklyOverview, source: Interpretation? = null) {
+        val before = state.value
+        if (!before.canGenerate || before.preview != null || before.overview != expected ||
+            !mutableState.compareAndSet(before, before.copy(saving = true, error = false, noMatch = false))
+        ) return
+        viewModelScope.launch {
+            try {
+                mutex.withLock {
+                    val preview = if (intent == null || source?.safetyOverride != null) null else data.preview(intent, expected)
+                    mutableState.update {
+                        val stale = expected != it.overview
+                        it.copy(saving = false, preview = preview.takeUnless { stale },
+                            noMatch = preview == null && !stale, error = stale, interpretation = source)
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                mutableState.update { it.copy(saving = false, error = true) }
+            }
+        }
+    }
+
+    fun discardPreview() = mutableState.update { it.copy(preview = null, noMatch = false, interpretation = null) }
+
+    fun applyPreview(preview: TrainingPreview) {
+        if (state.value.canGenerate && state.value.preview === preview) write { data.applyPreview(preview) }
+    }
+
+    fun applyAlternative(alternative: TrainingAlternative, expected: WeeklyOverview) {
+        if (state.value.canGenerate && state.value.overview == expected && alternative in expected.rankedAlternatives) {
+            write { data.applyAlternative(alternative, expected) }
         }
     }
 

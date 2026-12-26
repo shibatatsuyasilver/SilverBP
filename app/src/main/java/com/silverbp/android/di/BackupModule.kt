@@ -66,6 +66,7 @@ internal class BackupModule(private val services: ServiceLocator) {
             val weightReadingSyncMapper = services.weightReadingSyncMapper
             val memberRepository = services.memberRepository
             val settingsMapper = services.settingsKvSyncMapper
+            val trainingMapper = services.trainingSyncMappers
             BackupManager(
                 database = database,
                 sourceFactory = {
@@ -114,6 +115,7 @@ internal class BackupModule(private val services: ServiceLocator) {
                         weightDao = database.weightDao(),
                         weightMapper = weightReadingSyncMapper,
                         localSyncDao = database.localSyncMutationDao(),
+                        trainingMapper = trainingMapper,
                     )
                 },
                 sinkFactory = {
@@ -137,6 +139,7 @@ internal class BackupModule(private val services: ServiceLocator) {
                         chatSessionMapper = chatSessionSyncMapper,
                         chatMessageMapper = chatMessageSyncMapper,
                         settingsKvMapper = settingsMapper,
+                        trainingMapper = trainingMapper,
                         bpWorkoutAssociationMapper = bpWorkoutAssociationSyncMapper,
                         foodLogMapper = foodLogSyncMapper,
                         memberMapper = memberSyncMapper,
@@ -161,6 +164,7 @@ internal class BackupModule(private val services: ServiceLocator) {
                 invalidateOwnerCache = { memberRepository.invalidateOwnerCache() },
                 previews = RestorePreviewRepository(database, settingsMapper, careGrantRepository),
                 careGrants = careGrantRepository,
+                revokeTrainingCloudConsent = { userSettings.setTrainingCloudConsent(false) },
                 cancelForSchedule = { MedicationReminderScheduler.cancelForSchedule(context, it) },
                 scheduleActive = { MedicationReminderScheduler.scheduleAll(context) },
             )

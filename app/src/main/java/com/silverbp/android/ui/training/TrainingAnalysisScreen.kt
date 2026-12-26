@@ -66,6 +66,7 @@ fun TrainingAnalysisScreen(
     onBpInsights: () -> Unit,
     onOpenSchedule: () -> Unit,
     vm: TrainingViewModel = viewModel(),
+    onSettings: () -> Unit = {},
 ) {
     LifecycleResumeEffect(vm) {
         vm.start()
@@ -113,7 +114,7 @@ fun TrainingAnalysisScreen(
                         vm.checkin(checkin, vm::closeEditor)
                     }
                     feedback != null -> EditFeedback(feedback, saving, vm)
-                    else -> Overview(state, vm, saving, onMeasure, onBpInsights, onOpenSchedule)
+                    else -> Overview(state, vm, saving, onMeasure, onBpInsights, onOpenSchedule, onSettings)
                 }
                 if (error && state != null) Text(stringResource(R.string.training_save_error), color = MaterialTheme.colorScheme.error)
             }
@@ -129,6 +130,7 @@ private fun Overview(
     onMeasure: () -> Unit,
     onBpInsights: () -> Unit,
     onOpenSchedule: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     val report = state.report
     val profile = state.profile
@@ -162,6 +164,7 @@ private fun Overview(
         )
     }
     LevelPrompts(state, saving) { cardio, accept, _ -> vm.respond(cardio, accept) }
+    TrainingAiCard(state, state.currentPlan, onSettings)
     TrainingMetrics(state, onEdit = { vm.feedbackDraft = it })
     Text(stringResource(R.string.training_disclaimer), style = MaterialTheme.typography.bodyMedium)
 }

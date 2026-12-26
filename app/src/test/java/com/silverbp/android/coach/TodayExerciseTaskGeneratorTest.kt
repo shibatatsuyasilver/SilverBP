@@ -76,6 +76,7 @@ class TodayExerciseTaskGeneratorTest {
         measureHint: () -> String = { error("Unexpected BP hint") },
     ) = TodayExerciseTaskGenerator(
         narrator = CoachNarrator(
+            safety = { TrainingSafety.Allow },
             recordsBuilder = { policy, backend ->
                 HealthContextPreview(
                     policy, backend,

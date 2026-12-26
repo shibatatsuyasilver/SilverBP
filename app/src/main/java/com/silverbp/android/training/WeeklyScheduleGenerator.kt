@@ -66,6 +66,10 @@ class WeeklyScheduleGenerator(
     }
 
     private val availableExercises by lazy { routines.eligibleExercises(profile, snapshot.report.strength.level) }
+    private val weekdayCompletion by lazy {
+        snapshot.report.trends.insights.filter { it.weekday != null && it.total > 0 }
+            .associate { it.weekday to it.count.toDouble() / it.total }
+    }
 
     internal fun compatible(task: TrainingTaskDetailEntity): Boolean {
         val level = if (task.trainingTypeRaw == "cardio") snapshot.report.cardio else snapshot.report.strength
@@ -86,7 +90,7 @@ class WeeklyScheduleGenerator(
     fun feasible(tasks: List<TrainingTaskDetailEntity>): Boolean = allowed && tasks.all { task ->
         val date = LocalDate.parse(task.effectiveDate)
         date in monday..monday.plusDays(6) && (date < snapshot.today || task.statusRaw != "planned" ||
-            (task.permittedBy(safety) && compatible(task) && calendar.Remaining(tasks - task).fits(task, date)))
+            (task.permittedBy(safety) && compatible(task) && calendar.Remaining(tasks - task).fits(task, date, maxDays)))
     }
 
     fun generate(fixed: List<TrainingTaskDetailEntity> = emptyList()): WeeklySchedule =
@@ -255,7 +259,7 @@ class WeeklyScheduleGenerator(
         return buildMap {
             fun offer(action: ScheduleAction, task: TrainingTaskDetailEntity) {
                 val day = LocalDate.parse(task.effectiveDate)
-                if (action != ScheduleAction.SKIP && !remaining.fits(task, day)) return
+                if (action != ScheduleAction.SKIP && !remaining.fits(task, day, maxDays)) return
                 put(action, task.copy(
                     manualLocked = true,
                     safetyReasonRaw = task.safetyReasonRaw?.takeUnless { it.startsWith("hold:") && action != ScheduleAction.SKIP },
@@ -266,9 +270,10 @@ class WeeklyScheduleGenerator(
             if (!allowed) return@buildMap
             val easyWalk = old.permittedBy(TrainingSafety.Caution)
             if (old.permittedBy(safety) && compatible(old)) {
-                (0L..6L).map(monday::plusDays).firstOrNull { it > date && remaining.fits(old, it) }?.let {
-                    offer(ScheduleAction.MOVE, old.copy(effectiveDate = it.toString()))
-                }
+                (0L..6L).map(monday::plusDays).filter { it > date && remaining.fits(old, it, maxDays) }
+                    .maxByOrNull { weekdayCompletion[it.dayOfWeek.value] ?: 0.5 }?.let {
+                        offer(ScheduleAction.MOVE, old.copy(effectiveDate = it.toString()))
+                    }
                 if (date >= snapshot.today && minutes > 5) {
                     if (old.trainingTypeRaw == "strength") {
                         val sets = old.targetSets ?: 0
@@ -302,6 +307,30 @@ class WeeklyScheduleGenerator(
         val changed = alternatives(tasks, taskId)[action] ?: return null
         return tasks.map { if (it.taskId == taskId) changed else it }
     }
+
+    /** Consider the resulting week, including all other tasks, before offering an AI-ranked edit. */
+    internal fun rankedAlternatives(
+        plan: WeeklyPlan,
+        options: Map<String, Map<ScheduleAction, TrainingTaskDetailEntity>>,
+    ): List<TrainingAlternative> {
+        if (!allowed || !plan.accepted) return emptyList()
+        val upcoming = plan.tasks.filter {
+            !it.manualLocked && it.statusRaw == "planned" && it.effectiveDate >= snapshot.today.toString()
+        }.sortedWith(compareBy({ it.effectiveDate }, { it.trainingTypeRaw }))
+        return listOf(ScheduleAction.MOVE, ScheduleAction.SHORTEN, ScheduleAction.WALK).mapNotNull { action ->
+            upcoming.firstNotNullOfOrNull { task ->
+                val change = options[task.taskId]?.get(action) ?: return@firstNotNullOfOrNull null
+                val revised = (plan.tasks - task) + change
+                if (!canRevise(plan, revised)) null else TrainingAlternative(action, task.taskId, change)
+            }
+        }
+    }
+
+    internal fun canRevise(plan: WeeklyPlan, revised: List<TrainingTaskDetailEntity>): Boolean =
+        feasible(revised) && revised.none { plan.needsReduction(snapshot, it) } &&
+            (!light || (plan.cardio.kind != PROGRESS && plan.strength.kind != PROGRESS &&
+                revised.none { it.statusRaw == "planned" && it.effectiveDate >= snapshot.today.toString() &&
+                    (it.targetMinutes ?: 0) > 10 }))
 
     private fun TrainingTaskDetailEntity.withMinutes(minutes: Int) =
         copy(targetMinutes = minutes, targetLoadAu = targetRpeMax?.let { it.toDouble() * minutes })

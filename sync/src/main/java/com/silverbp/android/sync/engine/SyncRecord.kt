@@ -53,6 +53,13 @@ enum class SyncEntityType(val tag: Int, val tableName: String) {
     /** Backup-only records. Never put new record types on a legacy LAN peer's watermark. */
     STRENGTH_WORKOUT_TEMPLATE(28, "strength_workout_template"),
     STRENGTH_WORKOUT_TEMPLATE_ITEM(29, "strength_workout_template_item"),
+    /** v28 owner records. The Exercise care grant deliberately excludes these types. */
+    TRAINING_PROFILE(30, "training_profile"),
+    TRAINING_FEEDBACK(31, "training_feedback"),
+    TRAINING_WEEK(32, "training_week"),
+    TRAINING_TASK_DETAIL(33, "training_task_detail"),
+    TRAINING_TASK_SESSION(34, "training_task_session"),
+    TRAINING_CHECKIN(35, "training_checkin"),
     SETTINGS_KV(64, "settings_kv"),
     BLOB_META(65, "blob_meta");
 

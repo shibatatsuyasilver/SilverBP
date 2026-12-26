@@ -40,6 +40,9 @@ class RoomLocalSyncWriter(
                 dao.deleteGlucoseReadingWithTombstone(pk, type.tableName, hlc, deletedAt)
             SyncEntityType.WEIGHT_LOG ->
                 dao.deleteWeightLogWithTombstone(pk, type.tableName, hlc, deletedAt)
+            SyncEntityType.TRAINING_PROFILE, SyncEntityType.TRAINING_FEEDBACK, SyncEntityType.TRAINING_WEEK,
+            SyncEntityType.TRAINING_TASK_DETAIL, SyncEntityType.TRAINING_TASK_SESSION, SyncEntityType.TRAINING_CHECKIN ->
+                dao.deleteTrainingWithTombstone(type, pk, hlc, deletedAt)
             else -> error("Local tombstone delete is not wired for ${type.tableName}")
         }
     }
@@ -49,6 +52,12 @@ class RoomLocalSyncWriter(
         when (type) {
             SyncEntityType.MEMBER -> dao.stampMemberHlc(pk, hlc)
             SyncEntityType.COACH_TASK -> dao.stampCoachTaskHlc(pk, hlc)
+            SyncEntityType.TRAINING_PROFILE -> dao.stampTrainingProfile(pk, hlc)
+            SyncEntityType.TRAINING_FEEDBACK -> dao.stampTrainingFeedback(pk, hlc)
+            SyncEntityType.TRAINING_WEEK -> dao.stampTrainingWeek(pk, hlc)
+            SyncEntityType.TRAINING_TASK_DETAIL -> dao.stampTrainingTask(pk, hlc)
+            SyncEntityType.TRAINING_TASK_SESSION -> dao.stampTrainingMatch(pk, hlc)
+            SyncEntityType.TRAINING_CHECKIN -> dao.stampTrainingCheckin(pk, hlc)
             else -> error("Local HLC stamp is not wired for ${type.tableName}")
         }
     }

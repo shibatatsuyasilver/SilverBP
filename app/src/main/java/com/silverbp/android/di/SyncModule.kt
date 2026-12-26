@@ -31,6 +31,7 @@ import com.silverbp.android.sync.MemberSyncMapper
 import com.silverbp.android.sync.RoutePointSyncMapper
 import com.silverbp.android.sync.RoomLocalSyncWriter
 import com.silverbp.android.sync.SyncCoordinator
+import com.silverbp.android.sync.TrainingSyncMappers
 import com.silverbp.android.sync.pairing.EncryptedPairingKeyStore
 import com.silverbp.android.sync.pairing.PairingKeyStore
 
@@ -67,6 +68,10 @@ internal class SyncModule(private val services: ServiceLocator) {
 
     val memberSyncMapper: MemberSyncMapper by SilverBpDatabase.generationLazy {
         MemberSyncMapper(database.memberDao(), database.syncDao())
+    }
+
+    val trainingSyncMappers: TrainingSyncMappers by SilverBpDatabase.generationLazy {
+        TrainingSyncMappers(database)
     }
 
     val glucoseReadingSyncMapper: GlucoseReadingSyncMapper by SilverBpDatabase.generationLazy {

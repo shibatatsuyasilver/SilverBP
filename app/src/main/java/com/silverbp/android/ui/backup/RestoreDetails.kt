@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import com.silverbp.android.R
 import com.silverbp.android.backup.MemberMapping
 import com.silverbp.android.backup.RestoreDecision
+import com.silverbp.android.backup.RestorePreview
 import com.silverbp.android.backup.RestoreSummary
 import com.silverbp.android.settings.PortableSettingsPolicy
 import com.silverbp.android.sync.engine.SyncEntityType
@@ -96,6 +97,20 @@ internal fun GrantImpact(count: Int) {
     } else {
         Text(stringResource(R.string.restore_no_grants), style = MaterialTheme.typography.bodyMedium)
     }
+}
+
+@Composable
+internal fun TrainingImpact(preview: RestorePreview) {
+    if (preview.trainingRemovals > 0) {
+        RestoreStatus(stringResource(R.string.restore_training_loss, preview.trainingRemovals), caution = true)
+    }
+    if (preview.trainingConflicts > 0) {
+        RestoreStatus(stringResource(R.string.restore_training_conflicts, preview.trainingConflicts), caution = true)
+    }
+    if (preview.unmatchedTrainingLinks > 0) {
+        RestoreStatus(stringResource(R.string.restore_training_unmatched, preview.unmatchedTrainingLinks), caution = true)
+    }
+    Text(stringResource(R.string.restore_training_consent), style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable
@@ -247,6 +262,12 @@ private fun typeLabel(type: SyncEntityType): Int = when (type) {
     SyncEntityType.STRENGTH_WORKOUT_SESSION -> R.string.restore_type_strength
     SyncEntityType.STRENGTH_WORKOUT_TEMPLATE -> R.string.restore_type_strength_template
     SyncEntityType.STRENGTH_WORKOUT_TEMPLATE_ITEM -> R.string.restore_type_strength_template_item
+    SyncEntityType.TRAINING_PROFILE -> R.string.restore_type_training_profile
+    SyncEntityType.TRAINING_FEEDBACK -> R.string.restore_type_training_feedback
+    SyncEntityType.TRAINING_WEEK -> R.string.restore_type_training_week
+    SyncEntityType.TRAINING_TASK_DETAIL -> R.string.restore_type_training_task
+    SyncEntityType.TRAINING_TASK_SESSION -> R.string.restore_type_training_match
+    SyncEntityType.TRAINING_CHECKIN -> R.string.restore_type_training_checkin
     SyncEntityType.SET_LOG -> R.string.restore_type_set
     SyncEntityType.BP_WORKOUT_ASSOCIATION -> R.string.restore_type_bp_workout
     SyncEntityType.FOOD_LOG -> R.string.restore_type_food

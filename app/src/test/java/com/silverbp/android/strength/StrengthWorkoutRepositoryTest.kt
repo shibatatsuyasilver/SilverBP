@@ -86,6 +86,9 @@ class StrengthWorkoutRepositoryTest {
     @Test
     fun delete_writes_session_and_set_log_tombstones() = runTest {
         val dao = FakeStrengthDao().apply {
+            feedbackIds += "strength:session-001"
+            feedbackIds += "cardio:session-001"
+            matchedIds += "strength:session-001"
             insertSession(StrengthWorkoutSessionEntity("session-001", 1L, 2L, "", null, 1L, 2L))
             insertSets(
                 listOf(
@@ -100,10 +103,15 @@ class StrengthWorkoutRepositoryTest {
 
         assertEquals(null, dao.sessionById("session-001"))
         assertTrue(dao.setsForSession("session-001").isEmpty())
+        assertEquals(setOf("cardio:session-001"), dao.feedbackIds)
+        assertTrue(dao.matchedIds.isEmpty())
+        assertEquals(setOf("strength:session-001"), dao.withdrawnCredits)
         assertEquals(
             setOf(
                 SyncEntityType.STRENGTH_WORKOUT_SESSION.tableName to "session-001",
                 SyncEntityType.SET_LOG.tableName to "set-001",
+                SyncEntityType.TRAINING_FEEDBACK.tableName to "strength:session-001",
+                SyncEntityType.TRAINING_TASK_SESSION.tableName to "strength:session-001",
             ),
             dao.tombstones.map { it.entityType to it.pk }.toSet(),
         )
@@ -155,6 +163,14 @@ class StrengthWorkoutRepositoryTest {
         private val sessions = mutableMapOf<String, StrengthWorkoutSessionEntity>()
         private val sets = mutableMapOf<String, SetLogEntity>()
         val tombstones = mutableListOf<TombstoneEntity>()
+        val feedbackIds = mutableSetOf<String>()
+        val matchedIds = mutableSetOf<String>()
+        val withdrawnCredits = mutableSetOf<String>()
+        override suspend fun deleteTrainingFeedback(id: String) = if (feedbackIds.remove(id)) 1 else 0
+        override suspend fun deleteTrainingMatch(id: String) = if (matchedIds.remove(id)) 1 else 0
+        override suspend fun clearTrainingCredit(id: String, hlc: String, now: Long) {
+            if (id in matchedIds) withdrawnCredits += id
+        }
         var singleReads = 0
         var batchReads = 0
         fun setById(id: String) = sets[id]

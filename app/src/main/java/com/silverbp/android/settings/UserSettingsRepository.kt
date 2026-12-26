@@ -60,6 +60,8 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
         val CHAT_INCLUDE_RECORDS = booleanPreferencesKey(PortableSettingsPolicy.CHAT_INCLUDE_RECORDS)
         val CHAT_HEALTH_POLICY = stringPreferencesKey(PortableSettingsPolicy.CHAT_HEALTH_POLICY)
         val COACH_HEALTH_POLICY = stringPreferencesKey(PortableSettingsPolicy.COACH_HEALTH_POLICY)
+        // Never in PortableSettingsPolicy, snapshotKv or the sync/backup stream.
+        val TRAINING_CLOUD_CONSENT = booleanPreferencesKey("training_cloud_consent")
         val ENABLE_COACH = booleanPreferencesKey("enable_coach")
         val REMINDER_ENABLED = booleanPreferencesKey("coach_reminder_enabled")
         val REMINDER_HOUR = intPreferencesKey("coach_reminder_hour")
@@ -138,6 +140,7 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
                 HealthContextScope.Coach, prefs[Keys.COACH_HEALTH_POLICY],
             ),
             enableCoach = prefs[Keys.ENABLE_COACH] ?: true,
+            trainingCloudConsent = prefs[Keys.TRAINING_CLOUD_CONSENT] ?: false,
             reminderEnabled = prefs[Keys.REMINDER_ENABLED] ?: true,
             reminderHour = prefs[Keys.REMINDER_HOUR] ?: 7,
             reminderMinute = prefs[Keys.REMINDER_MINUTE] ?: 0,
@@ -251,6 +254,10 @@ class UserSettingsRepository(private val context: Context) : EntitlementStore {
     /** Older callers only change Chat's master switch, preserving all other choices. */
     suspend fun setChatIncludeRecordsContext(v: Boolean) {
         context.dataStore.edit { it.writeChatPolicy(it.chatPolicy().copy(includeHealthContext = v)) }
+    }
+
+    suspend fun setTrainingCloudConsent(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.TRAINING_CLOUD_CONSENT] = enabled }
     }
 
     suspend fun setEnableCoach(v: Boolean) {
