@@ -144,6 +144,27 @@ interface DietDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entry: DietCheckEntity)
 
+    @Query("DELETE FROM diet_check WHERE dayStart = :dayStart AND sourceRaw = 'food'")
+    suspend fun deleteFoodForDay(dayStart: Long)
+
+    @Upsert
+    suspend fun upsertTombstone(tombstone: TombstoneEntity)
+
+    /** A food deletion may arrive at a peer before the old rollup itself. */
+    @Transaction
+    suspend fun clearFoodRollup(dayStart: Long, tombstone: TombstoneEntity?) {
+        val existing = forDay(dayStart)
+        if (existing != null && existing.sourceRaw != "food") return
+        deleteFoodForDay(dayStart)
+        if (tombstone != null) upsertTombstone(tombstone)
+    }
+
+    /** A peer's automatic rollup cannot replace an explicit diet entry. */
+    @Transaction
+    suspend fun upsertFoodRollup(entry: DietCheckEntity) {
+        if (forDay(entry.dayStart)?.sourceRaw != "manual") upsert(entry)
+    }
+
     @Query("SELECT * FROM diet_check WHERE dayStart = :dayStart")
     suspend fun forDay(dayStart: Long): DietCheckEntity?
 

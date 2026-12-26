@@ -34,6 +34,7 @@ import com.silverbp.android.health.HealthConnectGlucoseBridge
 import com.silverbp.android.health.HealthConnectWeightBridge
 import com.silverbp.android.health.HealthConnectBridge
 import com.silverbp.android.health.HealthConnectNutritionBridge
+import com.silverbp.android.nutrition.MealTemplateRepository
 import com.silverbp.android.nutrition.NutritionRepository
 import com.silverbp.android.recognition.ModelLoadStatus
 import com.silverbp.android.security.DbKeyStore
@@ -222,13 +223,19 @@ object ServiceLocator {
     val chatRepository: ChatRepository by SilverBpDatabase.generationLazy { ChatRepository(database.chatDao(), context.cacheDir) }
 
     val nutritionRepository: NutritionRepository by SilverBpDatabase.generationLazy {
+        val db = database
         NutritionRepository(
-            dao = database.foodLogDao(),
-            dietDao = database.dietDao(),
+            dao = db.foodLogDao(),
+            dietDao = db.dietDao(),
+            inTransaction = { block -> db.withGatedTransaction { block() } },
             healthConnect = healthConnectNutritionBridge,
             healthConnectEnabled = { userSettings.flow.first().enableHealthConnect },
             localSync = localSyncWriter,
         )
+    }
+
+    val mealTemplateRepository: MealTemplateRepository by lazy {
+        MealTemplateRepository(context.noBackupFilesDir.resolve("meal-templates.json"))
     }
 
     val userSettings: UserSettingsRepository by lazy { UserSettingsRepository(context) }

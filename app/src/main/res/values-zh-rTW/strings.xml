@@ -836,10 +836,10 @@
     <!-- Nutrition (飲食) -->
     <string name="tab_nutrition">飲食</string>
     <string name="nutrition_today_title">今日</string>
-    <string name="nutrition_sodium_summary">鈉 %1$d / %2$d mg</string>
+    <string name="nutrition_sodium_summary">鈉 %1$s / %2$d mg</string>
     <string name="nutrition_estimate_tag">估算值</string>
-    <string name="nutrition_calories_summary">熱量 %1$d kcal</string>
-    <string name="nutrition_macros_summary">蛋白 %1$dg · 碳水 %2$dg · 脂肪 %3$dg</string>
+    <string name="nutrition_calories_summary">熱量 %1$s kcal</string>
+    <string name="nutrition_macros_summary">蛋白 %1$sg · 碳水 %2$sg · 脂肪 %3$sg</string>
     <string name="nutrition_trend_title">近 7 日鈉攝取</string>
     <string name="nutrition_capture_button">拍照記錄一餐</string>
     <string name="nutrition_pick_gallery">相簿</string>
@@ -871,7 +871,7 @@
     <string name="nutrition_meal_label">餐別</string>
     <string name="nutrition_sodium_section">鈉 / 鹽分</string>
     <string name="nutrition_sodium_level">鈉含量等級</string>
-    <string name="nutrition_sodium_range">估算範圍 %1$d–%2$d mg</string>
+    <string name="nutrition_sodium_range">鈉估算範圍 %1$s–%2$s mg</string>
     <string name="nutrition_sodium_mg_label">鈉 (mg)</string>
     <string name="nutrition_sodium_photo_note">照片難以準確估算鈉;包裝食品請改用掃條碼取得標示值。</string>
     <string name="nutrition_macros_section">其他營養</string>
@@ -934,5 +934,5 @@
     <string name="coach_regenerate_report">重新產生本週報告</string>
     <string name="coach_toggle_feedback">顯示或隱藏教練回饋</string>
     <string name="coach_task_options">任務選項</string>
-    <string name="nutrition_sodium_day">%1$s · %2$d 毫克</string>
+    <string name="nutrition_sodium_day">%1$s · %2$s 毫克</string>
 </resources>

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="quick_meal_title">Quick log / Copy meal</string>
+    <string name="quick_copy">Copy</string>
+    <string name="quick_favorite">Favorite</string>
+    <string name="quick_unfavorite">Unfavorite</string>
+    <string name="quick_favorites">Favorites</string>
+    <string name="quick_yesterday">Yesterday</string>
+    <string name="quick_recent">Recent</string>
+    <string name="quick_log">Quick log</string>
+    <string name="quick_copy_today">Copy to today</string>
+    <string name="quick_favorites_empty">Tap Favorite on a logged meal to reuse it here.</string>
+    <string name="quick_yesterday_empty">No meals logged yesterday.</string>
+    <string name="quick_recent_empty">No matching meals.</string>
+    <string name="quick_search">Find a meal or food</string>
+    <string name="quick_all_dates">All dates</string>
+    <string name="quick_last_month">Last 30 days</string>
+    <string name="quick_rename">Rename</string>
+    <string name="quick_name">Favorite name</string>
+    <string name="quick_delete_title">Remove from favorites?</string>
+    <string name="quick_delete_body">Your meal logs will stay unchanged.</string>
+    <string name="quick_edit_title">Adjust new meal</string>
+    <string name="quick_back">Back to meals</string>
+    <string name="quick_reference">Original meal</string>
+    <string name="quick_meal_when">%1$s · %2$s</string>
+    <string name="quick_estimates">%1$s kcal · Sodium %2$s mg</string>
+    <string name="quick_portion">Portion</string>
+    <string name="quick_factor">%1$s×</string>
+    <string name="quick_custom">Custom multiplier</string>
+    <string name="quick_multiplier_error">Use a positive number such as 1.25. Check that the amounts are in range.</string>
+    <string name="quick_date_time">Date and time</string>
+    <string name="quick_adjust_estimates">Edit nutrition and note</string>
+    <string name="quick_blank_hint">Leave unknown amounts blank. Enter 0 for zero. Edits stay fixed when you change the portion.</string>
+    <string name="quick_unknown">Unknown</string>
+    <string name="quick_sodium_unknown">Sodium unknown</string>
+    <string name="quick_dash">—</string>
+    <string name="quick_known_only">Totals include only known amounts. A dash means unknown.</string>
+    <string name="quick_amount_error">Enter 0 or more without thousands separators, or leave blank.</string>
+    <string name="quick_save_favorite">Also save as a favorite</string>
+    <string name="quick_save">Save new meal</string>
+    <string name="quick_saved">New meal saved</string>
+    <string name="quick_favorites_error">Could not access favorites. Please try again.</string>
+    <string name="quick_history_error">Could not load meals. Please try again.</string>
+    <string name="quick_save_error">Could not save this meal. Please try again.</string>
+    <string name="quick_saved_favorites_error">Meal saved. Could not update favorites.</string>
+</resources>

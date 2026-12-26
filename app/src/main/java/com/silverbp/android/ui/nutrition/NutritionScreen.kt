@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -42,6 +43,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -98,8 +100,11 @@ fun NutritionScreen(
     onOpenConfirmEdit: (String) -> Unit,
     onOpenBarcode: () -> Unit,
     vm: NutritionViewModel = viewModel(),
+    copyVm: MealCopyViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val copyState by copyVm.state.collectAsStateWithLifecycle()
+    val favorites by copyVm.favorites.collectAsStateWithLifecycle(initialValue = emptyList())
     val capture by vm.capturePhase.collectAsStateWithLifecycle()
     val readiness by vm.readiness.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -140,6 +145,18 @@ fun NutritionScreen(
         }
     }
 
+    if (copyState.open) {
+        QuickMealSheet(copyState, favorites, copyVm)
+    } else {
+        copyState.notice?.let { notice ->
+            val message = stringResource(notice)
+            LaunchedEffect(notice, message) {
+                snackbarHostState.showSnackbar(message)
+                copyVm.noticeShown()
+            }
+        }
+    }
+
     Scaffold(
         topBar = {
             AppTopBar(title = stringResource(R.string.tab_nutrition))
@@ -154,6 +171,13 @@ fun NutritionScreen(
                     .padding(AppSpacing.tabContentPadding),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
             ) {
+                ExpressivePrimaryButton(
+                    text = stringResource(R.string.quick_meal_title),
+                    onClick = copyVm::browse,
+                    enabled = !copyState.busy,
+                    icon = Icons.Filled.Bolt,
+                    fillWidth = true,
+                )
                 DailySummaryCard(state)
                 SodiumTrendCard(state)
 
@@ -251,6 +275,7 @@ fun NutritionScreen(
                     state.recent.take(20).forEachIndexed { idx, log ->
                         if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         MealRow(log) { onOpenConfirmEdit(log.id.toString()) }
+                        MealActions(log, favorites, copyVm, enabled = !copyState.busy)
                     }
                 }
             }
@@ -431,22 +456,24 @@ private fun DailySummaryCard(state: NutritionUiState) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AppSpacing.cardPadding),
         ) {
-            GoalRing(
-                ratio = if (state.sodiumTargetMg > 0) (state.todaySodiumMg / state.sodiumTargetMg).toFloat() else 0f,
-                icon = Icons.Filled.Restaurant,
-                sizeDp = 76,
-            )
+            if (state.todaySodiumMg != null && state.sodiumTargetMg > 0) {
+                GoalRing(
+                    ratio = (state.todaySodiumMg / state.sodiumTargetMg).toFloat(),
+                    icon = Icons.Filled.Restaurant,
+                    sizeDp = 76,
+                )
+            }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.tight)) {
                 Text(
                     stringResource(
                         R.string.nutrition_sodium_summary,
-                        state.todaySodiumMg.toInt(),
+                        nutritionNumber(state.todaySodiumMg),
                         state.sodiumTargetMg,
                     ),
                     style = MaterialTheme.typography.titleLarge,
                 )
                 Text(
-                    stringResource(R.string.nutrition_calories_summary, state.todayCalories.toInt()),
+                    stringResource(R.string.nutrition_calories_summary, nutritionNumber(state.todayCalories)),
                     style = MaterialTheme.typography.bodyLarge,
                 )
             }
@@ -455,15 +482,25 @@ private fun DailySummaryCard(state: NutritionUiState) {
         Text(
             stringResource(
                 R.string.nutrition_macros_summary,
-                state.todayProteinG.toInt(),
-                state.todayCarbsG.toInt(),
-                state.todayFatG.toInt(),
+                nutritionNumber(state.todayProteinG),
+                nutritionNumber(state.todayCarbsG),
+                nutritionNumber(state.todayFatG),
             ),
             modifier = Modifier.fillMaxWidth(),
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (state.today.any {
+                it.sodiumMg == null || it.calories == null || it.proteinG == null || it.carbsG == null || it.fatG == null
+            }
+        ) {
+            Text(
+                stringResource(R.string.quick_known_only),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.caution,
+            )
+        }
     }
 }
 
@@ -475,7 +512,7 @@ private fun SodiumTrendCard(state: NutritionUiState) {
     // Locale.getDefault() returns the device locale here and would render the
     // weekday labels in Chinese even when English is selected.
     val locale = LocalConfiguration.current.locales[0]
-    val scaleMax = maxOf(state.sodiumTargetMg.toDouble(), days.maxOf { it.sodiumMg }).coerceAtLeast(1.0)
+    val scaleMax = (days.mapNotNull { it.sodiumMg } + state.sodiumTargetMg.toDouble()).max().coerceAtLeast(1.0)
     StandardCard(title = stringResource(R.string.nutrition_trend_title)) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 84.dp),
@@ -483,45 +520,21 @@ private fun SodiumTrendCard(state: NutritionUiState) {
             horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight),
         ) {
             days.forEachIndexed { index, d ->
-                val frac = (d.sodiumMg / scaleMax).coerceIn(0.0, 1.0)
-                val overTarget = d.sodiumMg > state.sodiumTargetMg
-                val barColor = when {
-                    overTarget -> LocalSilverBpColors.current.danger
-                    index == days.lastIndex -> MaterialTheme.colorScheme.primary
-                    else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.74f)
-                }
-                val hatch = LocalSilverBpColors.current.dangerContainer
                 val dayLabel = stringResource(
                     R.string.nutrition_sodium_day,
                     d.date.dayOfWeek.getDisplayName(TextStyle.FULL, locale),
-                    d.sodiumMg.toInt(),
+                    nutritionNumber(d.sodiumMg),
                 )
                 Column(
                     modifier = Modifier.weight(1f).clearAndSetSemantics { contentDescription = dayLabel },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(23.dp)
-                            .height((4 + (52 * frac)).dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(barColor)
-                            .drawBehind {
-                                if (overTarget) {
-                                    var x = -size.height
-                                    while (x < size.width) {
-                                        drawLine(
-                                            color = hatch,
-                                            start = Offset(x, size.height),
-                                            end = Offset(x + size.height, 0f),
-                                            strokeWidth = 2.dp.toPx(),
-                                        )
-                                        x += 8.dp.toPx()
-                                    }
-                                }
-                            },
-                    )
+                    if (d.sodiumMg == null) {
+                        Text(stringResource(R.string.quick_dash), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        SodiumBar(d.sodiumMg, scaleMax, state.sodiumTargetMg, index == days.lastIndex)
+                    }
                     Text(
                         d.date.dayOfWeek.getDisplayName(TextStyle.NARROW, locale),
                         style = MaterialTheme.typography.labelMedium,
@@ -531,6 +544,39 @@ private fun SodiumTrendCard(state: NutritionUiState) {
             }
         }
     }
+}
+
+@Composable
+private fun SodiumBar(sodiumMg: Double, scaleMax: Double, target: Int, today: Boolean) {
+    val frac = (sodiumMg / scaleMax).coerceIn(0.0, 1.0)
+    val overTarget = sodiumMg > target
+    val barColor = when {
+        overTarget -> LocalSilverBpColors.current.danger
+        today -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.74f)
+    }
+    val hatch = LocalSilverBpColors.current.dangerContainer
+    Box(
+        modifier = Modifier
+            .width(23.dp)
+            .height((4 + (52 * frac)).dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(barColor)
+            .drawBehind {
+                if (overTarget) {
+                    var x = -size.height
+                    while (x < size.width) {
+                        drawLine(
+                            color = hatch,
+                            start = Offset(x, size.height),
+                            end = Offset(x + size.height, 0f),
+                            strokeWidth = 2.dp.toPx(),
+                        )
+                        x += 8.dp.toPx()
+                    }
+                }
+            },
+    )
 }
 
 @Composable
@@ -571,33 +617,39 @@ private fun MealRow(log: FoodLog, onClick: () -> Unit) {
             )
         }
         Column(horizontalAlignment = Alignment.End) {
-            log.calories?.let {
+            Text(
+                stringResource(R.string.nutrition_calories_summary, nutritionNumber(log.calories)),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            if (log.sodiumMg == null) {
                 Text(
-                    stringResource(R.string.nutrition_kcal_short, it.toInt()),
-                    style = MaterialTheme.typography.titleSmall,
+                    stringResource(R.string.quick_sodium_unknown),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                ReadingStatusLabel(
+                    text = stringResource(sodiumLevelLabel(log.sodiumLevel)),
+                    status = when (log.sodiumLevel) {
+                        SodiumLevel.Low -> ReadingStatus.Normal
+                        SodiumLevel.Mid -> ReadingStatus.Caution
+                        SodiumLevel.High -> ReadingStatus.High
+                    },
+                    pill = true,
                 )
             }
-            ReadingStatusLabel(
-                text = stringResource(sodiumLevelLabel(log.sodiumLevel)),
-                status = when (log.sodiumLevel) {
-                    SodiumLevel.Low -> ReadingStatus.Normal
-                    SodiumLevel.Mid -> ReadingStatus.Caution
-                    SodiumLevel.High -> ReadingStatus.High
-                },
-                pill = true,
-            )
         }
     }
 }
 
-private fun mealTypeLabel(mt: MealType): Int = when (mt) {
+internal fun mealTypeLabel(mt: MealType): Int = when (mt) {
     MealType.Breakfast -> R.string.nutrition_meal_breakfast
     MealType.Lunch -> R.string.nutrition_meal_lunch
     MealType.Dinner -> R.string.nutrition_meal_dinner
     MealType.Snack -> R.string.nutrition_meal_snack
 }
 
-private fun sodiumLevelLabel(lvl: SodiumLevel): Int = when (lvl) {
+internal fun sodiumLevelLabel(lvl: SodiumLevel): Int = when (lvl) {
     SodiumLevel.Low -> R.string.nutrition_sodium_low
     SodiumLevel.Mid -> R.string.nutrition_sodium_mid
     SodiumLevel.High -> R.string.nutrition_sodium_high

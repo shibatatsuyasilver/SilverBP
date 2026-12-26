@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.nutrition.FoodItem
 import com.silverbp.android.nutrition.FoodLog
+import com.silverbp.android.nutrition.MealTemplateRepository
 import com.silverbp.android.nutrition.NutrimentBasis
 import com.silverbp.android.nutrition.NutritionDatabase
 import com.silverbp.android.nutrition.NutritionInputMethod
@@ -30,6 +31,7 @@ import java.util.UUID
  */
 class NutritionConfirmViewModel(
     private val repo: NutritionRepository = ServiceLocator.nutritionRepository,
+    private val templates: MealTemplateRepository = ServiceLocator.mealTemplateRepository,
 ) : ViewModel() {
 
     private val _draft = MutableStateFlow<FoodLog?>(null)
@@ -49,6 +51,10 @@ class NutritionConfirmViewModel(
     /** Set when an edit id is requested but no row exists; the screen dismisses. */
     private val _notFound = MutableStateFlow(false)
     val notFound: StateFlow<Boolean> = _notFound.asStateFlow()
+
+    val saveAsFavorite = MutableStateFlow(false)
+    var favoriteFailed = false
+        private set
 
     private var initialized = false
 
@@ -80,8 +86,7 @@ class NutritionConfirmViewModel(
         val d = _draft.value ?: return
         if (!_isSaving.compareAndSet(false, true)) return
         viewModelScope.launch {
-            repo.upsert(d)
-            onSaved()
+            saveLog(d, onSaved)
         }.invokeOnCompletion { _isSaving.value = false }
     }
 
@@ -158,8 +163,7 @@ class NutritionConfirmViewModel(
                 confidence = meal.overallConfidence ?: 0.5,
                 analysisBackend = meal.backendTag,
             )
-            repo.upsert(log)
-            onSaved()
+            saveLog(log, onSaved)
         }.invokeOnCompletion { _isSaving.value = false }
     }
 
@@ -188,7 +192,12 @@ class NutritionConfirmViewModel(
             confidence = meal.overallConfidence ?: 0.5,
             analysisBackend = meal.backendTag,
         )
+        saveLog(log, onSaved)
+    }
+
+    private suspend fun saveLog(log: FoodLog, onSaved: () -> Unit) {
         repo.upsert(log)
+        favoriteFailed = !templates.updateAfterLog(log, saveAsFavorite.value)
         onSaved()
     }
 }

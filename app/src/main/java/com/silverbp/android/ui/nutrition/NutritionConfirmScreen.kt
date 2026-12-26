@@ -1,5 +1,7 @@
 package com.silverbp.android.ui.nutrition
 
+import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -44,7 +45,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -55,7 +55,11 @@ import com.silverbp.android.nutrition.NutrimentBasis
 import com.silverbp.android.nutrition.NutritionDatabase
 import com.silverbp.android.nutrition.Portion
 import com.silverbp.android.nutrition.SodiumLevel
+import com.silverbp.android.nutrition.SodiumSource
 import com.silverbp.android.nutrition.compute
+import com.silverbp.android.nutrition.hasValidNutrition
+import com.silverbp.android.nutrition.isValidNutritionInput
+import com.silverbp.android.nutrition.nutritionAmount
 import com.silverbp.android.recognition.ExtractedFoodItem
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressiveFilterChip
@@ -75,11 +79,18 @@ fun NutritionConfirmScreen(
 ) {
     LaunchedEffect(idArg) { vm.init(idArg) }
     val meal by vm.meal.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val finish = {
+        if (vm.favoriteFailed) {
+            Toast.makeText(context, R.string.quick_saved_favorites_error, Toast.LENGTH_LONG).show()
+        }
+        onSaved()
+    }
     val m = meal
     if (m != null) {
-        RecognizedMealContent(meal = m, onSaved = onSaved, onCancel = onCancel, vm = vm)
+        RecognizedMealContent(meal = m, onSaved = finish, onCancel = onCancel, vm = vm)
     } else {
-        FlatConfirmContent(idArg = idArg, onSaved = onSaved, onCancel = onCancel, vm = vm)
+        FlatConfirmContent(idArg = idArg, onSaved = finish, onCancel = onCancel, vm = vm)
     }
 }
 
@@ -97,6 +108,7 @@ private fun RecognizedMealContent(
 ) {
     val context = LocalContext.current
     val isSaving by vm.isSaving.collectAsStateWithLifecycle()
+    val favorite by vm.saveAsFavorite.collectAsStateWithLifecycle()
     val portions = remember { mutableStateMapOf<Int, Portion>() }
     // idx -> excluded? Lets the user drop a wrong/duplicate recognition (e.g. a
     // phantom second rice or a misidentified side) so it stops inflating the meal
@@ -111,10 +123,12 @@ private fun RecognizedMealContent(
     // so Save stays enabled even when nothing matched — that path logs a
     // description-only fallback rather than appearing to save nothing.
     var kcal = 0.0; var sodLo = 0.0; var sodHi = 0.0; var included = 0
+    var matched = false
     meal.items.forEachIndexed { idx, ex ->
         if (isExcluded(idx)) return@forEachIndexed
         included++
         val rec = NutritionDatabase.match(ex.name, ex.nameEn) ?: return@forEachIndexed
+        matched = true
         val c = rec.compute(portionFor(idx, ex))
         kcal += c.kcal; sodLo += c.sodiumLowMg; sodHi += c.sodiumHighMg
     }
@@ -194,13 +208,17 @@ private fun RecognizedMealContent(
                     verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
                 ) {
                     Text(
-                        stringResource(R.string.nutrition_kcal_short, kcal.roundToInt()),
+                        stringResource(R.string.nutrition_calories_summary, nutritionNumber(kcal.takeIf { matched })),
                         modifier = Modifier.padding(end = AppSpacing.itemGap),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                     Text(
-                        stringResource(R.string.nutrition_sodium_approx_range, sodLo.roundToInt(), sodHi.roundToInt()),
+                        if (matched) {
+                            stringResource(R.string.nutrition_sodium_approx_range, sodLo.roundToInt(), sodHi.roundToInt())
+                        } else {
+                            stringResource(R.string.quick_sodium_unknown)
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
@@ -217,6 +235,8 @@ private fun RecognizedMealContent(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+
+            SaveFavoriteToggle(favorite) { vm.saveAsFavorite.value = it }
 
             // Prominent primary save — the Expressive CTA mirrors the TopAppBar
             // save action (same saveMeal call), giving a big, obvious confirmation
@@ -365,10 +385,15 @@ private fun FlatConfirmContent(
     val draft by vm.draft.collectAsStateWithLifecycle()
     val barcodeBasis by vm.barcodeBasis.collectAsStateWithLifecycle()
     val isSaving by vm.isSaving.collectAsStateWithLifecycle()
+    val favorite by vm.saveAsFavorite.collectAsStateWithLifecycle()
     val notFound by vm.notFound.collectAsStateWithLifecycle()
     // Editing an id that no longer exists: dismiss instead of saving a blank row.
     LaunchedEffect(notFound) { if (notFound) onCancel() }
     val isEditing = idArg != null
+    val inputs = remember { mutableStateMapOf<Int, String>() }
+    val canSave = !isSaving && inputs.values.all(::isValidNutritionInput) && draft?.let {
+        it.description.isNotBlank() && it.hasValidNutrition()
+    } == true
     var showDelete by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
@@ -393,7 +418,7 @@ private fun FlatConfirmContent(
                         }
                     }
                     TextButton(
-                        enabled = draft?.description?.isNotBlank() == true && !isSaving,
+                        enabled = canSave,
                         onClick = { vm.save(onSaved) },
                     ) {
                         Text(stringResource(R.string.save), fontWeight = FontWeight.SemiBold)
@@ -490,22 +515,18 @@ private fun FlatConfirmContent(
                         )
                     }
                 }
-                if (d.sodiumMgLow != null && d.sodiumMgHigh != null) {
-                    Text(
-                        stringResource(
-                            R.string.nutrition_sodium_range,
-                            d.sodiumMgLow!!.toInt(),
-                            d.sodiumMgHigh!!.toInt(),
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                SodiumRange(d.sodiumMgLow, d.sodiumMgHigh)
+                NumberFieldD(R.string.nutrition_sodium_mg_label, d.sodiumMg, inputs) { value ->
+                    vm.update {
+                        it.copy(
+                            sodiumMg = value,
+                            sodiumMgLow = null,
+                            sodiumMgHigh = null,
+                            sodiumSource = SodiumSource.Manual,
+                            sodiumLevel = SodiumLevel.forMealMg(value),
+                        )
+                    }
                 }
-                NumberFieldD(
-                    label = stringResource(R.string.nutrition_sodium_mg_label),
-                    value = d.sodiumMg,
-                    onChange = { v -> vm.update { it.copy(sodiumMg = v) } },
-                )
                 Text(
                     stringResource(R.string.nutrition_sodium_photo_note),
                     style = MaterialTheme.typography.bodySmall,
@@ -517,12 +538,12 @@ private fun FlatConfirmContent(
                 title = stringResource(R.string.nutrition_macros_section),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
             ) {
-                NumberFieldD(stringResource(R.string.nutrition_calories_label), d.calories) { v -> vm.update { it.copy(calories = v) } }
-                NumberFieldD(stringResource(R.string.nutrition_protein_label), d.proteinG) { v -> vm.update { it.copy(proteinG = v) } }
-                NumberFieldD(stringResource(R.string.nutrition_carbs_label), d.carbsG) { v -> vm.update { it.copy(carbsG = v) } }
-                NumberFieldD(stringResource(R.string.nutrition_fat_label), d.fatG) { v -> vm.update { it.copy(fatG = v) } }
-                NumberFieldD(stringResource(R.string.nutrition_sugar_label), d.sugarG) { v -> vm.update { it.copy(sugarG = v) } }
-                NumberFieldD(stringResource(R.string.nutrition_fiber_label), d.fiberG) { v -> vm.update { it.copy(fiberG = v) } }
+                NumberFieldD(R.string.nutrition_calories_label, d.calories, inputs) { v -> vm.update { it.copy(calories = v) } }
+                NumberFieldD(R.string.nutrition_protein_label, d.proteinG, inputs) { v -> vm.update { it.copy(proteinG = v) } }
+                NumberFieldD(R.string.nutrition_carbs_label, d.carbsG, inputs) { v -> vm.update { it.copy(carbsG = v) } }
+                NumberFieldD(R.string.nutrition_fat_label, d.fatG, inputs) { v -> vm.update { it.copy(fatG = v) } }
+                NumberFieldD(R.string.nutrition_sugar_label, d.sugarG, inputs) { v -> vm.update { it.copy(sugarG = v) } }
+                NumberFieldD(R.string.nutrition_fiber_label, d.fiberG, inputs) { v -> vm.update { it.copy(fiberG = v) } }
             }
 
             StandardCard {
@@ -541,13 +562,15 @@ private fun FlatConfirmContent(
                 )
             }
 
+            if (!isEditing) SaveFavoriteToggle(favorite) { vm.saveAsFavorite.value = it }
+
             // Prominent primary save — the Expressive CTA mirrors the TopAppBar
             // save action (same vm.save call) for a big, obvious confirmation
             // target at the end of the form.
             ExpressivePrimaryButton(
                 text = stringResource(R.string.save),
                 onClick = { vm.save(onSaved) },
-                enabled = d.description.isNotBlank() && !isSaving,
+                enabled = canSave,
                 icon = Icons.Filled.Check,
                 fillWidth = true,
             )
@@ -574,36 +597,18 @@ private fun FlatConfirmContent(
 }
 
 @Composable
-private fun NumberFieldD(label: String, value: Double?, onChange: (Double?) -> Unit) {
-    // Local text state is authoritative while editing so intermediate input
-    // (e.g. "1." mid-decimal) isn't reformatted out from under the cursor.
-    var text by remember { mutableStateOf(value?.let { formatNum(it) } ?: "") }
-    OutlinedTextField(
-        value = text,
-        onValueChange = { s ->
-            text = s
-            val clean = s.trim()
-            onChange(if (clean.isEmpty()) null else clean.toDoubleOrNull())
-        },
-        label = { Text(label) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        modifier = Modifier.fillMaxWidth(),
-    )
+private fun NumberFieldD(
+    @StringRes label: Int,
+    value: Double?,
+    inputs: MutableMap<Int, String>,
+    onChange: (Double?) -> Unit,
+) {
+    // Retain intermediate input (e.g. "1.") and block both save buttons on errors.
+    NutritionNumberField(label, inputs[label] ?: value?.let(::formatNum).orEmpty()) { text ->
+        inputs[label] = text
+        if (isValidNutritionInput(text)) onChange(text.nutritionAmount())
+    }
 }
 
 private fun formatNum(v: Double): String =
     if (v == v.toLong().toDouble()) v.toLong().toString() else v.toString()
-
-private fun mealTypeLabel(mt: MealType): Int = when (mt) {
-    MealType.Breakfast -> R.string.nutrition_meal_breakfast
-    MealType.Lunch -> R.string.nutrition_meal_lunch
-    MealType.Dinner -> R.string.nutrition_meal_dinner
-    MealType.Snack -> R.string.nutrition_meal_snack
-}
-
-private fun sodiumLevelLabel(lvl: SodiumLevel): Int = when (lvl) {
-    SodiumLevel.Low -> R.string.nutrition_sodium_low
-    SodiumLevel.Mid -> R.string.nutrition_sodium_mid
-    SodiumLevel.High -> R.string.nutrition_sodium_high
-}

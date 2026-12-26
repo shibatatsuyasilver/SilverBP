@@ -838,10 +838,10 @@
     <!-- Nutrition -->
     <string name="tab_nutrition">Nutrition</string>
     <string name="nutrition_today_title">Today</string>
-    <string name="nutrition_sodium_summary">Sodium %1$d / %2$d mg</string>
+    <string name="nutrition_sodium_summary">Sodium %1$s / %2$d mg</string>
     <string name="nutrition_estimate_tag">estimate</string>
-    <string name="nutrition_calories_summary">%1$d kcal</string>
-    <string name="nutrition_macros_summary">Protein %1$dg · Carb %2$dg · Fat %3$dg</string>
+    <string name="nutrition_calories_summary">%1$s kcal</string>
+    <string name="nutrition_macros_summary">Protein %1$sg · Carb %2$sg · Fat %3$sg</string>
     <string name="nutrition_trend_title">Sodium · last 7 days</string>
     <string name="nutrition_capture_button">Photograph a meal</string>
     <string name="nutrition_pick_gallery">Gallery</string>
@@ -873,7 +873,7 @@
     <string name="nutrition_meal_label">Meal</string>
     <string name="nutrition_sodium_section">Sodium</string>
     <string name="nutrition_sodium_level">Sodium level</string>
-    <string name="nutrition_sodium_range">Estimated %1$d–%2$d mg</string>
+    <string name="nutrition_sodium_range">Estimated sodium %1$s–%2$s mg</string>
     <string name="nutrition_sodium_mg_label">Sodium (mg)</string>
     <string name="nutrition_sodium_photo_note">Sodium is hard to gauge from a photo; scan a barcode for packaged foods.</string>
     <string name="nutrition_macros_section">Other nutrients</string>
@@ -936,5 +936,5 @@
     <string name="coach_regenerate_report">Regenerate weekly report</string>
     <string name="coach_toggle_feedback">Show or hide coach feedback</string>
     <string name="coach_task_options">Task options</string>
-    <string name="nutrition_sodium_day">%1$s · %2$d mg</string>
+    <string name="nutrition_sodium_day">%1$s · %2$s mg</string>
 </resources>

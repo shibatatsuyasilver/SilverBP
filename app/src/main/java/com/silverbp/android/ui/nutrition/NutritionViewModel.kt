@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.silverbp.android.core.time.localDayFlow
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.nutrition.FoodLog
 import com.silverbp.android.nutrition.NutritionInputMethod
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,18 +40,18 @@ import java.time.ZoneId
 import java.util.UUID
 
 /** One day's summed sodium estimate, for the 7-day trend. */
-data class DaySodium(val date: LocalDate, val sodiumMg: Double)
+data class DaySodium(val date: LocalDate, val sodiumMg: Double?)
 
 data class NutritionUiState(
     val recent: List<FoodLog> = emptyList(),
     val today: List<FoodLog> = emptyList(),
-    val todayCalories: Double = 0.0,
-    val todaySodiumMg: Double = 0.0,
-    val todaySodiumLow: Double = 0.0,
-    val todaySodiumHigh: Double = 0.0,
-    val todayProteinG: Double = 0.0,
-    val todayCarbsG: Double = 0.0,
-    val todayFatG: Double = 0.0,
+    val todayCalories: Double? = null,
+    val todaySodiumMg: Double? = null,
+    val todaySodiumLow: Double? = null,
+    val todaySodiumHigh: Double? = null,
+    val todayProteinG: Double? = null,
+    val todayCarbsG: Double? = null,
+    val todayFatG: Double? = null,
     val sodiumTargetMg: Int = 2000,
     val last7DaysSodium: List<DaySodium> = emptyList(),
     val isLoading: Boolean = true,
@@ -85,25 +87,11 @@ class NutritionViewModel(
     val state: StateFlow<NutritionUiState> = combine(
         repo.observeAll(),
         settings.flow,
-    ) { all, user ->
-        val zone = ZoneId.systemDefault()
-        val todayStart = LocalDate.now(zone).atStartOfDay(zone).toInstant()
-        val today = all.filter { !it.timestamp.isBefore(todayStart) }
-        NutritionUiState(
-            recent = all,
-            today = today,
-            todayCalories = today.sumOf { it.calories ?: 0.0 },
-            todaySodiumMg = today.sumOf { it.sodiumMg ?: 0.0 },
-            todaySodiumLow = today.sumOf { it.sodiumMgLow ?: it.sodiumMg ?: 0.0 },
-            todaySodiumHigh = today.sumOf { it.sodiumMgHigh ?: it.sodiumMg ?: 0.0 },
-            todayProteinG = today.sumOf { it.proteinG ?: 0.0 },
-            todayCarbsG = today.sumOf { it.carbsG ?: 0.0 },
-            todayFatG = today.sumOf { it.fatG ?: 0.0 },
-            sodiumTargetMg = user.dailySodiumTargetMg,
-            last7DaysSodium = last7Days(all, zone),
-            isLoading = false,
-        )
+        localDayFlow(),
+    ) { all, user, today ->
+        nutritionSummary(all, user.dailySodiumTargetMg, today = today)
     }
+        .flowOn(Dispatchers.Default)
         .catch { emit(NutritionUiState(isLoading = false)) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NutritionUiState())
 
@@ -213,19 +201,41 @@ class NutritionViewModel(
         return Bitmap.createScaledBitmap(src, (src.width * scale).toInt(), (src.height * scale).toInt(), true)
     }
 
-    private fun last7Days(all: List<FoodLog>, zone: ZoneId): List<DaySodium> {
-        val today = LocalDate.now(zone)
-        return (6 downTo 0).map { offset ->
-            val day = today.minusDays(offset.toLong())
-            val start = day.atStartOfDay(zone).toInstant()
-            val end = day.plusDays(1).atStartOfDay(zone).toInstant()
-            val sum = all.filter { !it.timestamp.isBefore(start) && it.timestamp.isBefore(end) }
-                .sumOf { it.sodiumMg ?: 0.0 }
-            DaySodium(day, sum)
-        }
-    }
-
     private companion object {
         const val MAX_DIM = 1024
     }
+}
+
+/** Only a recorded zero contributes zero. No known amounts means no total. */
+private inline fun List<FoodLog>.knownSum(amount: (FoodLog) -> Double?): Double? =
+    mapNotNull(amount).reduceOrNull(Double::plus)
+
+internal fun nutritionSummary(
+    all: List<FoodLog>,
+    sodiumTargetMg: Int,
+    zone: ZoneId = ZoneId.systemDefault(),
+    today: LocalDate = LocalDate.now(zone),
+): NutritionUiState {
+    val start = today.minusDays(6).atStartOfDay(zone).toInstant()
+    val end = today.plusDays(1).atStartOfDay(zone).toInstant()
+    val days = all.filter { it.timestamp >= start && it.timestamp < end }
+        .groupBy { it.timestamp.atZone(zone).toLocalDate() }
+    val meals = days[today].orEmpty()
+    return NutritionUiState(
+        recent = all,
+        today = meals,
+        todayCalories = meals.knownSum { it.calories },
+        todaySodiumMg = meals.knownSum { it.sodiumMg },
+        todaySodiumLow = meals.knownSum { it.sodiumMgLow },
+        todaySodiumHigh = meals.knownSum { it.sodiumMgHigh },
+        todayProteinG = meals.knownSum { it.proteinG },
+        todayCarbsG = meals.knownSum { it.carbsG },
+        todayFatG = meals.knownSum { it.fatG },
+        sodiumTargetMg = sodiumTargetMg,
+        last7DaysSodium = (6 downTo 0).map { offset ->
+            val day = today.minusDays(offset.toLong())
+            DaySodium(day, days[day].orEmpty().knownSum { it.sodiumMg })
+        },
+        isLoading = false,
+    )
 }

@@ -780,8 +780,15 @@ class DietCheckSyncMapper(
 
     override suspend fun apply(record: SyncRecord) {
         require(record.type == SyncEntityType.DIET_CHECK)
-        if (record.isTombstone) return
         val dayStart = record.pk.toLongOrNull() ?: return
+        if (dayStart.toString() != record.pk) return
+        if (record.isTombstone) {
+            dao.clearFoodRollup(
+                dayStart,
+                TombstoneEntity(record.type.tableName, record.pk, record.hlc.packed, requireNotNull(record.deletedAt)),
+            )
+            return
+        }
         val p = record.payload
         val entity = DietCheckEntity(
             dayStart = dayStart,
@@ -791,6 +798,6 @@ class DietCheckSyncMapper(
             updatedAt = (p[4] as? SyncValue.Int64)?.value ?: 0L,
             hlcUpdatedAt = record.hlc.packed,
         )
-        dao.upsert(entity)
+        if (entity.sourceRaw == "food") dao.upsertFoodRollup(entity) else dao.upsert(entity)
     }
 }

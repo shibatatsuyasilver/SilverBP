@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="quick_meal_title">快速登錄 / 複製餐食</string>
+    <string name="quick_copy">複製</string>
+    <string name="quick_favorite">收藏</string>
+    <string name="quick_unfavorite">取消收藏</string>
+    <string name="quick_favorites">常用餐點</string>
+    <string name="quick_yesterday">昨日餐食</string>
+    <string name="quick_recent">近期餐食</string>
+    <string name="quick_log">快速登錄</string>
+    <string name="quick_copy_today">複製到今天</string>
+    <string name="quick_favorites_empty">在餐食紀錄按「收藏」，下次就能在這裡快速登錄。</string>
+    <string name="quick_yesterday_empty">昨天沒有餐食紀錄。</string>
+    <string name="quick_recent_empty">沒有符合的餐食紀錄。</string>
+    <string name="quick_search">搜尋餐點或食物</string>
+    <string name="quick_all_dates">所有日期</string>
+    <string name="quick_last_month">近 30 天</string>
+    <string name="quick_rename">重新命名</string>
+    <string name="quick_name">常用餐點名稱</string>
+    <string name="quick_delete_title">要取消收藏這份餐點嗎？</string>
+    <string name="quick_delete_body">原有的餐食紀錄會保留。</string>
+    <string name="quick_edit_title">調整新餐食</string>
+    <string name="quick_back">返回餐點清單</string>
+    <string name="quick_reference">原餐食參考</string>
+    <string name="quick_meal_when">%1$s · %2$s</string>
+    <string name="quick_estimates">熱量 %1$s kcal · 鈉 %2$s mg</string>
+    <string name="quick_portion">份量</string>
+    <string name="quick_factor">%1$s 倍</string>
+    <string name="quick_custom">自訂倍數</string>
+    <string name="quick_multiplier_error">請輸入大於 0 的數字（如 1.25），且換算結果不可超出範圍。</string>
+    <string name="quick_date_time">日期與時間</string>
+    <string name="quick_adjust_estimates">編輯營養估算與備註</string>
+    <string name="quick_blank_hint">未知請留白，確定為零請填 0。手動修改的數值不會隨份量改變。</string>
+    <string name="quick_unknown">未知</string>
+    <string name="quick_sodium_unknown">鈉含量未知</string>
+    <string name="quick_dash">—</string>
+    <string name="quick_known_only">僅加總已知數值，「—」表示未知。</string>
+    <string name="quick_amount_error">請輸入大於或等於 0 的數字，或留白。請勿使用千分位逗號。</string>
+    <string name="quick_save_favorite">同時收藏為常用餐點</string>
+    <string name="quick_save">儲存新餐食</string>
+    <string name="quick_saved">已儲存新餐食</string>
+    <string name="quick_favorites_error">無法存取常用餐點，請再試一次。</string>
+    <string name="quick_history_error">無法載入餐食紀錄，請再試一次。</string>
+    <string name="quick_save_error">無法儲存餐食，請再試一次。</string>
+    <string name="quick_saved_favorites_error">餐食已儲存，但無法更新常用餐點。</string>
+</resources>

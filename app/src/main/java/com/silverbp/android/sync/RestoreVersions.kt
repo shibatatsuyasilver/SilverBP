@@ -26,6 +26,7 @@ internal class RestoreVersions {
     private val erased = mutableSetOf<String>()
     private val discontinued = mutableSetOf<String>()
     private val scheduleParents = mutableMapOf<String, String>()
+    private val dietSources = mutableMapOf<String, String>()
     private val owners = mutableSetOf<String>()
     // Both indexes reference the same child sets, avoiding one parent UUID per route point.
     private val byParent = mutableMapOf<SyncEntityType, MutableMap<String, MutableSet<String>>>()
@@ -63,6 +64,13 @@ internal class RestoreVersions {
         } else {
             LwwTables.preserved(record.hlc, local, tombstones[type]?.get(id))?.let { return it }
         }
+        // Match DietCheckSyncMapper. Only a food rollup may be cleared by
+        // a diet tombstone, and a manual entry takes precedence over food.
+        if (type == DIET_CHECK && local != null) {
+            val source = dietSources[id]
+            if (record.isTombstone && source != "food") return SkipUnsupported
+            if (record.text(3) == "food" && source == "manual") return SkipUnsupported
+        }
         if (record.isTombstone) return deletion(record, local != null)
         if (record.payload.isEmpty() || !record.hasRequiredFields()) return SkipInvalid
         // These mappers skip empty parent keys, or throw for an absent parent.
@@ -96,7 +104,7 @@ internal class RestoreVersions {
         // measurement would overstate data loss on a fresh install or Replace.
         val remove = if (exists) Delete else RecordTombstone
         return when (record.type) {
-            BP_READING, GLUCOSE_READING, WEIGHT_LOG, FOOD_LOG, EXERCISE_SESSION,
+            BP_READING, GLUCOSE_READING, WEIGHT_LOG, FOOD_LOG, DIET_CHECK, EXERCISE_SESSION,
             STRENGTH_WORKOUT_SESSION, BP_WORKOUT_ASSOCIATION -> remove
             MEMBER -> if (record.pk in owners) SkipInvalid else remove
             MEDICATION -> if (record.erasesMedication) remove else if (exists) Update else RecordTombstone
@@ -131,6 +139,7 @@ internal class RestoreVersions {
         val version = if (type == CHAT_SESSION || type == CHAT_MESSAGE) record.chatDigest() else record.hlc.packed
         live.getOrPut(type) { HashMap() }[localId] = version
         when (type) {
+            DIET_CHECK -> dietSources[id] = (record.payload[3] as? SyncValue.Text)?.value ?: "manual"
             MEDICATION_DOSE -> {
                 val key = requireNotNull(record.doseIdentity())
                 doses.put(localId, key)
@@ -161,6 +170,7 @@ internal class RestoreVersions {
 
     private fun remove(type: SyncEntityType, id: String) {
         live[type]?.remove(id)
+        if (type == DIET_CHECK) dietSources.remove(id)
         if (type == MEDICATION_SCHEDULE) scheduleParents.remove(id)
         byChild[type]?.remove(id)?.remove(id)
         when (type) {
@@ -209,6 +219,7 @@ internal class RestoreVersions {
             row.text("revisionId").takeIf { it.isNotBlank() }?.let { doseRevisions[id] = it }
         }
         when (type) {
+            DIET_CHECK -> dietSources[id] = row.text("sourceRaw")
             MEMBER -> if (row.text("isOwner") == "1") owners.add(id)
             MEDICATION -> if (!row.isNull(row.getColumnIndexOrThrow("discontinuedAt"))) discontinued.add(id)
             MEDICATION_SCHEDULE -> scheduleParents[id] = row.text("medicationId")
