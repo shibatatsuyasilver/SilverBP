@@ -1,12 +1,12 @@
 package com.silverbp.android.core
 
 import com.silverbp.android.core.db.BpDao
+import com.silverbp.android.core.db.BpReadingEntity
 import com.silverbp.android.core.db.toDomain
 import com.silverbp.android.core.db.toEntity
 import com.silverbp.android.core.member.MemberRepository
 import com.silverbp.android.core.search.ReadingSearchFilter
 import com.silverbp.android.core.time.HealthDateWindow
-import com.silverbp.android.health.HealthConnectBpBridge
 import com.silverbp.android.sync.LocalSyncWriter
 import com.silverbp.android.sync.engine.SyncEntityType
 import kotlinx.coroutines.flow.Flow
@@ -14,13 +14,21 @@ import kotlinx.coroutines.flow.map
 import java.time.Instant
 import java.util.UUID
 
+/** The BP mirror accepts individual owner readings only. */
+interface BpHealthConnectBridge {
+    suspend fun write(reading: BpReading): String?
+    suspend fun delete(readingId: String)
+}
+
 class BpRepository(
     private val dao: BpDao,
     private val members: MemberRepository,
-    private val healthConnect: HealthConnectBpBridge? = null,
+    private val healthConnect: BpHealthConnectBridge? = null,
     /** Coarse on/off for the Health Connect mirror; defaults off for tests. */
     private val healthConnectEnabled: suspend () -> Boolean = { false },
     private val localSync: LocalSyncWriter? = null,
+    /** Production supplies SilverBpDatabase.withGatedTransaction, fakes run inline. */
+    private val inTransaction: suspend (suspend () -> Unit) -> Unit = { block -> block() },
 ) {
 
     // ============================================================
@@ -32,6 +40,12 @@ class BpRepository(
 
     fun observeAll(memberId: String): Flow<List<BpReading>> =
         dao.observeAll(memberId).map { list -> list.map { it.toDomain() } }
+
+    fun observeSession(memberId: String, sessionId: String): Flow<List<BpReading>> =
+        dao.observeSession(memberId, sessionId).map { rows -> rows.map { it.toDomain() } }
+
+    fun observeOpenSession(memberId: String): Flow<List<BpReading>> =
+        dao.observeOpenSession(memberId).map { rows -> rows.map { it.toDomain() } }
 
     fun observeFiltered(filter: ReadingSearchFilter, window: HealthDateWindow): Flow<List<BpReading>> {
         val criteria = filter.criteria
@@ -71,37 +85,40 @@ class BpRepository(
 
     suspend fun findById(id: UUID): BpReading? = dao.findById(id.toString())?.toDomain()
 
-    suspend fun upsert(reading: BpReading) {
+    suspend fun upsert(reading: BpReading) = save(reading, restoring = false)
+
+    /** Snackbar undo can put back a deleted slot, including in a finished session. */
+    suspend fun restore(reading: BpReading) = save(reading, restoring = true)
+
+    private suspend fun save(reading: BpReading, restoring: Boolean) {
         validate(reading)
-        val now = Instant.now()
-        val existing = dao.findById(reading.id.toString())
+        require(reading.measurementSessionId == null || reading.memberId.isNotBlank())
         // Empty memberId (legacy drafts) resolves to the owner so a reading is
         // never stranded without an owner.
         val ownerId = members.ownerId()
         val memberId = reading.memberId.ifBlank { ownerId }
-        val toSave = reading.copy(
-            memberId = memberId,
-            updatedAt = now,
-            createdAt = if (existing == null) now else reading.createdAt,
-            // Owner rows keep any prior mirror id the caller didn't carry, so
-            // editing an unchanged reading doesn't needlessly clear it and
-            // re-mirror. Non-owner rows must ALWAYS have hcRecordId == null
-            // (roadmap §3-5): re-attributing a previously-mirrored owner reading
-            // to a family member would otherwise inherit the owner's stale mirror
-            // id off `existing`, leaving a non-owner row pointing at the owner's
-            // Health Connect record (a cross-member privacy bug). Dropping it here
-            // also re-satisfies the §3-5 invariant if the reading is later moved
-            // back to the owner (null id → the mirror guard re-mirrors it).
-            hcRecordId = if (memberId == ownerId) {
-                reading.hcRecordId ?: existing?.hcRecordId
-            } else {
-                null
-            },
-        )
-        val entity = toSave.toEntity().copy(
-            hlcUpdatedAt = localSync?.nextHlc() ?: existing?.hlcUpdatedAt ?: "0",
-        )
-        if (existing == null) dao.insert(entity) else dao.update(entity)
+        lateinit var toSave: BpReading
+        inTransaction {
+            val now = Instant.now()
+            val existing = dao.findById(reading.id.toString())
+            val draft = reading.copy(
+                memberId = memberId,
+                updatedAt = now,
+                createdAt = when {
+                    existing != null -> Instant.ofEpochMilli(existing.createdAt)
+                    restoring -> reading.createdAt
+                    else -> now
+                },
+                // Only owner rows can retain the device owner's mirror id, even
+                // when a standalone reading is re-attributed to another member.
+                hcRecordId = if (memberId == ownerId) reading.hcRecordId ?: existing?.hcRecordId else null,
+            )
+            toSave = prepareSessionWrite(draft, existing, restoring)
+            val entity = toSave.toEntity().copy(
+                hlcUpdatedAt = localSync?.nextHlc() ?: existing?.hlcUpdatedAt ?: "0",
+            )
+            if (existing == null) dao.insert(entity) else dao.update(entity)
+        }
 
         // Best-effort one-way mirror to Health Connect so the reading flows into
         // Google Health / other health apps. Must never fail the local save: the
@@ -119,13 +136,79 @@ class BpRepository(
         ) {
             val hcId = healthConnect.write(toSave)
             if (hcId != null && hcId != toSave.hcRecordId) {
-                val mirrored = toSave.copy(hcRecordId = hcId, updatedAt = Instant.now())
-                dao.update(
-                    mirrored.toEntity().copy(
-                        hlcUpdatedAt = localSync?.nextHlc() ?: entity.hlcUpdatedAt,
-                    ),
-                )
+                dao.markMirrored(toSave.id.toString(), ownerId, hcId)
             }
+        }
+    }
+
+    /** Read/check/insert and any final end markers share one transaction. */
+    private suspend fun prepareSessionWrite(
+        draft: BpReading,
+        existing: BpReadingEntity?,
+        restoring: Boolean,
+    ): BpReading {
+        if (existing?.measurementSessionId != null) {
+            // A stale editor must not reopen a finished session or detach a row.
+            require(!restoring && draft.memberId == existing.memberId)
+            require(draft.measurementSessionId == null || draft.measurementSessionId == existing.measurementSessionId)
+            return draft.copy(
+                medicationId = draft.medicationId ?: existing.medicationId?.let(UUID::fromString),
+                measurementSessionId = existing.measurementSessionId,
+                measurementSequence = existing.measurementSequence,
+                sessionTargetCount = existing.sessionTargetCount,
+                sessionIntervalSeconds = existing.sessionIntervalSeconds,
+                sessionEndedAt = existing.sessionEndedAt?.let(Instant::ofEpochMilli),
+            )
+        }
+        val sessionId = draft.measurementSessionId
+        if (sessionId == null) {
+            require(draft.measurementSequence == null && draft.sessionTargetCount == null &&
+                draft.sessionIntervalSeconds == null && draft.sessionEndedAt == null)
+            return draft
+        }
+
+        // Only a newly recorded row can join a group. Never group legacy data.
+        require(existing == null && sessionId.isNotBlank())
+        val target = requireNotNull(draft.sessionTargetCount)
+        val sequence = requireNotNull(draft.measurementSequence)
+        val interval = requireNotNull(draft.sessionIntervalSeconds)
+        require(target in 2..3 && sequence in 1..target && interval > 0)
+        val rows = dao.sessionReadings(sessionId)
+        require(rows.all {
+            it.memberId == draft.memberId && it.sessionTargetCount == target &&
+                it.sessionIntervalSeconds == interval && it.measurementSequence != sequence
+        })
+        val endedAt = rows.firstNotNullOfOrNull { it.sessionEndedAt }?.let(Instant::ofEpochMilli)
+        if (restoring) {
+            val end = endedAt ?: draft.sessionEndedAt
+            if (end != null) markEnded(rows, end)
+            return draft.copy(sessionEndedAt = end)
+        }
+        require(endedAt == null && draft.sessionEndedAt == null)
+        require(sequence == (rows.lastOrNull()?.measurementSequence ?: 0) + 1)
+        if (sequence < target) return draft
+
+        markEnded(rows, draft.updatedAt)
+        return draft.copy(sessionEndedAt = draft.updatedAt)
+    }
+
+    suspend fun endSession(memberId: String, sessionId: String) {
+        inTransaction {
+            val rows = dao.sessionReadings(sessionId).filter { it.memberId == memberId }
+            markEnded(rows, Instant.now())
+        }
+    }
+
+    /** Stamp each changed row for incremental backup. No additional mirror writes. */
+    private suspend fun markEnded(rows: List<BpReadingEntity>, at: Instant) {
+        val endedAt = rows.firstNotNullOfOrNull { it.sessionEndedAt } ?: at.toEpochMilli()
+        for (row in rows) {
+            if (row.sessionEndedAt != null) continue
+            dao.update(row.copy(
+                sessionEndedAt = endedAt,
+                updatedAt = at.toEpochMilli(),
+                hlcUpdatedAt = localSync?.nextHlc() ?: row.hlcUpdatedAt,
+            ))
         }
     }
 

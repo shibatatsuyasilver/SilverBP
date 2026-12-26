@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bp_session_title">連續量測血壓</string>
+    <string name="bp_session_single">單次量測</string>
+    <string name="bp_session_resume">繼續上次量測</string>
+    <string name="bp_session_resume_progress">繼續量測血壓 · 已儲存 %1$d／%2$d 次</string>
+    <string name="bp_session_count">量測次數</string>
+    <string name="bp_session_count_option">%1$d 次</string>
+    <string name="bp_session_interval">間隔時間</string>
+    <string name="bp_session_seconds">%1$d 秒</string>
+    <string name="bp_session_medication">服藥狀態</string>
+    <string name="bp_session_start">開始量測（拍照）</string>
+    <string name="bp_session_next">拍攝下一次讀值</string>
+    <string name="bp_session_progress">第 %1$d 次已儲存，共 %2$d 次</string>
+    <string name="bp_session_pulse">脈搏每分鐘 %1$d 下</string>
+    <string name="bp_session_countdown">距離下一次量測</string>
+    <string name="bp_session_clock">%1$02d:%2$02d</string>
+    <string name="bp_session_remaining">距離下一次量測還有 %1$d 秒</string>
+    <string name="bp_session_leave">可以先離開畫面，稍後從「今日」繼續量測。</string>
+    <string name="bp_session_ready">可以進行第 %1$d 次量測，共 %2$d 次</string>
+    <string name="bp_session_finish_early">提前結束並保留紀錄</string>
+    <string name="bp_session_finish_failed">無法結束這組量測，請再試一次。</string>
+    <string name="bp_session_average">平均血壓</string>
+    <string name="bp_session_full">查看完整紀錄</string>
+    <string name="bp_session_less">收合詳細資料</string>
+    <string name="bp_session_done">完成</string>
+    <string name="bp_session_removed">這組量測的紀錄已全部刪除。</string>
+
+    <string name="bp_session_confirm_progress">第 %1$d 次量測，共 %2$d 次</string>
+    <string name="bp_session_confirm_member_locked">這組量測的對象已固定</string>
+    <string name="bp_session_confirm_owner">量測對象為%1$s</string>
+    <string name="bp_session_confirm_member_changed">已切換成員。請回到「今日」，切換回原本的量測對象再繼續。</string>
+    <string name="bp_session_confirm_restore_failed">無法確認這筆讀值是否已儲存。請回到連續量測畫面查看進度。</string>
+    <string name="bp_session_history_average">連續量測平均血壓 · %1$s</string>
+    <string name="bp_session_history_pulse">平均脈搏每分鐘 %1$d 下</string>
+    <string name="bp_session_history_sequence">第 %1$d 次血壓</string>
+    <string name="bp_session_history_complete">已完成 · %1$d／%2$d 次</string>
+    <string name="bp_session_history_incomplete">未完成 · %1$d／%2$d 次</string>
+    <string name="bp_session_history_active">量測中 · %1$d／%2$d 次</string>
+    <string name="bp_session_history_matching">僅顯示符合條件的 %1$d 筆，平均值包含整組紀錄。</string>
+    <string name="bp_session_history_variation">這組讀值差異較大</string>
+    <string name="bp_session_history_difference">收縮壓差異 %1$d mmHg\n舒張壓差異 %2$d mmHg</string>
+    <string name="bp_session_history_expand">展開各次量測紀錄</string>
+    <string name="bp_session_history_collapse">收合各次量測紀錄</string>
+    <string name="bp_session_history_restore_failed">無法復原這筆讀值。請到「紀錄」查看這組量測的最新狀態。</string>
+</resources>

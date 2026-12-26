@@ -84,7 +84,7 @@ abstract class SilverBpDatabase : RoomDatabase() {
     abstract fun careGrantDao(): CareGrantDao
 
     companion object {
-        const val VERSION = 24
+        const val VERSION = 25
         const val DB_NAME = "silverbp.db"
         private const val TAG = "SilverBpDatabase"
 
@@ -129,31 +129,7 @@ abstract class SilverBpDatabase : RoomDatabase() {
                 appContext,
                 SilverBpDatabase::class.java,
                 DB_NAME,
-            ).addMigrations(
-                MIGRATION_1_2,
-                MIGRATION_2_3,
-                MIGRATION_3_4,
-                MIGRATION_4_5,
-                MIGRATION_5_6,
-                MIGRATION_6_7,
-                MIGRATION_7_8,
-                MIGRATION_8_9,
-                MIGRATION_9_10,
-                MIGRATION_10_11,
-                MIGRATION_11_12,
-                MIGRATION_12_13,
-                MIGRATION_13_14,
-                MIGRATION_14_15,
-                MIGRATION_15_16,
-                MIGRATION_16_17,
-                MIGRATION_17_18,
-                MIGRATION_18_19,
-                MIGRATION_19_20,
-                MIGRATION_20_21,
-                MIGRATION_21_22,
-                MIGRATION_22_23,
-                MIGRATION_23_24,
-            )
+            ).addMigrations(*ALL_MIGRATIONS)
 
             // At-rest encryption is opt-in. The marker lives in the Keystore-
             // wrapped DbKeyStore and is read synchronously here, before any DAO
@@ -1211,3 +1187,28 @@ internal val MIGRATION_23_24: Migration = object : Migration(23, 24) {
         db.execSQL("ALTER TABLE `medication_schedule` ADD COLUMN `endedAt` INTEGER")
     }
 }
+
+/** v24 → v25: sessions are opt-in. All existing readings remain independent. */
+internal val MIGRATION_24_25: Migration = object : Migration(24, 25) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE bp_reading ADD COLUMN measurementSessionId TEXT")
+        db.execSQL("ALTER TABLE bp_reading ADD COLUMN measurementSequence INTEGER")
+        db.execSQL("ALTER TABLE bp_reading ADD COLUMN sessionTargetCount INTEGER")
+        db.execSQL("ALTER TABLE bp_reading ADD COLUMN sessionIntervalSeconds INTEGER")
+        db.execSQL("ALTER TABLE bp_reading ADD COLUMN sessionEndedAt INTEGER")
+        db.execSQL(
+            "CREATE INDEX index_bp_reading_memberId_measurementSessionId_measurementSequence " +
+                "ON bp_reading (memberId, measurementSessionId, measurementSequence)",
+        )
+    }
+}
+
+/** One chain for both production database factories and full-upgrade validation. */
+internal val ALL_MIGRATIONS = arrayOf(
+    MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
+    MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9,
+    MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
+    MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17,
+    MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21,
+    MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25,
+)

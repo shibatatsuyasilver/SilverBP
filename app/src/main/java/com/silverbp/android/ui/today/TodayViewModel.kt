@@ -20,6 +20,7 @@ import com.silverbp.android.core.WeightReading
 import com.silverbp.android.core.db.MedicationDoseEntity
 import com.silverbp.android.core.db.MedicationEntity
 import com.silverbp.android.core.db.MedicationScheduleEntity
+import com.silverbp.android.core.measurement.BpSessionRepository
 import com.silverbp.android.core.member.CurrentMemberStore
 import com.silverbp.android.core.member.MemberRepository
 import com.silverbp.android.core.search.ReadingType
@@ -223,9 +224,15 @@ class TodayViewModel(
     private val medications: MedicationRepository = ServiceLocator.medicationRepository,
     private val coach: CoachRepository = ServiceLocator.coachRepository,
     clocks: Flow<Clock> = calendarTicks(),
+    sessions: BpSessionRepository = ServiceLocator.bpSessionRepository,
 ) : ViewModel() {
     private val whileVisible = SharingStarted.WhileSubscribed(replayExpirationMillis = 0)
     private val ticks = clocks.shareIn(viewModelScope, whileVisible, replay = 1)
+
+    // Independent of today's date window so a session can continue after midnight.
+    val openBpSession = currentMember.flow.flatMapLatest { id ->
+        sessions.observeOpen(id)
+    }.catch { emit(null) }.stateIn(viewModelScope, whileVisible, null)
 
     // Switch the entire collection together. No card for the new member can be
     // combined with a previous member's readings, medication rows or guideline.

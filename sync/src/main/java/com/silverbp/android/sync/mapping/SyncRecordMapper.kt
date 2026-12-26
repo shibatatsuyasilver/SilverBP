@@ -30,6 +30,12 @@ import com.silverbp.android.sync.engine.SyncRecord
  *  14: medicationId    (String?)
  *  15: createdAtMs     (Long)
  *  16: updatedAtMs     (Long)
+ *  17: memberId        (String, absent before v18)
+ *  18: measurementSessionId (String, v25 session rows only)
+ *  19: measurementSequence (Int)
+ *  20: sessionTargetCount (Int)
+ *  21: sessionIntervalSeconds (Int)
+ *  22: sessionEndedAt (Long?, epoch milliseconds)
  */
 interface SyncRecordMapper<TEntity> {
     fun encode(entity: TEntity, hlc: Hlc): SyncRecord

@@ -351,6 +351,10 @@ class TodayExerciseTaskGeneratorTest {
             object : BpDao {
                 // bpGateHint() now reads the owner-scoped overload (it resolves
                 // the owner via BpRepository.ownerId()), so the filter lives here.
+                override fun observeSession(memberId: String, sessionId: String): Flow<List<BpReadingEntity>> = error("unused")
+                override fun observeOpenSession(memberId: String): Flow<List<BpReadingEntity>> = error("unused")
+                override suspend fun sessionReadings(sessionId: String): List<BpReadingEntity> = error("unused")
+                override suspend fun markMirrored(id: String, ownerId: String, recordId: String) = error("unused")
                 override fun observeFiltered(
                     memberId: String, startInclusive: Long, endExclusive: Long, keyword: String,
                     anyArm: Boolean, arms: List<String>, anyPosture: Boolean, postures: List<String>,

@@ -2,7 +2,6 @@ package com.silverbp.android.ui.capture
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -10,13 +9,13 @@ import androidx.lifecycle.viewModelScope
 import com.silverbp.android.R
 import com.silverbp.android.capture.CaptureSessionHolder
 import com.silverbp.android.core.Source
+import com.silverbp.android.core.measurement.BpSessionStep
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.recognition.BpExtractionError
-import com.silverbp.android.recognition.GemmaBpService
-import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.RecognizerFactory
 import com.silverbp.android.recognition.recognitionReadinessFlow
 import com.silverbp.android.ui.confirm.BpReadingDraft
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,6 +31,7 @@ sealed class CapturePhase {
     data object Idle : CapturePhase()
     data object Capturing : CapturePhase()
     data object Recognizing : CapturePhase()
+    data object SessionDraftReady : CapturePhase()
     data class Error(val message: String) : CapturePhase()
 }
 
@@ -47,19 +47,29 @@ class CaptureFlowViewModel(
 
     fun setCapturing() { _phase.value = CapturePhase.Capturing }
 
+    // A camera/recognizer callback may finish on an activity that has rotated.
+    // Only the current, resumed session destination may consume the handoff.
+    fun sessionDraftReady() { _phase.value = CapturePhase.SessionDraftReady }
+
+    fun consumeSessionDraft(): Boolean =
+        _phase.compareAndSet(CapturePhase.SessionDraftReady, CapturePhase.Idle)
+
     /**
      * Process a captured image (camera output OR photo-picker selection).
      * On success: draft is placed in [CaptureSessionHolder] and [onSuccess] invoked.
      * On failure: phase is set to [CapturePhase.Error]; caller should
      * still allow user to switch to manual entry.
      */
-    fun processCapturedImage(bitmap: Bitmap, onSuccess: () -> Unit) {
+    fun processCapturedImage(bitmap: Bitmap, sessionStep: BpSessionStep? = null, onSuccess: () -> Unit) {
         viewModelScope.launch {
             _phase.value = CapturePhase.Recognizing
             Log.i(TAG, "[Capture] recognition started")
             // Downsize once up front — error paths below stash the photo into
             // the draft too, and must not hold the full-resolution bitmap.
             val downsized = withContext(Dispatchers.Default) { downsample(bitmap, 1024) }
+            fun stage(draft: BpReadingDraft) {
+                CaptureSessionHolder.put(draft.forSession(sessionStep))
+            }
             try {
                 Log.i(TAG, "[Capture] display preparation completed")
                 val recognizer = RecognizerFactory.current()
@@ -87,7 +97,7 @@ class CaptureFlowViewModel(
                         confidence = 1.0,
                     )
                 }
-                CaptureSessionHolder.put(draft)
+                stage(draft)
                 _phase.value = CapturePhase.Idle
                 Log.i(TAG, "[Capture] phase -> confirming")
                 onSuccess()
@@ -95,16 +105,16 @@ class CaptureFlowViewModel(
                 Log.i(TAG, "[Capture] invalidReading")
                 _phase.value = CapturePhase.Error(context.getString(R.string.capture_err_invalid_reading))
                 // still allow downstream manual entry with photo attached
-                CaptureSessionHolder.put(BpReadingDraft(timestamp = Instant.now(), photo = downsized, source = Source.Manual))
+                stage(BpReadingDraft(photo = downsized))
             } catch (e: BpExtractionError.LowConfidence) {
                 Log.i(TAG, "[Capture] lowConfidence")
                 _phase.value = CapturePhase.Error(context.getString(R.string.capture_err_low_confidence, (e.confidence * 100).toInt()))
                 // still allow downstream manual entry with photo attached
-                CaptureSessionHolder.put(BpReadingDraft(timestamp = Instant.now(), photo = downsized, source = Source.Manual))
+                stage(BpReadingDraft(photo = downsized))
             } catch (e: BpExtractionError.NetworkError) {
                 Log.w(TAG, "[Capture] network error")
                 _phase.value = CapturePhase.Error(context.getString(R.string.capture_err_no_network))
-                CaptureSessionHolder.put(BpReadingDraft(timestamp = Instant.now(), photo = downsized, source = Source.Manual))
+                stage(BpReadingDraft(photo = downsized))
             } catch (e: BpExtractionError.ApiError) {
                 Log.w(TAG, "[Capture] api error")
                 val msg = when (e.code) {
@@ -113,24 +123,27 @@ class CaptureFlowViewModel(
                     else -> context.getString(R.string.capture_err_cloud_http, e.code)
                 }
                 _phase.value = CapturePhase.Error(msg)
-                CaptureSessionHolder.put(BpReadingDraft(timestamp = Instant.now(), photo = downsized, source = Source.Manual))
+                stage(BpReadingDraft(photo = downsized))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "[Capture] extract threw")
                 _phase.value = CapturePhase.Error(context.getString(R.string.capture_err_generic, e.message ?: context.getString(R.string.err_unknown)))
-                CaptureSessionHolder.put(BpReadingDraft(timestamp = Instant.now(), photo = downsized, source = Source.Manual))
+                stage(BpReadingDraft(photo = downsized))
             }
         }
     }
 
-    fun loadFromUri(uri: Uri, onSuccess: () -> Unit) {
+    fun loadFromUri(uri: Uri, sessionStep: BpSessionStep? = null, onSuccess: () -> Unit) {
         viewModelScope.launch {
             val bmp = withContext(Dispatchers.IO) {
                 com.silverbp.android.recognition.decodeUriWithExif(context, uri)
             } ?: run {
+                CaptureSessionHolder.clear()
                 _phase.value = CapturePhase.Error(context.getString(R.string.capture_err_load_photo))
                 return@launch
             }
-            processCapturedImage(bmp, onSuccess)
+            processCapturedImage(bmp, sessionStep, onSuccess)
         }
     }
 

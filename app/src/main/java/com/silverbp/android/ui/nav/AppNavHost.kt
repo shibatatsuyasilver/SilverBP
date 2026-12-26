@@ -48,6 +48,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
 import com.silverbp.android.core.search.ReadingType
 import com.silverbp.android.di.ServiceLocator
@@ -82,6 +83,8 @@ import com.silverbp.android.ui.exercise.machine.MachineCaptureScreen
 import com.silverbp.android.ui.exercise.machine.MachineConfirmScreen
 import com.silverbp.android.ui.history.DateRange
 import com.silverbp.android.ui.member.MemberManagementScreen
+import com.silverbp.android.ui.measurement.BpSessionScreen
+import com.silverbp.android.ui.measurement.BpSessionViewModel
 import com.silverbp.android.ui.nutrition.BarcodeScanScreen
 import com.silverbp.android.ui.nutrition.NutritionConfirmScreen
 import com.silverbp.android.ui.nutrition.NutritionScreen
@@ -108,12 +111,11 @@ private fun NavBackStackEntry.backfill(id: String?) = MeasurementBackfill.fromAr
     arguments?.getString(Routes.ARG_BACKFILL_MEMBER),
 )
 
-/** Keep an open calendar day on the stack after adding, editing or deleting a reading. */
+/** Return to the originating day or session when editing its raw readings. */
 private fun NavHostController.finishMeasurement() {
-    if (previousBackStackEntry?.destination?.route == Routes.MEASUREMENT_CALENDAR) {
-        popBackStack()
-    } else {
-        popBackStack(Routes.HOME, inclusive = false)
+    when (previousBackStackEntry?.destination?.route) {
+        Routes.MEASUREMENT_CALENDAR, Routes.BP_SESSION -> popBackStack()
+        else -> popBackStack(Routes.HOME, inclusive = false)
     }
 }
 
@@ -304,6 +306,61 @@ fun AppNavHost() {
                     }
                 },
             )
+        }
+        composable(
+            Routes.BP_SESSION,
+            arguments = listOf(navArgument(Routes.ARG_BP_SESSION_MEMBER) { type = NavType.StringType }),
+        ) { entry ->
+            BpSessionScreen(
+                onBack = { rootNav.popBackStack() },
+                onRecord = { manual ->
+                    if (rootNav.currentBackStackEntry == entry) {
+                        rootNav.navigate(if (manual) Routes.bpSessionConfirm(false) else Routes.BP_SESSION_CAPTURE)
+                    }
+                },
+                onEdit = { id -> rootNav.navigate(Routes.confirmEdit(id)) },
+            )
+        }
+        // Keep the step on the session entry. Navigation restores that entry and its
+        // SavedStateHandle even if Android restarts directly in capture or confirmation.
+        composable(Routes.BP_SESSION_CAPTURE) { entry ->
+            val parent = remember(entry) { rootNav.getBackStackEntry(Routes.BP_SESSION) }
+            val session = viewModel<BpSessionViewModel>(parent)
+            val step = session.pendingStep
+            if (step == null) {
+                LaunchedEffect(entry) { rootNav.popBackStack(Routes.BP_SESSION, false) }
+            } else {
+                fun confirm(draft: Boolean) {
+                    if (rootNav.currentBackStackEntry == entry) rootNav.navigate(Routes.bpSessionConfirm(draft))
+                }
+                CaptureScreen(
+                    sessionStep = step,
+                    onCaptured = { confirm(true) },
+                    onManualEntry = { confirm(false) },
+                    onClose = { rootNav.popBackStack() },
+                )
+            }
+        }
+        composable(
+            Routes.BP_SESSION_CONFIRM,
+            arguments = listOf(navArgument(Routes.ARG_READING_ID) { type = NavType.StringType }),
+        ) { entry ->
+            val parent = remember(entry) { rootNav.getBackStackEntry(Routes.BP_SESSION) }
+            val session = viewModel<BpSessionViewModel>(parent)
+            val step = session.pendingStep
+            if (step == null) {
+                LaunchedEffect(entry) { rootNav.popBackStack(Routes.BP_SESSION, false) }
+            } else {
+                ConfirmReadingScreen(
+                    readingIdArg = entry.arguments?.getString(Routes.ARG_READING_ID),
+                    sessionStep = step,
+                    onSaved = {
+                        session.acknowledge(step.sequence)
+                        rootNav.popBackStack(Routes.BP_SESSION, false)
+                    },
+                    onCancel = { rootNav.popBackStack() },
+                )
+            }
         }
         composable(Routes.CAPTURE) {
             CaptureScreen(
@@ -733,13 +790,8 @@ private fun NavGraphBuilder.tabsGraph(rootNav: NavHostController, tabsNav: NavHo
             }
         }
         TodayScreen(
-            // The "+" is now a chooser (量血壓 / 量血糖). The single onCapture →
-            // Routes.CAPTURE was split so the BP option (and the BP section's
-            // inline "記一筆") open the BP camera, while the glucose option (and
-            // the glucose section's inline "記一筆") open the meter-capture flow,
-            // which itself offers manual entry as the always-available path
-            // (the emulator can't run LiteRT, so OCR degrades to manual).
             onCaptureBp = { rootNav.navigate(Routes.CAPTURE) },
+            onBpSession = { memberId -> rootNav.navigate(Routes.bpSession(memberId)) { launchSingleTop = true } },
             onCaptureGlucose = { rootNav.navigate(Routes.GLUCOSE_CAPTURE) },
             onAddManual = { rootNav.navigate(Routes.CONFIRM_NEW) },
             onOpenSettings = { rootNav.navigate(Routes.SETTINGS) },

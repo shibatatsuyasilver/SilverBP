@@ -7,7 +7,11 @@ import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "bp_reading",
-    indices = [Index("timestamp"), Index("memberId", "timestamp")],
+    indices = [
+        Index("timestamp"),
+        Index("memberId", "timestamp"),
+        Index("memberId", "measurementSessionId", "measurementSequence"),
+    ],
 )
 data class BpReadingEntity(
     @PrimaryKey val id: String,
@@ -47,6 +51,11 @@ data class BpReadingEntity(
      * mirror guard in [com.silverbp.android.core.BpRepository].
      */
     val hcRecordId: String? = null,
+    val measurementSessionId: String? = null,
+    val measurementSequence: Int? = null,
+    val sessionTargetCount: Int? = null,
+    val sessionIntervalSeconds: Int? = null,
+    val sessionEndedAt: Long? = null,
 )
 
 @Entity(tableName = "user_profile")

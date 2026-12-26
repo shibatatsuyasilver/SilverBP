@@ -11,6 +11,7 @@ import com.silverbp.android.sync.LocalSyncWriter
 import com.silverbp.android.sync.engine.Hlc
 import com.silverbp.android.sync.engine.SyncEntityType
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -116,14 +117,6 @@ class BpRepositoryTest {
      * record. Here the row carries a non-null hcRecordId but no bridge is wired
      * (`healthConnect == null`, the production default for these tests), so the
      * HC-delete branch must short-circuit safely while the tombstone is still written.
-     *
-     * NOTE: the "bridge.delete IS invoked when enabled / NOT when disabled" half of
-     * #14 is not asserted here because [com.silverbp.android.health.HealthConnectBpBridge]
-     * is a final concrete class taking a non-null Context — it can't be faked or
-     * constructed in a pure JVM test (no mocking framework / Robolectric / all-open;
-     * unlike the [com.silverbp.android.core.GlucoseHealthConnectBridge] interface). It
-     * would become testable if the BP bridge were extracted to an interface like the
-     * glucose/weight bridges.
      */
     @Test
     fun deleting_mirrored_reading_still_tombstones_when_no_bridge_wired() = runTest {
@@ -159,9 +152,7 @@ class BpRepositoryTest {
      * `existing.hcRecordId != null && bridge != null && enabled` path so the
      * actual `healthConnect.delete(pk)` line runs — it can't reach Health
      * Connect from a JVM test (client() == null), so it no-ops without throwing
-     * while the local tombstone is still written. (Asserting the HC record was
-     * really removed would need the bridge to be an interface so a recording
-     * fake could be injected.)
+     * while the local tombstone is still written.
      */
     @Test
     fun deleting_mirrored_reading_with_bridge_enabled_runs_hc_delete_branch() = runTest {
@@ -194,6 +185,146 @@ class BpRepositoryTest {
 
         assertTrue(thrown is IllegalArgumentException)
         assertNull(bpDao.findById(id.toString()))
+    }
+
+    private val sessionId = UUID.randomUUID().toString()
+
+    private fun sessionReading(sequence: Int, target: Int = 3) =
+        reading(UUID.randomUUID(), ownerId, null).copy(
+            measurementSessionId = sessionId,
+            measurementSequence = sequence,
+            sessionTargetCount = target,
+            sessionIntervalSeconds = 60,
+        )
+
+    @Test
+    fun onlyOriginalOwnerReadingsReachHealthConnect() = runTest {
+        val writes = mutableListOf<UUID>()
+        val deletes = mutableListOf<String>()
+        val bridge = object : BpHealthConnectBridge {
+            override suspend fun write(reading: BpReading): String {
+                writes += reading.id
+                return "mirror-${reading.id}"
+            }
+            override suspend fun delete(readingId: String) {
+                deletes += readingId
+            }
+        }
+        val dao = FakeBpDao()
+        val repo = BpRepository(dao, ownerRepo(), bridge, healthConnectEnabled = { true })
+        val complete = (1..2).map { sessionReading(it, target = 2) }
+        complete.forEach { repo.upsert(it) }
+        val early = sessionReading(1).copy(measurementSessionId = "early")
+        repo.upsert(early)
+        repo.endSession(ownerId, "early")
+        val family = sessionReading(1).copy(measurementSessionId = "family", memberId = memberId)
+        repo.upsert(family)
+        repo.endSession(memberId, "family")
+
+        assertEquals(4, dao.count())
+        assertEquals((complete + early).map { it.id }, writes)
+        assertTrue(dao.findUnmirrored(ownerId).isEmpty())
+        assertNull(repo.findById(family.id)?.hcRecordId)
+        repo.delete(family.id)
+        repo.delete(early.id)
+        assertEquals(listOf(early.id.toString()), deletes)
+    }
+
+    @Test
+    fun finalReadingClosesAllRowsInOneWriteAndAdvancesTheirSyncClocks() = runTest {
+        val dao = FakeBpDao()
+        var transactions = 0
+        val sync = object : LocalSyncWriter {
+            var counter = 0L
+            override fun nextHlc() = Hlc.of(++counter, 0, 1L).packed
+            override suspend fun delete(type: SyncEntityType, pk: String) = error("unused")
+            override suspend fun stamp(type: SyncEntityType, pk: String) = error("unused")
+        }
+        val repo = BpRepository(dao, ownerRepo(), localSync = sync, inTransaction = { block ->
+            transactions++
+            block()
+        })
+        val readings = (1..3).map { sessionReading(it) }
+        repo.upsert(readings[0])
+        repo.upsert(readings[1])
+        val before = dao.sessionReadings(sessionId)
+        assertTrue(before.all { it.sessionEndedAt == null })
+        repo.upsert(readings[2])
+
+        val rows = dao.sessionReadings(sessionId)
+        assertEquals(3, transactions)
+        assertEquals(3, dao.count())
+        assertEquals(readings.map { it.id.toString() }, rows.map { it.id })
+        assertTrue(rows.map { it.sessionEndedAt }.distinct().single() != null)
+        assertTrue(before.zip(rows).all { (old, new) -> new.hlcUpdatedAt > old.hlcUpdatedAt })
+        assertTrue(rows.all { it.hlcUpdatedAt != "0" })
+    }
+
+    @Test
+    fun earlyFinishIsMemberScopedAndDoesNotAllowAnotherAppend() = runTest {
+        val repo = BpRepository(FakeBpDao(), ownerRepo())
+        val first = sessionReading(1)
+        val second = sessionReading(2)
+        repo.upsert(first)
+        repo.upsert(second)
+        repo.endSession(memberId, sessionId)
+        assertNull(repo.findById(first.id)?.sessionEndedAt)
+        repo.endSession(ownerId, sessionId)
+        val saved = repo.observeSession(ownerId, sessionId).first()
+        assertEquals(listOf(first.id, second.id), saved.map { it.id })
+        assertTrue(saved.map { it.sessionEndedAt }.distinct().single() != null)
+        assertTrue(runCatching { repo.upsert(sessionReading(3)) }.exceptionOrNull() is IllegalArgumentException)
+        repo.endSession(ownerId, sessionId)
+        assertEquals(saved, repo.observeSession(ownerId, sessionId).first())
+    }
+
+    @Test
+    fun rejectsMixedMembersDuplicateSlotsAndChangedSessionConfiguration() = runTest {
+        val repo = BpRepository(FakeBpDao(), ownerRepo())
+        val first = sessionReading(1)
+        repo.upsert(first)
+        val second = sessionReading(2)
+        listOf(
+            first.copy(memberId = memberId),
+            second.copy(memberId = memberId),
+            second.copy(memberId = ""),
+            second.copy(measurementSequence = 1),
+            second.copy(measurementSequence = 3),
+            second.copy(sessionTargetCount = 2),
+            second.copy(sessionIntervalSeconds = 90),
+            second.copy(measurementSessionId = null),
+        ).forEach { invalid ->
+            assertTrue(runCatching { repo.upsert(invalid) }.exceptionOrNull() is IllegalArgumentException)
+        }
+        assertEquals(1, repo.count(ownerId))
+        assertEquals(0, repo.count(memberId))
+    }
+
+    @Test
+    fun staleEditorAndDeleteUndoCannotDetachOrReopenCompletedSession() = runTest {
+        val repo = BpRepository(FakeBpDao(), ownerRepo())
+        val first = sessionReading(1, target = 2)
+        val second = sessionReading(2, target = 2)
+        repo.upsert(first)
+        val stale = requireNotNull(repo.findById(first.id))
+        repo.upsert(second)
+        val endedAt = requireNotNull(repo.findById(second.id)?.sessionEndedAt)
+        repo.upsert(reading(first.id, ownerId, null).copy(systolic = 133))
+        val edited = requireNotNull(repo.findById(first.id))
+        assertEquals(133, edited.systolic)
+        assertTrue(runCatching { repo.restore(stale) }.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(edited, repo.findById(first.id))
+        assertEquals(stale.createdAt, edited.createdAt)
+        assertEquals(endedAt, edited.sessionEndedAt)
+
+        repo.delete(first.id)
+        val retained = repo.observeSession(ownerId, sessionId).first().single()
+        assertEquals(2, retained.measurementSequence)
+        assertEquals(endedAt, retained.sessionEndedAt)
+        repo.restore(stale)
+        val rows = repo.observeSession(ownerId, sessionId).first()
+        assertEquals(listOf(first.id, second.id), rows.map { it.id })
+        assertTrue(rows.all { it.sessionEndedAt == endedAt })
     }
 
     private fun BpReading.toEntityWith(member: String, hc: String?) = BpReadingEntity(
@@ -244,6 +375,16 @@ class BpRepositoryTest {
             flowOf(rows.values.filter { it.memberId == memberId }.maxByOrNull { it.timestamp })
         override fun observeAll(memberId: String): Flow<List<BpReadingEntity>> =
             flowOf(rows.values.filter { it.memberId == memberId })
+        override fun observeSession(memberId: String, sessionId: String): Flow<List<BpReadingEntity>> =
+            flowOf(rows.values.filter { it.memberId == memberId && it.measurementSessionId == sessionId }
+                .sortedBy { it.measurementSequence })
+        override fun observeOpenSession(memberId: String): Flow<List<BpReadingEntity>> = error("unused")
+        override suspend fun sessionReadings(sessionId: String) = rows.values
+            .filter { it.measurementSessionId == sessionId }.sortedBy { it.measurementSequence }
+        override suspend fun markMirrored(id: String, ownerId: String, recordId: String) {
+            val row = rows[id] ?: return
+            if (row.memberId == ownerId) rows[id] = row.copy(hcRecordId = recordId)
+        }
         override fun observeFiltered(
             memberId: String, startInclusive: Long, endExclusive: Long, keyword: String,
             anyArm: Boolean, arms: List<String>, anyPosture: Boolean, postures: List<String>,

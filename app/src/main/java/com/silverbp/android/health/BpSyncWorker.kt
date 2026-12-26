@@ -62,7 +62,7 @@ class BpSyncWorker(
         for (entity in pending) {
             val hcId = bridge.write(entity.toDomain())
             if (hcId != null) {
-                runCatching { dao.update(entity.copy(hcRecordId = hcId)) }
+                runCatching { dao.markMirrored(entity.id, ownerId, hcId) }
                 mirrored++
             } else {
                 anyFailure = true

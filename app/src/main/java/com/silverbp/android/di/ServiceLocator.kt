@@ -19,6 +19,7 @@ import com.silverbp.android.core.BpRepository
 import com.silverbp.android.core.GlucoseRepository
 import com.silverbp.android.core.WeightRepository
 import com.silverbp.android.core.db.SilverBpDatabase
+import com.silverbp.android.core.measurement.BpSessionRepository
 import com.silverbp.android.core.member.CurrentMemberStore
 import com.silverbp.android.core.member.MemberRepository
 import com.silverbp.android.exercise.ExerciseController
@@ -152,8 +153,10 @@ object ServiceLocator {
     val dataRangeFilterStore: DataRangeFilterStore by lazy { DataRangeFilterStore() }
 
     val bpRepository: BpRepository by SilverBpDatabase.generationLazy {
+        val db = database
         BpRepository(
-            dao = database.bpDao(),
+            dao = db.bpDao(),
+            inTransaction = { block -> db.withGatedTransaction { block() } },
             members = memberRepository,
             healthConnect = healthConnectBpBridge,
             // Coarse gate: only mirror to Health Connect when the user has the
@@ -162,6 +165,11 @@ object ServiceLocator {
             healthConnectEnabled = { userSettings.flow.first().enableHealthConnect },
             localSync = localSyncWriter,
         )
+    }
+
+    val bpSessionRepository: BpSessionRepository by SilverBpDatabase.generationLazy {
+        val bp = bpRepository
+        BpSessionRepository(bp::observeSession, bp::observeOpenSession, bp::endSession)
     }
 
     /**

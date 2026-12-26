@@ -27,6 +27,31 @@ interface BpDao {
     @Query("SELECT * FROM bp_reading WHERE memberId = :memberId ORDER BY timestamp DESC")
     fun observeAll(memberId: String): Flow<List<BpReadingEntity>>
 
+    @Query(
+        "SELECT * FROM bp_reading WHERE memberId = :memberId AND measurementSessionId = :sessionId " +
+            "ORDER BY measurementSequence",
+    )
+    fun observeSession(memberId: String, sessionId: String): Flow<List<BpReadingEntity>>
+
+    // Evaluate the end marker across the whole group. A partial sync may have
+    // delivered the marker on just one reading. Never resume a closed group.
+    @Query(
+        """
+        SELECT * FROM bp_reading WHERE memberId = :memberId AND measurementSessionId = (
+            SELECT measurementSessionId FROM bp_reading
+            WHERE memberId = :memberId AND measurementSessionId IS NOT NULL
+            GROUP BY measurementSessionId
+            HAVING COUNT(sessionEndedAt) = 0 AND MAX(measurementSequence) < MIN(sessionTargetCount)
+            ORDER BY MAX(createdAt) DESC, measurementSessionId LIMIT 1
+        ) ORDER BY measurementSequence
+        """,
+    )
+    fun observeOpenSession(memberId: String): Flow<List<BpReadingEntity>>
+
+    /** Write-side only. Check ownership across members before appending to a session. */
+    @Query("SELECT * FROM bp_reading WHERE measurementSessionId = :sessionId ORDER BY measurementSequence")
+    suspend fun sessionReadings(sessionId: String): List<BpReadingEntity>
+
     // instr treats %, _ and backslashes literally. The member/time predicates
     // stay directly indexable even when every other condition is disabled.
     @Query(
@@ -83,6 +108,11 @@ interface BpDao {
 
     @Update
     suspend fun update(r: BpReadingEntity)
+
+    // An asynchronous mirror can finish after the session was closed or edited.
+    // Never write its stale snapshot back over a newer reading.
+    @Query("UPDATE bp_reading SET hcRecordId = :recordId WHERE id = :id AND memberId = :ownerId")
+    suspend fun markMirrored(id: String, ownerId: String, recordId: String)
 
     @Query("DELETE FROM bp_reading WHERE id = :id")
     suspend fun delete(id: String)

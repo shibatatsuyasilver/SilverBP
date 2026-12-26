@@ -50,6 +50,7 @@ fun HistoryScreen(
     val scope = rememberCoroutineScope()
     val deletedMsg = stringResource(R.string.reading_deleted)
     val undoLabel = stringResource(R.string.delete_reading_undo)
+    val restoreFailed = stringResource(R.string.bp_session_history_restore_failed)
 
     val contentModifier = modifier.fillMaxSize()
     when {
@@ -104,14 +105,17 @@ fun HistoryScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    vm.delete(target.id)
+                    val deletion = vm.delete(target.id)
                     deleteTarget = null
                     scope.launch {
+                        deletion.join()
                         val res = snackbarHostState.showSnackbar(
                             message = deletedMsg,
                             actionLabel = undoLabel,
                         )
-                        if (res == SnackbarResult.ActionPerformed) vm.restore(target)
+                        if (res == SnackbarResult.ActionPerformed && !vm.restore(target)) {
+                            snackbarHostState.showSnackbar(restoreFailed)
+                        }
                     }
                 }) {
                     Text(

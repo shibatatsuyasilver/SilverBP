@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -65,6 +66,7 @@ import com.silverbp.android.core.GlucoseUnit
 import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.core.WeightReading
 import com.silverbp.android.core.WeightUnit
+import com.silverbp.android.core.measurement.BpMeasurementSession
 import com.silverbp.android.core.search.ReadingType
 import com.silverbp.android.ui.components.ReadingStatus
 import com.silverbp.android.ui.components.ReadingStatusLabel
@@ -82,6 +84,7 @@ import com.silverbp.android.ui.theme.MetricAccent
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 /** Shared search header and daily timeline. Keep the input mounted during reloads and empty results. */
@@ -108,6 +111,7 @@ fun UnifiedHistoryScreen(
     val scope = rememberCoroutineScope()
     val deletedMsg = stringResource(R.string.reading_deleted)
     val undoLabel = stringResource(R.string.delete_reading_undo)
+    val restoreFailed = stringResource(R.string.bp_session_history_restore_failed)
 
     val filtered = state.hasFilters(keyword)
     // Compare results in the unit used to enter the bounds. Otherwise retain the captured unit.
@@ -160,7 +164,7 @@ fun UnifiedHistoryScreen(
                     group = group,
                     onOpenDay = {
                         val type = when {
-                            group.bpReadings.isNotEmpty() -> ReadingType.Bp
+                            group.bpEntries.isNotEmpty() -> ReadingType.Bp
                             group.glucoseReadings.isNotEmpty() -> ReadingType.Glucose
                             else -> ReadingType.Weight
                         }
@@ -171,6 +175,7 @@ fun UnifiedHistoryScreen(
                     weightFilterUnit = weightFilterUnit,
                     showDetails = filtered,
                     showNotes = keyword.isNotBlank(),
+                    observeFullSession = vm::observeFullSession,
                     onEditBp = { reading -> onEditBp(reading.id.toString()) },
                     onLongPressBp = { reading -> deleteBpTarget = reading },
                     onEditGlucose = { reading -> onEditGlucose(reading.id.toString()) },
@@ -198,14 +203,17 @@ fun UnifiedHistoryScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    vm.deleteBp(target.id)
+                    val deletion = vm.deleteBp(target.id)
                     deleteBpTarget = null
                     scope.launch {
+                        deletion.join()
                         val res = snackbarHostState.showSnackbar(
                             message = deletedMsg,
                             actionLabel = undoLabel,
                         )
-                        if (res == SnackbarResult.ActionPerformed) vm.restoreBp(target)
+                        if (res == SnackbarResult.ActionPerformed && !vm.restoreBp(target)) {
+                            snackbarHostState.showSnackbar(restoreFailed)
+                        }
                     }
                 }) {
                     Text(
@@ -333,6 +341,7 @@ private fun CombinedDaySectionCard(
     weightFilterUnit: WeightUnit?,
     showDetails: Boolean,
     showNotes: Boolean,
+    observeFullSession: (BpMeasurementSession) -> Flow<BpMeasurementSession?>,
     onEditBp: (BpReading) -> Unit,
     onLongPressBp: (BpReading) -> Unit,
     onEditGlucose: (GlucoseReading) -> Unit,
@@ -350,27 +359,42 @@ private fun CombinedDaySectionCard(
         today.minusDays(1) -> stringResource(R.string.combined_history_yesterday)
         else -> group.date.format(dateFmt)
     }
-    val totalCount = group.bpReadings.size + group.glucoseReadings.size + group.weightReadings.size
+    val totalCount = group.bpEntries.sumOf { it.session?.readings?.size ?: 1 } +
+        group.glucoseReadings.size + group.weightReadings.size
     val unitLabel = glucoseUnitLabel(glucoseUnit)
 
     Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
         DaySectionHeader(title = dateLabel, count = totalCount, onOpenDay = onOpenDay)
 
         ReadingGroup {
-            group.bpReadings.forEachIndexed { index, reading ->
+            group.bpEntries.forEachIndexed { index, entry ->
                 if (index > 0) ReadingDivider()
-                BpReadingRow(
-                    reading = reading,
-                    showNote = showNotes,
-                    guideline = guideline,
-                    showDetails = showDetails,
-                    onClick = { onEditBp(reading) },
-                    onLongClick = { onLongPressBp(reading) },
-                )
+                val session = entry.session
+                if (session != null) {
+                    key(session.memberId, session.sessionId) {
+                        BpSessionHistoryCard(
+                            matches = session,
+                            filtered = showDetails,
+                            observeFullSession = observeFullSession,
+                            guideline = guideline,
+                            onEdit = onEditBp,
+                            onDelete = onLongPressBp,
+                        )
+                    }
+                } else {
+                    BpReadingRow(
+                        reading = entry.reading,
+                        showNote = showNotes,
+                        guideline = guideline,
+                        showDetails = showDetails,
+                        onClick = { onEditBp(entry.reading) },
+                        onLongClick = { onLongPressBp(entry.reading) },
+                    )
+                }
             }
 
             group.glucoseReadings.forEachIndexed { index, reading ->
-                if (index > 0 || group.bpReadings.isNotEmpty()) ReadingDivider()
+                if (index > 0 || group.bpEntries.isNotEmpty()) ReadingDivider()
                 GlucoseReadingRow(
                     reading = reading,
                     showNote = showNotes,
@@ -383,7 +407,7 @@ private fun CombinedDaySectionCard(
 
             // Body-weight rows (no BMI band — owner decision).
             group.weightReadings.forEachIndexed { index, reading ->
-                if (index > 0 || group.bpReadings.isNotEmpty() || group.glucoseReadings.isNotEmpty()) ReadingDivider()
+                if (index > 0 || group.bpEntries.isNotEmpty() || group.glucoseReadings.isNotEmpty()) ReadingDivider()
                 WeightReadingRow(
                     reading = reading,
                     unit = weightFilterUnit ?: reading.displayUnit,
@@ -478,7 +502,7 @@ private fun TimelineRecordRow(
         }
         BoxWithConstraints(Modifier.weight(1f)) {
             val scale = LocalDensity.current.fontScale
-            val stack = maxWidth < 210.dp * scale || (categoryText?.length ?: 0) > 12
+            val stack = maxWidth < 210.dp * scale || (categoryText?.length ?: 0) > 12 || timeText.length > 5
             val value: @Composable () -> Unit = {
                 Text(
                     listOfNotNull(typeLabel, contextText).joinToString(" · "),
@@ -546,17 +570,21 @@ internal fun BpReadingRow(
     guideline: HypertensionGuideline,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    inSession: Boolean = false,
+    showDate: Boolean = false,
 ) {
     val cat = classify(reading.systolic, reading.diastolic, guideline)
-    val fmt = remember {
-        DateTimeFormatter.ofPattern("HH:mm", Locale.TAIWAN)
+    val fmt = remember(showDate) {
+        DateTimeFormatter.ofPattern(if (showDate) "yyyy-MM-dd HH:mm" else "HH:mm", Locale.TAIWAN)
             .withZone(java.time.ZoneId.systemDefault())
     }
     val pulseText = reading.pulse?.let { stringResource(R.string.history_reading_pulse, it) }
     TimelineRecordRow(
         icon = Icons.Filled.Favorite,
         tint = MetricAccent.Bp,
-        typeLabel = stringResource(R.string.combined_section_bp),
+        typeLabel = if (inSession && reading.measurementSequence != null) {
+            stringResource(R.string.bp_session_history_sequence, reading.measurementSequence)
+        } else stringResource(R.string.combined_section_bp),
         valueText = "${reading.systolic} / ${reading.diastolic}",
         unitText = "",
         categoryText = categoryLabel(cat),

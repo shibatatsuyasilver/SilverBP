@@ -16,6 +16,7 @@ import com.silverbp.android.core.Member
 import com.silverbp.android.core.MeasurementQuality
 import com.silverbp.android.core.Posture
 import com.silverbp.android.core.Source
+import com.silverbp.android.core.measurement.BpSessionStep
 import com.silverbp.android.core.member.CurrentMemberStore
 import com.silverbp.android.core.member.MemberRepository
 import com.silverbp.android.di.ServiceLocator
@@ -44,6 +45,7 @@ class ConfirmReadingViewModel(
     private val context: Context = ServiceLocator.context
     private val members: MemberRepository = ServiceLocator.memberRepository
     private val currentMember: CurrentMemberStore = ServiceLocator.currentMemberStore
+    val selectedMemberId = currentMember.flow
 
     private val _draft = MutableStateFlow(BpReadingDraft())
     val draft: StateFlow<BpReadingDraft> = _draft.asStateFlow()
@@ -66,13 +68,19 @@ class ConfirmReadingViewModel(
      * Set after saving a crisis-range reading so the screen shows a one-shot,
      * non-diagnostic acknowledgement before returning.
      */
-    private val _crisisWarning = MutableStateFlow(false)
-    val crisisWarning: StateFlow<Boolean> = _crisisWarning.asStateFlow()
+    val crisisWarning: StateFlow<Boolean> = savedState.getStateFlow(KEY_CRISIS, false)
+
+    // A rotation can replace the NavController while the Room write or mirror is
+    // in flight. The current confirmation screen handles this return when resumed.
+    private val _sessionSaved = MutableStateFlow(false)
+    val sessionSaved = _sessionSaved.asStateFlow()
 
     private val _qualityWarning = MutableStateFlow<MeasurementQuality.Comparison?>(null)
     val qualityWarning: StateFlow<MeasurementQuality.Comparison?> = _qualityWarning.asStateFlow()
 
     private var editingId: UUID? = null
+    private var sessionStep: BpSessionStep? = null
+    private var committed = crisisWarning.value
 
     /** Guards [initWith] so activity recreation doesn't wipe the surviving draft. */
     private var initialized = false
@@ -89,14 +97,29 @@ class ConfirmReadingViewModel(
      * Idempotent: re-invocations (e.g. LaunchedEffect re-running after rotation)
      * are no-ops so the surviving ViewModel draft is not overwritten.
      */
-    fun initWith(arg: String?, backfill: MeasurementBackfill? = null) {
+    fun initWith(
+        arg: String?,
+        backfill: MeasurementBackfill? = null,
+        sessionStep: BpSessionStep? = null,
+    ) {
         if (initialized) return
         initialized = true
+        this.sessionStep = sessionStep
 
         // M5: restore a process-death-surviving draft if one was mirrored.
         editingId = savedState.get<String>(KEY_EDITING_ID)?.let { runCatching { UUID.fromString(it) }.getOrNull() }
         if (savedState.contains(KEY_SYS)) {
-            _draft.value = restoreFromHandle()
+            val restored = restoreFromHandle()
+            if (isEditing || restored.matches(sessionStep)) {
+                _draft.value = restored
+                if (sessionStep != null && !committed) recoverSave(sessionStep)
+                return
+            }
+        }
+
+        if (sessionStep != null) {
+            val captured = if (arg == "draft") CaptureSessionHolder.take() else null
+            setDraft(captured?.takeIf { it.matches(sessionStep) } ?: BpReadingDraft().forSession(sessionStep))
             return
         }
 
@@ -114,7 +137,7 @@ class ConfirmReadingViewModel(
                 }
                 arg == "draft" -> {
                     val selectedMemberId = currentMember.current()
-                    val taken = CaptureSessionHolder.take()
+                    val taken = CaptureSessionHolder.take()?.takeIf { it.matches(null) }
                     setDraft(
                         (taken ?: BpReadingDraft(timestamp = Instant.now()))
                             .let { if (it.memberId.isBlank()) it.copy(memberId = selectedMemberId) else it },
@@ -137,11 +160,15 @@ class ConfirmReadingViewModel(
     }
 
     fun update(transform: (BpReadingDraft) -> BpReadingDraft) {
+        if (committed || _saving.value) return
+        val current = _draft.value
+        val updated = transform(current)
+        if (current.measurementSessionId != null && current.memberId != updated.memberId) return
         _qualityWarning.value = null
-        setDraft(transform(_draft.value))
+        setDraft(updated)
     }
 
-    fun clearCrisisWarning() { _crisisWarning.value = false }
+    fun clearCrisisWarning() { savedState[KEY_CRISIS] = false }
     fun clearQualityWarning() { _qualityWarning.value = null }
 
     /** Re-measuring starts a new measurement time while retaining the chosen member and conditions. */
@@ -157,18 +184,53 @@ class ConfirmReadingViewModel(
         mirrorToHandle(d)
     }
 
+    // The process may have stopped between the Room commit and the navigation
+    // callback (e.g. during Health Connect mirroring). Reuse the persisted step.
+    private fun recoverSave(step: BpSessionStep) {
+        _saving.value = true
+        viewModelScope.launch {
+            try {
+                val reading = repo.observeSession(step.memberId, step.sessionId).first()
+                    .firstOrNull { it.measurementSequence == step.sequence } ?: return@launch
+                setDraft(BpReadingDraft.fromReading(reading))
+                afterCommit(reading)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _saveError.value = context.getString(R.string.bp_session_confirm_restore_failed)
+            } finally {
+                _saving.value = false
+            }
+        }
+    }
+
+    private fun afterCommit(reading: BpReading, onDone: () -> Unit = {}) {
+        committed = true
+        if (MeasurementQuality.isCrisis(reading.systolic, reading.diastolic)) {
+            savedState[KEY_CRISIS] = true
+        } else if (sessionStep != null) {
+            _sessionSaved.value = true
+        } else {
+            onDone()
+        }
+    }
+
     fun save(onDone: () -> Unit, acceptQuality: Boolean = false) {
-        if (_saving.value || !_draft.value.isValid) return
+        if (committed || _saving.value || !_draft.value.isValid) return
         _saving.value = true
         _saveError.value = null
-        _crisisWarning.value = false
         _qualityWarning.value = null
         viewModelScope.launch {
             val current = _draft.value
             try {
+                val step = sessionStep
+                if (step != null && (!current.matches(step) || currentMember.current() != step.memberId)) {
+                    _saveError.value = context.getString(R.string.bp_session_confirm_member_changed)
+                    return@launch
+                }
                 // Compare before writing photos/records. Existing records are never blocked on edit.
                 // Crisis acknowledgement takes precedence over this routine consistency hint.
-                if (!isEditing && !acceptQuality && current.systolic < 180 && current.diastolic < 120) {
+                if (!isEditing && !acceptQuality && !MeasurementQuality.isCrisis(current.systolic, current.diastolic)) {
                     val memberId = current.memberId.ifBlank { members.ownerId() }
                     val recent = repo.observeRange(
                         memberId,
@@ -178,42 +240,25 @@ class ConfirmReadingViewModel(
                     val comparison = MeasurementQuality.reminder(current.toReading(null).copy(memberId = memberId), recent, isEditing, acceptQuality)
                     if (comparison != null) {
                         _qualityWarning.value = comparison
-                        _saving.value = false
                         return@launch
                     }
                 }
                 val photoFilename = current.photo?.let { writePhotoToDisk(it) } ?: current.photoFilename
-                val reading = if (editingId != null) {
-                    BpReading(
-                        id = editingId!!,
-                        systolic = current.systolic, diastolic = current.diastolic, pulse = current.pulse,
-                        timestamp = current.timestamp, arm = current.arm, posture = current.posture,
-                        partOfDay = current.partOfDay, beforeMedication = current.beforeMedication,
-                        photoFilename = photoFilename, confidence = current.confidence,
-                        source = current.source, note = current.note,
-                        irregularHeartbeat = current.irregularHeartbeat,
-                        // Carry the (possibly reassigned) attribution so editing
-                        // doesn't silently re-home the reading to the owner.
-                        memberId = current.memberId,
-                    )
-                } else {
-                    current.toReading(photoFilename)
-                }
+                val updated = current.toReading(photoFilename)
+                val reading = editingId?.let { id ->
+                    val original = checkNotNull(repo.findById(id))
+                    updated.copy(id = id, createdAt = original.createdAt, medicationId = original.medicationId)
+                } ?: updated
                 repo.upsert(reading)
-                _saving.value = false
-                if (reading.systolic >= 180 || reading.diastolic >= 120) {
-                    _crisisWarning.value = true
-                } else {
-                    onDone()
-                }
+                afterCommit(reading, onDone)
             } catch (cancelled: CancellationException) {
-                _saving.value = false
                 throw cancelled
             } catch (e: Exception) {
                 Log.e(TAG, "[Confirm] save failed")
                 // 保留草稿並顯示錯誤,讓使用者可以重試
-                _saving.value = false
                 _saveError.value = context.getString(R.string.confirm_save_failed, e.message ?: context.getString(R.string.err_unknown))
+            } finally {
+                _saving.value = false
             }
         }
     }
@@ -254,6 +299,11 @@ class ConfirmReadingViewModel(
         savedState[KEY_PHOTO] = d.photoFilename
         savedState[KEY_SOURCE] = d.source.name
         savedState[KEY_MEMBER_ID] = d.memberId
+        savedState[KEY_SESSION_ID] = d.measurementSessionId
+        savedState[KEY_SEQUENCE] = d.measurementSequence
+        savedState[KEY_TARGET] = d.sessionTargetCount
+        savedState[KEY_INTERVAL] = d.sessionIntervalSeconds
+        savedState[KEY_ENDED] = d.sessionEndedAt?.toEpochMilli()
     }
 
     private fun restoreFromHandle(): BpReadingDraft = BpReadingDraft(
@@ -271,6 +321,11 @@ class ConfirmReadingViewModel(
         photoFilename = savedState.get<String>(KEY_PHOTO),
         source = runCatching { Source.valueOf(savedState.get<String>(KEY_SOURCE) ?: "") }.getOrDefault(Source.Manual),
         memberId = savedState.get<String>(KEY_MEMBER_ID) ?: "",
+        measurementSessionId = savedState.get<String>(KEY_SESSION_ID),
+        measurementSequence = savedState.get<Int>(KEY_SEQUENCE),
+        sessionTargetCount = savedState.get<Int>(KEY_TARGET),
+        sessionIntervalSeconds = savedState.get<Int>(KEY_INTERVAL),
+        sessionEndedAt = savedState.get<Long>(KEY_ENDED)?.let(Instant::ofEpochMilli),
     )
 
     private companion object {
@@ -289,5 +344,11 @@ class ConfirmReadingViewModel(
         const val KEY_SOURCE = "bp_source"
         const val KEY_MEMBER_ID = "bp_member_id"
         const val KEY_EDITING_ID = "bp_editing_id"
+        const val KEY_SESSION_ID = "bp_session_id"
+        const val KEY_SEQUENCE = "bp_session_sequence"
+        const val KEY_TARGET = "bp_session_target"
+        const val KEY_INTERVAL = "bp_session_interval"
+        const val KEY_ENDED = "bp_session_ended"
+        const val KEY_CRISIS = "bp_crisis_pending"
     }
 }

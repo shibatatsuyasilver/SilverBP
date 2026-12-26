@@ -185,7 +185,7 @@ class BpReadingSyncMapperTest {
 
     // --- in-memory fakes (no Room / Robolectric required) ---
 
-    private class FakeBpDao : BpDao {
+    internal class FakeBpDao : BpDao {
         private val rows = mutableMapOf<String, BpReadingEntity>()
 
         override fun observeLatest(): Flow<BpReadingEntity?> =
@@ -198,6 +198,10 @@ class BpReadingSyncMapperTest {
             flowOf(rows.values.filter { it.memberId == memberId }.maxByOrNull { it.timestamp })
         override fun observeAll(memberId: String): Flow<List<BpReadingEntity>> =
             flowOf(rows.values.filter { it.memberId == memberId }.sortedByDescending { it.timestamp })
+        override fun observeSession(memberId: String, sessionId: String): Flow<List<BpReadingEntity>> = error("unused")
+        override fun observeOpenSession(memberId: String): Flow<List<BpReadingEntity>> = error("unused")
+        override suspend fun sessionReadings(sessionId: String): List<BpReadingEntity> = error("unused")
+        override suspend fun markMirrored(id: String, ownerId: String, recordId: String) = error("unused")
         override fun observeFiltered(
             memberId: String, startInclusive: Long, endExclusive: Long, keyword: String,
             anyArm: Boolean, arms: List<String>, anyPosture: Boolean, postures: List<String>,
@@ -221,7 +225,7 @@ class BpReadingSyncMapperTest {
             rows.values.filter { it.hcRecordId == null && it.memberId == ownerId }
     }
 
-    private class FakeSyncDao : SyncDao {
+    internal class FakeSyncDao : SyncDao {
         override suspend fun allDevices(): List<com.silverbp.android.core.db.SyncDeviceEntity> = emptyList()
         private val tombstones = mutableMapOf<Pair<String, String>, TombstoneEntity>()
         private val devices = mutableMapOf<String, SyncDeviceEntity>()

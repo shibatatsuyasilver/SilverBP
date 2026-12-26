@@ -91,12 +91,8 @@ class HistoryViewModel(
     fun setRange(r: DateRange) { rangeFlow.value = r }
     fun setSort(s: SortOrder) { sortFlow.value = s }
 
-    fun delete(id: UUID) {
-        viewModelScope.launch { repo.delete(id) }
-    }
+    fun delete(id: UUID) = viewModelScope.launch { repo.delete(id) }
 
     /** Re-insert a just-deleted reading (Snackbar undo). Same id → restores in place. */
-    fun restore(reading: BpReading) {
-        viewModelScope.launch { repo.upsert(reading) }
-    }
+    suspend fun restore(reading: BpReading) = repo.restoreDeletedReading(reading)
 }

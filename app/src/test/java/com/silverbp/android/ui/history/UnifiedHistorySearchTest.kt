@@ -43,6 +43,12 @@ class UnifiedHistorySearchTest {
     private val last get() = states.last()
     private fun bp(id: String) = BpReading(memberId = id, timestamp = midnight, systolic = 120, diastolic = 80)
 
+    private fun sessionReading(sequence: Int) = bp("owner").copy(
+        timestamp = midnight.plusSeconds(if (sequence == 1) -30 else 30),
+        measurementSessionId = "group", measurementSequence = sequence,
+        sessionTargetCount = 2, sessionIntervalSeconds = 60, sessionEndedAt = midnight.plusSeconds(45),
+    )
+
     private fun TestScope.search(
         pressure: (ReadingSearchFilter, HealthDateWindow) -> Flow<List<BpReading>> = { _, _ -> flowOf(emptyList()) },
         glucose: (ReadingSearchFilter, HealthDateWindow) -> Flow<List<GlucoseReading>> = { _, _ -> flowOf(emptyList()) },
@@ -196,6 +202,76 @@ class UnifiedHistorySearchTest {
         runCurrent()
         assertEquals(observations.reversed(), last.grouped.flatMap { it.bpReadings })
         assertEquals(1, calls)
+    }
+
+    @Test fun midnightSessionHasOneHeaderAndKeepsBothRowsInOriginalSequenceAcrossSortChanges() = runTest {
+        val first = sessionReading(1)
+        val second = sessionReading(2)
+        val single = bp("owner")
+        val search = search(pressure = { _, _ -> flowOf(listOf(second, single, first)) })
+        runCurrent()
+        assertEquals(3, last.count)
+        val dateGroup = last.grouped.single()
+        assertEquals(day, dateGroup.date)
+        assertEquals(2, dateGroup.bpEntries.size)
+        assertEquals(listOf(first, second), dateGroup.bpEntries.first().session?.readings)
+        assertEquals(BpHistoryEntry(single), dateGroup.bpEntries.last())
+
+        search.setSort(SortOrder.Oldest)
+        runCurrent()
+        assertEquals(dateGroup.bpEntries.reversed(), last.grouped.single().bpEntries)
+    }
+
+    @Test fun sessionRecomputesOnEditDeleteAndUndoWithoutIncreasingTheCount() = runTest {
+        val first = sessionReading(1)
+        val second = sessionReading(2)
+        val updates = MutableStateFlow(listOf(second, first))
+        search(pressure = { _, _ -> updates })
+        runCurrent()
+        fun session() = requireNotNull(last.grouped.single().bpEntries.single().session)
+        assertTrue(session().isComplete)
+        assertEquals(120, session().averageSystolic)
+        val edited = first.copy(systolic = 136)
+        updates.value = listOf(second, edited)
+        runCurrent()
+        assertEquals(128, session().averageSystolic)
+        assertTrue(session().differsTooMuch)
+        updates.value = listOf(edited)
+        runCurrent()
+        assertEquals(1, last.count)
+        assertTrue(session().isEnded)
+        assertFalse(session().isComplete)
+        assertEquals(136, session().averageSystolic)
+        assertEquals(day.minusDays(1), last.grouped.single().date)
+        updates.value = listOf(second, edited)
+        runCurrent()
+        assertEquals(2, last.count)
+        assertTrue(session().isComplete)
+        assertEquals(128, session().averageSystolic)
+    }
+
+    @Test fun conflictingSessionMetadataKeepsEveryRawReadingVisible() = runTest {
+        val readings = listOf(sessionReading(2), sessionReading(2))
+        search(pressure = { _, _ -> flowOf(readings) })
+        runCurrent()
+        val dateGroup = last.grouped.single()
+        assertEquals(readings, dateGroup.bpReadings)
+        assertTrue(dateGroup.bpEntries.all { it.session == null })
+    }
+
+    @Test fun dateFilterKeepsOnlyMatchingRowsAndTheLinkToTheOriginalSession() = runTest {
+        val rows = listOf(sessionReading(2), sessionReading(1))
+        val search = search(pressure = { _, window -> flowOf(rows.filter { it.timestamp in window }) })
+        search.setRange(DateRange.Today)
+        runCurrent()
+        val todayGroup = last.grouped.single()
+        assertEquals(1, last.count)
+        assertEquals(listOf(rows.first()), todayGroup.bpReadings)
+        assertEquals("group", todayGroup.bpEntries.single().session?.sessionId)
+        search.setRange(DateRange.All)
+        runCurrent()
+        assertEquals(2, last.count)
+        assertEquals(rows.reversed(), last.grouped.single().bpReadings)
     }
 
     @Test fun midnightRollsTheWindowAndSharedStoreChangesOnlyAffectDates() = runTest {

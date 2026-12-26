@@ -46,6 +46,13 @@ object Routes {
     fun confirmEdit(id: String) = "confirm/$id"
     const val ARG_READING_ID = "readingId"
 
+    const val ARG_BP_SESSION_MEMBER = "bpSessionMember"
+    const val BP_SESSION = "bp/session/{bpSessionMember}"
+    const val BP_SESSION_CAPTURE = "bp/session/capture/camera"
+    const val BP_SESSION_CONFIRM = "bp/session/confirm/{readingId}"
+    fun bpSession(memberId: String) = "bp/session/$memberId"
+    fun bpSessionConfirm(draft: Boolean) = "bp/session/confirm/" + if (draft) "draft" else "new"
+
     // Blood-glucose (血糖, v19) capture → confirm flow. Root-level so the bottom
     // bar hides while active, mirroring the BP CAPTURE/CONFIRM routes. CONFIRM
     // reads the staged OCR/camera draft from GlucoseCaptureSessionHolder when the

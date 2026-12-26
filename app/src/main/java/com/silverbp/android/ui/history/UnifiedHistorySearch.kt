@@ -6,6 +6,8 @@ import com.silverbp.android.core.GlucoseUnit
 import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.core.WeightReading
 import com.silverbp.android.core.WeightUnit
+import com.silverbp.android.core.measurement.BpMeasurementSession
+import com.silverbp.android.core.measurement.BpSessionCalculator
 import com.silverbp.android.core.search.ReadingCriteria
 import com.silverbp.android.core.search.ReadingSearchFilter
 import com.silverbp.android.core.search.ReadingType
@@ -31,12 +33,18 @@ import kotlinx.coroutines.flow.transformLatest
 import java.time.LocalDate
 import java.time.ZoneId
 
+/** A session occupies the position of its most recent matching reading. */
+data class BpHistoryEntry(val reading: BpReading, val session: BpMeasurementSession? = null)
+
 data class CombinedDayGroup(
     val date: LocalDate,
-    val bpReadings: List<BpReading>,
+    val bpEntries: List<BpHistoryEntry>,
     val glucoseReadings: List<GlucoseReading>,
     val weightReadings: List<WeightReading>,
-)
+) {
+    /** Search and day counts continue to count matching raw rows. */
+    val bpReadings: List<BpReading> get() = bpEntries.flatMap { it.session?.readings ?: listOf(it.reading) }
+}
 
 data class UnifiedHistoryUiState(
     val memberId: String = "",
@@ -153,7 +161,27 @@ internal class UnifiedHistorySearch(
     )
 }
 
-/** Room already orders each stream newest first. Reverse views avoid per-day re-sorts. */
+/**
+ * Room emits newest first. Group before assigning days so a session spanning
+ * midnight has one header. Invalid metadata leaves the original rows visible.
+ */
+private fun bpHistoryEntries(bp: List<BpReading>): List<BpHistoryEntry> {
+    val sessions = bp.asSequence().filter { it.measurementSessionId != null }
+        .groupBy { it.memberId to it.measurementSessionId }
+        .mapValues { (_, rows) -> BpSessionCalculator.calculateOrNull(rows) }
+    val shown = mutableSetOf<Pair<String, String>>()
+    return bp.mapNotNull { row ->
+        val key = row.measurementSessionId?.let { row.memberId to it }
+        val group = key?.let { sessions[it] }
+        when {
+            key == null || group == null -> BpHistoryEntry(row)
+            shown.add(key) -> BpHistoryEntry(row, group)
+            else -> null
+        }
+    }
+}
+
+/** Reverse views avoid per-day re-sorts. */
 private fun groupReadings(
     bp: List<BpReading>,
     glucose: List<GlucoseReading>,
@@ -162,7 +190,7 @@ private fun groupReadings(
     zone: ZoneId,
 ): List<CombinedDayGroup> {
     fun <T> List<T>.ordered() = if (order == SortOrder.Oldest) asReversed() else this
-    val bpByDate = bp.ordered().groupBy { it.timestamp.atZone(zone).toLocalDate() }
+    val bpByDate = bpHistoryEntries(bp).ordered().groupBy { it.reading.timestamp.atZone(zone).toLocalDate() }
     val glucoseByDate = glucose.ordered().groupBy { it.timestamp.atZone(zone).toLocalDate() }
     val weightByDate = weight.ordered().groupBy { it.timestamp.atZone(zone).toLocalDate() }
     val days = sortedSetOf<LocalDate>(reverseOrder())

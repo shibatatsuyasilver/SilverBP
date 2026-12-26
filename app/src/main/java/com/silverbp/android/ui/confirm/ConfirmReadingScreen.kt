@@ -1,5 +1,6 @@
 package com.silverbp.android.ui.confirm
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -62,14 +64,17 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.withResumed
 import com.silverbp.android.R
 import com.silverbp.android.core.Arm
 import com.silverbp.android.core.Member
 import com.silverbp.android.core.PartOfDay
 import com.silverbp.android.core.Posture
 import com.silverbp.android.core.Source
+import com.silverbp.android.core.measurement.BpSessionStep
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.BpReadingValue
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
@@ -85,8 +90,10 @@ import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.components.categoryShortLabel
 import com.silverbp.android.ui.components.classify
 import com.silverbp.android.ui.components.statusFor
+import com.silverbp.android.ui.member.displayNameOrFallback
 import com.silverbp.android.ui.theme.AppSpacing
 import com.silverbp.android.ui.theme.BpRedSbp
+import com.silverbp.android.ui.theme.LocalSilverBpColors
 import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -97,14 +104,30 @@ fun ConfirmReadingScreen(
     onCancel: () -> Unit,
     vm: ConfirmReadingViewModel = viewModel(),
     backfill: MeasurementBackfill? = null,
+    sessionStep: BpSessionStep? = null,
 ) {
-    LaunchedEffect(readingIdArg, backfill) { vm.initWith(readingIdArg, backfill) }
+    LaunchedEffect(readingIdArg, backfill, sessionStep) {
+        vm.initWith(readingIdArg, backfill, sessionStep)
+    }
+    val sessionSaved by vm.sessionSaved.collectAsStateWithLifecycle()
+    if (sessionSaved) {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(lifecycle) { lifecycle.withResumed { onSaved() } }
+    }
     val draft by vm.draft.collectAsStateWithLifecycle()
     val saving by vm.saving.collectAsStateWithLifecycle()
     val saveError by vm.saveError.collectAsStateWithLifecycle()
     val crisisWarning by vm.crisisWarning.collectAsStateWithLifecycle()
     val qualityWarning by vm.qualityWarning.collectAsStateWithLifecycle()
     val activeMembers by vm.activeMembers.collectAsStateWithLifecycle()
+    val owner = activeMembers.readingOwner(draft.memberId)
+    val memberChanged = if (sessionStep != null) {
+        val selected by vm.selectedMemberId.collectAsStateWithLifecycle(initialValue = "")
+        selected.isNotEmpty() && selected != sessionStep.memberId
+    } else false
+    val canSave = draft.isValid && !saving && !sessionSaved && !crisisWarning && !memberChanged
+    val savingSession = sessionStep != null && (saving || sessionSaved)
+    BackHandler(enabled = savingSession) { /* Keep the confirmation visible until any alert is shown. */ }
 
     val isEditing = remember(readingIdArg) {
         readingIdArg != null && readingIdArg != "new" && readingIdArg != "draft" &&
@@ -120,7 +143,7 @@ fun ConfirmReadingScreen(
             AppTopBar(
                 title = titleText,
                 navigationIcon = {
-                    TextButton(onClick = onCancel) {
+                    TextButton(onClick = onCancel, enabled = !savingSession) {
                         Text(stringResource(R.string.cancel))
                     }
                 },
@@ -135,7 +158,7 @@ fun ConfirmReadingScreen(
                         }
                     }
                     TextButton(
-                        enabled = draft.isValid && !saving,
+                        enabled = canSave,
                         onClick = { vm.save(onSaved) },
                     ) {
                         Text(
@@ -156,7 +179,9 @@ fun ConfirmReadingScreen(
                 .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
-            if (!isEditing) {
+            if (draft.measurementSessionId != null) {
+                SessionConfirmationHint(draft, owner, memberChanged, isEditing)
+            } else if (!isEditing) {
                 Row(
                     modifier = Modifier.fillMaxWidth()
                         .background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.small)
@@ -175,7 +200,7 @@ fun ConfirmReadingScreen(
                 )
             }
 
-            BpValueHero(draft, activeMembers.readingOwner(draft.memberId))
+            BpValueHero(draft, owner)
 
             StandardCard(verticalArrangement = Arrangement.Top) {
                 NumberField(
@@ -220,7 +245,7 @@ fun ConfirmReadingScreen(
 
             // Attribution row — reassign THIS reading before saving (does not
             // change the global member selection). Hidden for single-member installs.
-            if (activeMembers.size > 1) {
+            if (activeMembers.size > 1 && draft.measurementSessionId == null) {
                 StandardCard(title = stringResource(R.string.member_reading_owner_label)) {
                     MemberAttributionRow(
                         members = activeMembers,
@@ -292,7 +317,7 @@ fun ConfirmReadingScreen(
             ExpressivePrimaryButton(
                 text = stringResource(R.string.save),
                 onClick = { vm.save(onSaved) },
-                enabled = draft.isValid && !saving,
+                enabled = canSave,
                 icon = Icons.Filled.Check,
                 fillWidth = true,
             )
@@ -361,6 +386,53 @@ fun ConfirmReadingScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun SessionConfirmationHint(
+    draft: BpReadingDraft,
+    owner: Member?,
+    memberChanged: Boolean,
+    isEditing: Boolean,
+) {
+    val status = LocalSilverBpColors.current
+    val background = if (memberChanged) status.cautionContainer else MaterialTheme.colorScheme.primaryContainer
+    val foreground = if (memberChanged) status.caution else MaterialTheme.colorScheme.onPrimaryContainer
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .background(background, MaterialTheme.shapes.small)
+            .padding(AppSpacing.sectionGap),
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+    ) {
+        Icon(
+            Icons.Filled.Lock,
+            contentDescription = stringResource(R.string.bp_session_confirm_member_locked),
+            tint = foreground,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.tight)) {
+            if (draft.measurementSequence != null && draft.sessionTargetCount != null) {
+                Text(
+                    stringResource(R.string.bp_session_confirm_progress, draft.measurementSequence, draft.sessionTargetCount),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = foreground,
+                )
+            }
+            if (owner != null) {
+                Text(
+                    stringResource(R.string.bp_session_confirm_owner, displayNameOrFallback(owner)),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = foreground,
+                )
+            }
+            if (!isEditing) {
+                Text(
+                    stringResource(if (memberChanged) R.string.bp_session_confirm_member_changed else R.string.bp_quality_rest),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = foreground,
+                )
+            }
+        }
     }
 }
 

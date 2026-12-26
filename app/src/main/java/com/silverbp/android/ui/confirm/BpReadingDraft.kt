@@ -6,6 +6,7 @@ import com.silverbp.android.core.BpReading
 import com.silverbp.android.core.PartOfDay
 import com.silverbp.android.core.Posture
 import com.silverbp.android.core.Source
+import com.silverbp.android.core.measurement.BpSessionStep
 import java.time.Instant
 
 /**
@@ -33,9 +34,36 @@ data class BpReadingDraft(
      * [com.silverbp.android.core.BpRepository.upsert].
      */
     val memberId: String = "",
+    val measurementSessionId: String? = null,
+    val measurementSequence: Int? = null,
+    val sessionTargetCount: Int? = null,
+    val sessionIntervalSeconds: Int? = null,
+    val sessionEndedAt: Instant? = null,
 ) {
     val isValid: Boolean
         get() = systolic in 61..259 && diastolic in 31..159 && diastolic < systolic
+
+    /** A live session uses the phone clock even when the monitor shows an old date. */
+    fun forSession(step: BpSessionStep?, measuredAt: Instant = Instant.now()): BpReadingDraft =
+        if (step == null) this else copy(
+            timestamp = measuredAt,
+            memberId = step.memberId,
+            arm = step.arm,
+            posture = step.posture,
+            beforeMedication = step.beforeMedication,
+            measurementSessionId = step.sessionId,
+            measurementSequence = step.sequence,
+            sessionTargetCount = step.targetCount,
+            sessionIntervalSeconds = step.intervalSeconds,
+            sessionEndedAt = null,
+        )
+
+    /** Never consume a stale photo from another member, step or single-reading flow. */
+    fun matches(step: BpSessionStep?): Boolean =
+        if (step == null) measurementSessionId == null
+        else measurementSessionId == step.sessionId && memberId == step.memberId &&
+            measurementSequence == step.sequence && sessionTargetCount == step.targetCount &&
+            sessionIntervalSeconds == step.intervalSeconds
 
     fun toReading(photoFilename: String? = null) = BpReading(
         systolic = systolic, diastolic = diastolic, pulse = pulse,
@@ -43,6 +71,9 @@ data class BpReadingDraft(
         beforeMedication = beforeMedication, irregularHeartbeat = irregularHeartbeat,
         confidence = confidence, note = note, photoFilename = photoFilename ?: this.photoFilename,
         source = source, memberId = memberId,
+        measurementSessionId = measurementSessionId, measurementSequence = measurementSequence,
+        sessionTargetCount = sessionTargetCount, sessionIntervalSeconds = sessionIntervalSeconds,
+        sessionEndedAt = sessionEndedAt,
     )
 
     companion object {
@@ -52,6 +83,9 @@ data class BpReadingDraft(
             beforeMedication = r.beforeMedication, irregularHeartbeat = r.irregularHeartbeat,
             confidence = r.confidence, note = r.note, photoFilename = r.photoFilename,
             source = r.source, memberId = r.memberId,
+            measurementSessionId = r.measurementSessionId, measurementSequence = r.measurementSequence,
+            sessionTargetCount = r.sessionTargetCount, sessionIntervalSeconds = r.sessionIntervalSeconds,
+            sessionEndedAt = r.sessionEndedAt,
         )
     }
 }

@@ -34,12 +34,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.withResumed
 import com.silverbp.android.R
 import com.silverbp.android.capture.CaptureSessionHolder
-import com.silverbp.android.core.Source
+import com.silverbp.android.core.measurement.BpSessionStep
 import com.silverbp.android.ui.confirm.BpReadingDraft
 import java.io.File
-import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.Executors
 
@@ -49,11 +49,22 @@ fun CaptureScreen(
     onManualEntry: () -> Unit,
     onClose: () -> Unit,
     vm: CaptureFlowViewModel = viewModel(),
+    sessionStep: BpSessionStep? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val phase by vm.phase.collectAsStateWithLifecycle()
     val readiness by vm.readiness.collectAsStateWithLifecycle()
+    val openDraft: () -> Unit = if (sessionStep == null) {
+        { onCaptured("draft") }
+    } else vm::sessionDraftReady
+    if (phase is CapturePhase.SessionDraftReady) {
+        LaunchedEffect(vm, lifecycleOwner) {
+            lifecycleOwner.lifecycle.withResumed {
+                if (vm.consumeSessionDraft()) onCaptured("draft")
+            }
+        }
+    }
 
     var hasPermission by remember {
         mutableStateOf(
@@ -73,7 +84,7 @@ fun CaptureScreen(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            vm.loadFromUri(uri) { onCaptured("draft") }
+            vm.loadFromUri(uri, sessionStep, openDraft)
         }
     }
 
@@ -116,7 +127,10 @@ fun CaptureScreen(
             readiness = readiness,
             analyzing = if (phase is CapturePhase.Recognizing) stringResource(R.string.recognizing) else null,
             error = (phase as? CapturePhase.Error)?.message,
-            guidance = stringResource(R.string.bp_quality_rest),
+            guidance = if (sessionStep == null) stringResource(R.string.bp_quality_rest) else {
+                stringResource(R.string.bp_session_confirm_progress, sessionStep.sequence, sessionStep.targetCount) +
+                    "\n" + stringResource(R.string.bp_quality_rest)
+            },
             icon = Icons.Filled.Favorite,
             onClose = onClose,
             onPickPhoto = {
@@ -129,17 +143,17 @@ fun CaptureScreen(
             onManualEntry = onManualEntry,
             onRequestPermission = { permLauncher.launch(Manifest.permission.CAMERA) },
             onRetry = { vm.setCapturing() },
-            onManualAfterError = { onCaptured("draft") },
+            onManualAfterError = openDraft,
             onShutter = shutter@ {
                 val capture = imageCapture ?: return@shutter
                 capturePhoto(context, capture) { bmp ->
                     if (bmp != null) {
-                        vm.processCapturedImage(bmp) { onCaptured("draft") }
+                        vm.processCapturedImage(bmp, sessionStep, openDraft)
                     } else {
                         CaptureSessionHolder.put(
-                            BpReadingDraft(timestamp = Instant.now(), source = Source.Manual),
+                            BpReadingDraft().forSession(sessionStep),
                         )
-                        onCaptured("draft")
+                        openDraft()
                     }
                 }
             },

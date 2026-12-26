@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bp_session_title">Consecutive BP readings</string>
+    <string name="bp_session_single">Single reading</string>
+    <string name="bp_session_resume">Resume BP session</string>
+    <string name="bp_session_resume_progress">Resume BP session · %1$d of %2$d saved</string>
+    <string name="bp_session_count">Number of readings</string>
+    <string name="bp_session_count_option">%1$d readings</string>
+    <string name="bp_session_interval">Time between readings</string>
+    <string name="bp_session_seconds">%1$d sec</string>
+    <string name="bp_session_medication">Medication timing</string>
+    <string name="bp_session_start">Start with camera</string>
+    <string name="bp_session_next">Take next reading with camera</string>
+    <string name="bp_session_progress">Reading %1$d of %2$d saved</string>
+    <string name="bp_session_pulse">Pulse %1$d bpm</string>
+    <string name="bp_session_countdown">Time until next reading</string>
+    <string name="bp_session_clock">%1$02d:%2$02d</string>
+    <string name="bp_session_remaining">Next reading in %1$d sec</string>
+    <string name="bp_session_leave">You can leave this screen and resume from Today.</string>
+    <string name="bp_session_ready">Ready for reading %1$d of %2$d</string>
+    <string name="bp_session_finish_early">End early and keep readings</string>
+    <string name="bp_session_finish_failed">Could not end this session. Please try again.</string>
+    <string name="bp_session_average">Average blood pressure</string>
+    <string name="bp_session_full">View full records</string>
+    <string name="bp_session_less">Hide details</string>
+    <string name="bp_session_done">Done</string>
+    <string name="bp_session_removed">All readings in this session have been deleted.</string>
+
+    <string name="bp_session_confirm_progress">Reading %1$d of %2$d</string>
+    <string name="bp_session_confirm_member_locked">The member is fixed for this session</string>
+    <string name="bp_session_confirm_owner">Measuring for %1$s</string>
+    <string name="bp_session_confirm_member_changed">The selected member has changed. Return to Today and select the original member to continue.</string>
+    <string name="bp_session_confirm_restore_failed">Could not check whether this reading was saved. Return to the session to check your progress.</string>
+    <string name="bp_session_history_average">BP session average · %1$s</string>
+    <string name="bp_session_history_pulse">Average pulse %1$d bpm</string>
+    <string name="bp_session_history_sequence">BP reading %1$d</string>
+    <string name="bp_session_history_complete">Complete · %1$d of %2$d</string>
+    <string name="bp_session_history_incomplete">Incomplete · %1$d of %2$d</string>
+    <string name="bp_session_history_active">In progress · %1$d of %2$d</string>
+    <string name="bp_session_history_matching">Matches shown · %1$d. The average includes the entire session.</string>
+    <string name="bp_session_history_variation">Large difference between readings</string>
+    <string name="bp_session_history_difference">Systolic difference %1$d mmHg\nDiastolic difference %2$d mmHg</string>
+    <string name="bp_session_history_expand">Show individual readings</string>
+    <string name="bp_session_history_collapse">Hide individual readings</string>
+    <string name="bp_session_history_restore_failed">Could not restore this reading. Check the current session in History.</string>
+</resources>

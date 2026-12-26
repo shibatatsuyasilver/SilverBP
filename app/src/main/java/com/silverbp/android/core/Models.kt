@@ -62,6 +62,13 @@ data class BpReading(
      * Not part of the cross-platform schema; iOS has no equivalent.
      */
     val hcRecordId: String? = null,
+    /** Explicit session membership only. The original, one-based sequence survives edits and deletions. */
+    val measurementSessionId: String? = null,
+    val measurementSequence: Int? = null,
+    val sessionTargetCount: Int? = null,
+    val sessionIntervalSeconds: Int? = null,
+    /** Set on every remaining member of a finished or stopped session. */
+    val sessionEndedAt: Instant? = null,
 )
 
 data class UserProfile(

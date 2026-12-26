@@ -9,8 +9,13 @@ object MeasurementQuality {
     const val DIFFERENCE_MMHG = 10
     const val MIN_INTERVAL_SECONDS = 60L
 
+    fun isCrisis(systolic: Int, diastolic: Int): Boolean = systolic >= 180 || diastolic >= 120
+
+    fun differsTooMuch(systolicDifference: Int, diastolicDifference: Int): Boolean =
+        systolicDifference > DIFFERENCE_MMHG || diastolicDifference > DIFFERENCE_MMHG
+
     data class Comparison(val previous: BpReading, val systolicDifference: Int, val diastolicDifference: Int, val secondsApart: Long) {
-        val differsTooMuch: Boolean get() = systolicDifference > DIFFERENCE_MMHG || diastolicDifference > DIFFERENCE_MMHG
+        val differsTooMuch: Boolean get() = MeasurementQuality.differsTooMuch(systolicDifference, diastolicDifference)
         val tooSoon: Boolean get() = secondsApart < MIN_INTERVAL_SECONDS
         val needsReminder: Boolean get() = differsTooMuch || tooSoon
     }
@@ -34,7 +39,7 @@ object MeasurementQuality {
 
     /** Shared save/UI decision, keeping editing, explicit acceptance and crisis precedence testable. */
     fun reminder(current: BpReading, recent: List<BpReading>, editing: Boolean, accepted: Boolean): Comparison? {
-        if (editing || accepted || current.systolic >= 180 || current.diastolic >= 120) return null
+        if (editing || accepted || isCrisis(current.systolic, current.diastolic)) return null
         return compare(current, recent)?.takeIf { it.needsReminder }
     }
 }

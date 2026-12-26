@@ -29,6 +29,15 @@ class CarePolicyTest {
         assertTrue(allowed.all { it.values == mapOf("systolic" to "120") })
     }
 
+    @Test fun `blood pressure sessions remain private in care sharing`() {
+        val grouped = row.copy(values = row.values + mapOf(
+            "measurementSessionId" to "session-1", "measurementSequence" to "1",
+            "sessionTargetCount" to "2", "sessionIntervalSeconds" to "60", "sessionEndedAt" to "200",
+        ))
+        val shared = CarePolicy.filter(grant, listOf(grouped), 20).single()
+        assertEquals(mapOf("systolic" to "120"), shared.values)
+    }
+
     @Test fun `expiry and revocation stop both historical and new data`() {
         for (scope in listOf(grant.copy(revokedAt = 20, revision = 2), grant.copy(expiresAt = 20), grant.copy(createdAt = 21))) {
             assertTrue(CarePolicy.filter(scope, listOf(row), 20).isEmpty())

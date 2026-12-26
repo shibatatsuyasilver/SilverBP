@@ -37,6 +37,11 @@ fun BpReading.toEntity() = BpReadingEntity(
     createdAt = createdAt.toEpochMilli(),
     updatedAt = updatedAt.toEpochMilli(),
     hcRecordId = hcRecordId,
+    measurementSessionId = measurementSessionId,
+    measurementSequence = measurementSequence,
+    sessionTargetCount = sessionTargetCount,
+    sessionIntervalSeconds = sessionIntervalSeconds,
+    sessionEndedAt = sessionEndedAt?.toEpochMilli(),
 )
 
 fun BpReadingEntity.toDomain() = BpReading(
@@ -59,6 +64,11 @@ fun BpReadingEntity.toDomain() = BpReading(
     createdAt = Instant.ofEpochMilli(createdAt),
     updatedAt = Instant.ofEpochMilli(updatedAt),
     hcRecordId = hcRecordId,
+    measurementSessionId = measurementSessionId,
+    measurementSequence = measurementSequence,
+    sessionTargetCount = sessionTargetCount,
+    sessionIntervalSeconds = sessionIntervalSeconds,
+    sessionEndedAt = sessionEndedAt?.let(Instant::ofEpochMilli),
 )
 
 fun UserProfile.toEntity() = UserProfileEntity(

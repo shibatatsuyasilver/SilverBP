@@ -33,6 +33,11 @@ import com.silverbp.android.sync.mapping.SyncRecordMapper
  *  15: createdAtMs     (int)
  *  16: updatedAtMs     (int)
  *  17: memberId        (string — v18 owning member; absent on pre-v18 peers)
+ *  18: measurementSessionId (string — optional v25 group)
+ *  19: measurementSequence (int — one-based)
+ *  20: sessionTargetCount (int)
+ *  21: sessionIntervalSeconds (int)
+ *  22: sessionEndedAt (int? — Long ms since epoch)
  *
  * `reading_tag` membership is emitted as separate records (Phase 2);
  * `hcRecordId` stays local (platform-specific Health Connect dedup key).
@@ -75,6 +80,11 @@ class BpReadingSyncMapper(
         const val CREATED_AT_MS = 15
         const val UPDATED_AT_MS = 16
         const val MEMBER_ID = 17
+        const val SESSION_ID = 18
+        const val SEQUENCE = 19
+        const val TARGET_COUNT = 20
+        const val INTERVAL_SECONDS = 21
+        const val ENDED_AT = 22
     }
 
     override fun encode(entity: BpReadingEntity, hlc: Hlc): SyncRecord {
@@ -97,6 +107,15 @@ class BpReadingSyncMapper(
             Field.UPDATED_AT_MS to SyncValue.Int64(entity.updatedAt),
             Field.MEMBER_ID to SyncValue.Text(entity.memberId),
         )
+        // Leave single readings byte-compatible with older peers. Session
+        // statistics are always derived from the individual records.
+        entity.measurementSessionId?.let { id ->
+            payload[Field.SESSION_ID] = SyncValue.Text(id)
+            entity.measurementSequence?.let { payload[Field.SEQUENCE] = SyncValue.Int64(it.toLong()) }
+            entity.sessionTargetCount?.let { payload[Field.TARGET_COUNT] = SyncValue.Int64(it.toLong()) }
+            entity.sessionIntervalSeconds?.let { payload[Field.INTERVAL_SECONDS] = SyncValue.Int64(it.toLong()) }
+            entity.sessionEndedAt?.let { payload[Field.ENDED_AT] = SyncValue.Int64(it) }
+        }
         return SyncRecord(
             type = SyncEntityType.BP_READING,
             pk = entity.id,
@@ -124,6 +143,18 @@ class BpReadingSyncMapper(
         }
 
         val p = record.payload
+        val member = optionalString(p, Field.MEMBER_ID)?.takeIf { it.isNotBlank() }
+        val sequence = optionalInt(p, Field.SEQUENCE)
+        val target = optionalInt(p, Field.TARGET_COUNT)
+        val interval = optionalInt(p, Field.INTERVAL_SECONDS)
+        // Missing or incomplete metadata cannot establish membership. Keep
+        // the original reading, without creating an unusable open session.
+        val sessionId = optionalString(p, Field.SESSION_ID)?.takeIf {
+            it.isNotBlank() && member != null &&
+                target != null && target in 2L..3L &&
+                sequence != null && sequence in 1L..target &&
+                interval != null && interval in 1L..Int.MAX_VALUE.toLong()
+        }
         val entity = BpReadingEntity(
             id = record.pk,
             systolic = extractInt(p, Field.SYSTOLIC).toInt(),
@@ -143,9 +174,12 @@ class BpReadingSyncMapper(
             // Tag 17 (v18). Absent / blank on a pre-v18 peer or backup → resolve
             // to the owner so the reading isn't orphaned outside every
             // member-scoped query.
-            memberId = optionalString(p, Field.MEMBER_ID)
-                ?.takeIf { it.isNotBlank() }
-                ?: ownerIdProvider(),
+            memberId = member ?: ownerIdProvider(),
+            measurementSessionId = sessionId,
+            measurementSequence = sessionId?.let { sequence?.toInt() },
+            sessionTargetCount = sessionId?.let { target?.toInt() },
+            sessionIntervalSeconds = sessionId?.let { interval?.toInt() },
+            sessionEndedAt = sessionId?.let { optionalInt(p, Field.ENDED_AT) },
             createdAt = extractInt(p, Field.CREATED_AT_MS),
             updatedAt = extractInt(p, Field.UPDATED_AT_MS),
             hlcUpdatedAt = record.hlc.packed,

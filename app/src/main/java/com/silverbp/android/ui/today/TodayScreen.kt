@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.NightsStay
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.WbSunny
@@ -34,7 +35,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -78,6 +82,7 @@ import com.silverbp.android.ui.components.glucoseUnitLabel
 import com.silverbp.android.ui.components.statusFor
 import com.silverbp.android.ui.components.weightCategoryLabel
 import com.silverbp.android.ui.member.MemberSwitcherChip
+import com.silverbp.android.ui.measurement.BpMeasurementChoice
 import com.silverbp.android.ui.theme.AppSpacing
 import com.silverbp.android.ui.theme.MetricAccent
 import java.time.LocalTime
@@ -86,11 +91,9 @@ import java.time.LocalTime
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TodayScreen(
-    // Each card carries its own "記一筆" in both empty and populated states (no
-    // top-bar "+" chooser): onCaptureBp opens the BP camera; onCaptureGlucose
-    // opens the meter-capture flow. The per-card inline "記一筆" prompts — empty
-    // and populated alike — reuse these same callbacks.
+    // Both BP card states offer the original camera flow and a member-bound session.
     onCaptureBp: () -> Unit,
+    onBpSession: (String) -> Unit,
     onCaptureGlucose: () -> Unit,
     onAddManual: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -121,6 +124,18 @@ fun TodayScreen(
     vm: TodayViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val openSession by vm.openBpSession.collectAsStateWithLifecycle()
+    val resume = openSession?.takeIf { it.memberId == state.memberId }
+    var choosingBp by rememberSaveable(state.memberId) { mutableStateOf(false) }
+
+    if (choosingBp && !state.isLoading && !state.error) {
+        BpMeasurementChoice(
+            resume = resume != null,
+            onSingle = { choosingBp = false; onCaptureBp() },
+            onSession = { choosingBp = false; onBpSession(state.memberId) },
+            onDismiss = { choosingBp = false },
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -194,15 +209,22 @@ fun TodayScreen(
                 else -> {
                     // BP HERO — today's latest reading as a vivid indigo-gradient
                     // card (or a friendly inline "記一筆" prompt when none today).
-                    // Both states carry a "記一筆" affordance; it reuses the BP
-                    // capture callback (onCaptureBp).
                     BpHeroCard(
                         readings = state.todayBp,
                         guideline = state.guideline,
-                        onRecord = onCaptureBp,
+                        onRecord = { choosingBp = true },
                         onEdit = onEditBp,
                         modifier = Modifier.padding(horizontal = AppSpacing.screenH),
                     )
+                    if (resume != null) {
+                        ExpressiveSecondaryButton(
+                            text = stringResource(R.string.bp_session_resume_progress, resume.readings.size, resume.targetCount),
+                            onClick = { onBpSession(resume.memberId) },
+                            icon = Icons.Filled.PlayArrow,
+                            fillWidth = true,
+                            modifier = Modifier.padding(horizontal = AppSpacing.screenH),
+                        )
+                    }
 
                     // Let the cards stack before a large font forces numbers to break.
                     val stack = LocalDensity.current.fontScale > 1.2f ||
