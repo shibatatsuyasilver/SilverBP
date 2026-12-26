@@ -150,7 +150,7 @@ class StrengthWorkoutRepositoryTest {
         assertEquals(saved.createdAt, saved.updatedAt) // both stamped from the same now
     }
 
-    private class FakeStrengthDao : StrengthWorkoutDao {
+    internal class FakeStrengthDao : StrengthWorkoutDao {
         private val sessions = mutableMapOf<String, StrengthWorkoutSessionEntity>()
         private val sets = mutableMapOf<String, SetLogEntity>()
         val tombstones = mutableListOf<TombstoneEntity>()
@@ -183,7 +183,7 @@ class StrengthWorkoutRepositoryTest {
         override suspend fun count(): Int = sessions.size
     }
 
-    private class FakeLibraryDao : ExerciseLibraryDao {
+    internal class FakeLibraryDao : ExerciseLibraryDao {
         override fun observeAll(): Flow<List<ExerciseCatalogItemEntity>> = flowOf(emptyList())
         override suspend fun allOnce(): List<ExerciseCatalogItemEntity> = emptyList()
         override fun observeFavorites(): Flow<List<ExerciseCatalogItemEntity>> = flowOf(emptyList())

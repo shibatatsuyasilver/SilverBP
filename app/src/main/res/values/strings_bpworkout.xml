@@ -8,8 +8,37 @@
     <string name="bpworkout_gate_start_anyway">Start anyway</string>
     <string name="bpworkout_gate_cancel">Cancel</string>
 
-    <!-- Post-workout BP association (summary screen) -->
-    <string name="bpworkout_post_linked">Linked to your most recent BP reading</string>
+    <!-- Workout capture, summaries and pairing sheet -->
+    <string name="bpworkout_route_start">Start</string>
+    <string name="bpworkout_route_end">Finish</string>
+    <string name="bpworkout_owner">This reading is for your own profile. Check the measurement time before saving.</string>
+    <string name="bpworkout_owner_capture">Me · Workout BP\n%1$s</string>
+    <string name="bpworkout_gate_hint">Choose your pre-workout reading from the last %1$d minutes. You can change or remove it before saving the workout.</string>
+    <string name="bpworkout_pair_title">Workout BP</string>
+    <string name="bpworkout_draft_hint">Review the readings below. Pairings are saved when you save the workout.</string>
+    <string name="bpworkout_rules">Only your own readings within %1$d minutes before the start or after the end are eligible. To reuse a reading, unlink it from the other workout first.</string>
+    <string name="bpworkout_interval">%1$s – %2$s</string>
+    <string name="bpworkout_invalid">This pairing is no longer eligible. Replace it or unlink it to continue.</string>
+    <string name="bpworkout_pairing_skipped">Workout saved. Check incomplete BP pairings in workout history.</string>
+    <string name="bpworkout_failed">Couldn’t save the change. Check the available readings and try again.</string>
+    <string name="bpworkout_no_candidates">No available readings in this window.</string>
+    <string name="bpworkout_average">Avg of %1$d</string>
+    <string name="bpworkout_pre_missing">Before · Unpaired</string>
+    <string name="bpworkout_post_missing">After · Unpaired</string>
+    <string name="bpworkout_pre_offset">%1$d min before the start</string>
+    <string name="bpworkout_post_offset">%1$d min after the end</string>
+    <string name="bpworkout_span">%1$d min between readings</string>
+    <string name="bpworkout_value">%1$d/%2$d mmHg</string>
+    <string name="bpworkout_delta">Δ SYS / DIA  %1$+d / %2$+d mmHg</string>
+    <string name="bpworkout_delta_pulse">Δ Pulse  %1$+d bpm</string>
+    <string name="bpworkout_select">Choose</string>
+    <string name="bpworkout_change">Change</string>
+    <string name="bpworkout_selected">Paired</string>
+    <string name="bpworkout_hide">Hide choices</string>
+    <string name="bpworkout_pair">Pair readings</string>
+    <string name="bpworkout_edit">Edit pairing</string>
+    <string name="bpworkout_unlink">Unlink</string>
+    <string name="bpworkout_done">Done</string>
     <string name="bpworkout_post_measure">Measure post-workout BP</string>
 
     <!-- Today task hint -->

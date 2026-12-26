@@ -19,7 +19,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -37,6 +40,7 @@ import com.silverbp.android.ui.coach.components.WeeklyProgressCard
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressiveSecondaryButton
 import com.silverbp.android.ui.components.StandardCard
+import com.silverbp.android.ui.exercise.WorkoutBpGateDialog
 import com.silverbp.android.ui.exercise.rememberExercisePermissionState
 import com.silverbp.android.ui.theme.AppSpacing
 
@@ -49,22 +53,25 @@ fun CoachScreen(
     onOpenLogSleep: () -> Unit = {},
     onOpenLogMedication: () -> Unit = {},
     onStartExercise: () -> Unit = {},
+    onMeasureBp: () -> Unit = {},
     vm: CoachViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
 
-    // "去散步" starts a Walking session directly. We still request the location /
-    // notification / activity-recognition perms the foreground tracking service
-    // needs (starting it without location permission crashes on modern Android),
-    // but intentionally NO pre-workout BP gate — tapping the task goes straight
-    // to walking.
     val (_, requestPerm) = rememberExercisePermissionState()
-
-    fun startWalk() {
-        requestPerm {
-            ServiceLocator.exerciseController.start(ActivityKind.Walking)
-            onStartExercise()
-        }
+    var showGate by rememberSaveable { mutableStateOf(false) }
+    if (showGate) {
+        WorkoutBpGateDialog(
+            onProceed = { preId ->
+                showGate = false
+                requestPerm {
+                    ServiceLocator.exerciseController.start(ActivityKind.Walking, preId)
+                    onStartExercise()
+                }
+            },
+            onMeasure = onMeasureBp,
+            onDismiss = { showGate = false },
+        )
     }
 
     // Re-pull HC sleep/nutrition each time the Coach tab is shown, so data
@@ -99,7 +106,7 @@ fun CoachScreen(
                         canGenerate = !s.todayTask.safetyHold,
                     )
                 },
-                onStartExercise = ::startWalk,
+                onStartExercise = { showGate = true },
                 onOpenWeeklyReport = onOpenWeeklyReport,
                 onOpenWeeklyPlan = onOpenWeeklyPlan,
                 onOpenLogDiet = onOpenLogDiet,

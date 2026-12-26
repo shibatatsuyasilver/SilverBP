@@ -55,6 +55,20 @@ class SessionCheckpointStoreTest {
     }
 
     @Test
+    fun `finished session preserves its first stop and pre selection through recovery`() {
+        val checkpoint = SessionCheckpointStore(tmp.newFile("finished.json"))
+        val live = ExerciseSessionLiveStore(checkpoint)
+        val start = Instant.ofEpochMilli(1_000L)
+        live.start(ActivityKind.Walking, start, null, preBpReadingId = "bp-id")
+        live.snapshotAndFinish(start.plusSeconds(120))
+        val restored = ExerciseSessionLiveStore(checkpoint)
+        restored.restore(requireNotNull(restored.recoverableCheckpoint()))
+        assertEquals("bp-id", restored.flow.value?.preBpReadingId)
+        assertEquals(start.plusSeconds(120), restored.flow.value?.endedAt)
+        assertEquals(start.plusSeconds(120), restored.snapshotAndFinish(start.plusSeconds(600))?.first?.endedAt)
+    }
+
+    @Test
     fun `load returns null when no checkpoint exists`() {
         assertNull(SessionCheckpointStore(File(tmp.root, "absent.json")).load())
     }

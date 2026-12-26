@@ -74,6 +74,8 @@ private data class SessionLiveDto(
     val lastSampleAtMillis: Long,
     val lastResumeAtMillis: Long,
     val pausedSinceMillis: Long? = null,
+    val preBpReadingId: String? = null,
+    val endedAtMs: Long? = null,
 )
 
 private fun SessionLive.toDto() = SessionLiveDto(
@@ -102,6 +104,8 @@ private fun SessionLive.toDto() = SessionLiveDto(
     lastSampleAtMillis = lastSampleAtMillis,
     lastResumeAtMillis = lastResumeAtMillis,
     pausedSinceMillis = pausedSinceMillis,
+    preBpReadingId = preBpReadingId,
+    endedAtMs = endedAt?.toEpochMilli(),
 )
 
 private fun SessionLiveDto.toLive() = SessionLive(
@@ -130,4 +134,6 @@ private fun SessionLiveDto.toLive() = SessionLive(
     lastSampleAtMillis = lastSampleAtMillis,
     lastResumeAtMillis = lastResumeAtMillis,
     pausedSinceMillis = pausedSinceMillis,
+    preBpReadingId = preBpReadingId,
+    endedAt = endedAtMs?.let(Instant::ofEpochMilli),
 )

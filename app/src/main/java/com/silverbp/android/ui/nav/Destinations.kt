@@ -97,6 +97,10 @@ object Routes {
 
     const val EXERCISE_SESSION = "exercise/session"
     const val EXERCISE_SUMMARY = "exercise/summary"
+    const val WORKOUT_BP_INSIGHTS = "exercise/bp/insights"
+    const val WORKOUT_BP_CAPTURE = "exercise/bp/capture"
+    const val WORKOUT_BP_CONFIRM = "exercise/bp/confirm/{readingId}"
+    fun workoutBpConfirm(draft: Boolean) = "exercise/bp/confirm/" + if (draft) "draft" else "new"
     fun exerciseDetail(id: String) = "exercise/detail/$id"
 
     // Gym-machine console OCR: capture → confirm. Root-level so the bottom bar

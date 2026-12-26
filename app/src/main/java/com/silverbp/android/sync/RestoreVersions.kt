@@ -97,7 +97,7 @@ internal class RestoreVersions {
         val remove = if (exists) Delete else RecordTombstone
         return when (record.type) {
             BP_READING, GLUCOSE_READING, WEIGHT_LOG, FOOD_LOG, EXERCISE_SESSION,
-            STRENGTH_WORKOUT_SESSION -> remove
+            STRENGTH_WORKOUT_SESSION, BP_WORKOUT_ASSOCIATION -> remove
             MEMBER -> if (record.pk in owners) SkipInvalid else remove
             MEDICATION -> if (record.erasesMedication) remove else if (exists) Update else RecordTombstone
             MEDICATION_SCHEDULE -> {
@@ -105,7 +105,7 @@ internal class RestoreVersions {
                 val parent = scheduleParents[record.pk]
                 if (parent in discontinued && live[MEDICATION]?.get(parent) == record.hlc.packed) Update else remove
             }
-            EXERCISE_CATALOG_ITEM, BP_WORKOUT_ASSOCIATION -> RecordTombstone
+            EXERCISE_CATALOG_ITEM -> RecordTombstone
             else -> SkipUnsupported
         }
     }

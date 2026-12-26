@@ -1,0 +1,21 @@
+<resources>
+    <string name="bpworkout_insights_title">BP before and after exercise</string>
+    <string name="bpworkout_insights_error">Couldn’t load the workout readings.</string>
+    <string name="bpworkout_insights_all_types">All workout types</string>
+    <string name="bpworkout_insights_empty">No workouts match these filters</string>
+    <string name="bpworkout_insights_how">Save a workout, then open it here. Pair your own readings taken within %1$d minutes before the start and %1$d minutes after the end.</string>
+    <string name="bpworkout_insights_note">Averages use only the device owner’s complete pairs. Change is the reading after exercise minus the one before. Timing and differences alone can’t tell you what caused a change.</string>
+    <string name="bpworkout_insights_paired">Workouts with both readings · %1$d / %2$d</string>
+    <string name="bpworkout_insights_partial">Before only %1$d · After only %2$d · Neither %3$d</string>
+    <string name="bpworkout_insights_difference">Average change · systolic / diastolic</string>
+    <string name="bpworkout_insights_delta">%1$+.1f / %2$+.1f mmHg</string>
+    <string name="bpworkout_insights_before">Average before  %1$.1f/%2$.1f mmHg</string>
+    <string name="bpworkout_insights_after">Average after  %1$.1f/%2$.1f mmHg</string>
+    <string name="bpworkout_insights_offsets">Measured an average of %1$.1f min before the start and %2$.1f min after the end.</string>
+    <string name="bpworkout_insights_trend">BP change per workout (mmHg)</string>
+    <string name="bpworkout_insights_trend_hint">Pair readings for one more workout to see the trend.</string>
+    <string name="bpworkout_insights_period">Oldest first · %1$s – %2$s</string>
+    <string name="bpworkout_insights_ranges">Systolic change %1$+d to %2$+d\nDiastolic change %3$+d to %4$+d</string>
+    <string name="bpworkout_insights_by_kind">Averages by workout type</string>
+    <string name="bpworkout_insights_workouts">Workouts</string>
+</resources>

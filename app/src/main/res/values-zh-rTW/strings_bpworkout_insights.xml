@@ -1,0 +1,21 @@
+<resources>
+    <string name="bpworkout_insights_title">運動前後血壓分析</string>
+    <string name="bpworkout_insights_error">無法載入運動前後的血壓紀錄。</string>
+    <string name="bpworkout_insights_all_types">全部運動類型</string>
+    <string name="bpworkout_insights_empty">沒有符合篩選條件的運動紀錄</string>
+    <string name="bpworkout_insights_how">儲存運動後，在此選擇該次運動，配對開始前 %1$d 分鐘內和結束後 %1$d 分鐘內量測的本人血壓。</string>
+    <string name="bpworkout_insights_note">平均值只計入裝置擁有者的完整配對。差異為運動後減去運動前的讀值。僅憑量測時間與讀值差異，無法判斷變化的原因。</string>
+    <string name="bpworkout_insights_paired">完整配對 · %1$d / %2$d 次運動</string>
+    <string name="bpworkout_insights_partial">僅運動前 %1$d 次 · 僅運動後 %2$d 次 · 未配對 %3$d 次</string>
+    <string name="bpworkout_insights_difference">平均差異 · 收縮壓 / 舒張壓</string>
+    <string name="bpworkout_insights_delta">%1$+.1f / %2$+.1f mmHg</string>
+    <string name="bpworkout_insights_before">運動前平均  %1$.1f/%2$.1f mmHg</string>
+    <string name="bpworkout_insights_after">運動後平均  %1$.1f/%2$.1f mmHg</string>
+    <string name="bpworkout_insights_offsets">平均於運動開始前 %1$.1f 分鐘、結束後 %2$.1f 分鐘量測。</string>
+    <string name="bpworkout_insights_trend">每次運動的血壓差異（mmHg）</string>
+    <string name="bpworkout_insights_trend_hint">再完成一次運動前後的血壓配對，即可查看趨勢。</string>
+    <string name="bpworkout_insights_period">由早到晚 · %1$s 至 %2$s</string>
+    <string name="bpworkout_insights_ranges">收縮壓差異 %1$+d 至 %2$+d\n舒張壓差異 %3$+d 至 %4$+d</string>
+    <string name="bpworkout_insights_by_kind">各運動類型的平均值</string>
+    <string name="bpworkout_insights_workouts">運動紀錄</string>
+</resources>

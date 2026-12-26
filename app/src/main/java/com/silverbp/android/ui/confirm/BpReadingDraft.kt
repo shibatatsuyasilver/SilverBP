@@ -89,3 +89,9 @@ data class BpReadingDraft(
         )
     }
 }
+
+/** Do not relabel a stale family or consecutive-session camera draft as the owner's. */
+internal fun BpReadingDraft?.forWorkout(ownerId: String, now: Instant = Instant.now()): BpReadingDraft {
+    val draft = this?.takeIf { it.matches(null) && (it.memberId.isBlank() || it.memberId == ownerId) }
+    return (draft ?: BpReadingDraft(timestamp = now)).copy(memberId = ownerId)
+}

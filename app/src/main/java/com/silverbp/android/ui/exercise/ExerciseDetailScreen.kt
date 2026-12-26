@@ -35,6 +35,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.silverbp.android.R
+import com.silverbp.android.analytics.toBpSession
 import com.silverbp.android.exercise.ActivityKind
 import com.silverbp.android.exercise.ExerciseMath
 import com.silverbp.android.ui.components.AppTopBar
@@ -51,6 +52,7 @@ fun ExerciseDetailScreen(
     sessionId: String,
     onBack: () -> Unit,
     onDeleted: () -> Unit,
+    onMeasureBp: () -> Unit,
 ) {
     val vm: ExerciseDetailViewModel = viewModel(
         factory = viewModelFactory {
@@ -137,6 +139,12 @@ fun ExerciseDetailScreen(
                 stepsLabel = stringResource(R.string.exercise_steps),
                 showSteps = s.kind != ActivityKind.Cycling,
             )
+
+            rememberWorkoutBpEngine()?.let { engine ->
+                StandardCard(title = stringResource(R.string.bpworkout_pair_title)) {
+                    SavedWorkoutBpContent(s.toBpSession(), engine, onMeasureBp)
+                }
+            }
 
             if (s.note.isNotBlank()) {
                 StandardCard(

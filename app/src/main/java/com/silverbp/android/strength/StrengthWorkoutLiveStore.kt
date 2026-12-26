@@ -29,6 +29,8 @@ data class StrengthWorkoutLive(
     val currentIndex: Int,
     val note: String,
     val difficulty: DifficultyFeedback?,
+    val preBpReadingId: String? = null,
+    val endedAtMillis: Long? = null,
 ) {
     val currentExercise: LiveExercise? get() = exercises.getOrNull(currentIndex)
 
@@ -68,7 +70,11 @@ class StrengthWorkoutLiveStore {
      * Known limitation: state is in-memory only, so it is lost on process
      * death. A cardio-style persisted checkpoint for strength is a v1.1 item.
      */
-    fun start(exercises: List<ExerciseCatalogItem>, startedAtMillis: Long = System.currentTimeMillis()): Boolean {
+    fun start(
+        exercises: List<ExerciseCatalogItem>,
+        startedAtMillis: Long = System.currentTimeMillis(),
+        preBpReadingId: String? = null,
+    ): Boolean {
         if (_flow.value != null) return false
         _flow.value = StrengthWorkoutLive(
             id = UUID.randomUUID().toString(),
@@ -78,6 +84,7 @@ class StrengthWorkoutLiveStore {
             currentIndex = 0,
             note = "",
             difficulty = null,
+            preBpReadingId = preBpReadingId,
         )
         return true
     }
@@ -143,12 +150,13 @@ class StrengthWorkoutLiveStore {
         val session = StrengthWorkoutSession(
             id = cur.id,
             startedAt = cur.startedAtMillis,
-            endedAt = endedAtMillis,
+            // Saving difficulty on the summary must not move the end past a post-workout BP.
+            endedAt = cur.endedAtMillis ?: endedAtMillis,
             note = cur.note,
             difficulty = cur.difficulty,
             items = items,
         )
-        _flow.value = cur.copy(runState = StrengthRunState.Finished)
+        _flow.value = cur.copy(runState = StrengthRunState.Finished, endedAtMillis = session.endedAt)
         return session
     }
 

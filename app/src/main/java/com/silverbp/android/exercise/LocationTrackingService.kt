@@ -82,7 +82,10 @@ class LocationTrackingService : LifecycleService() {
                 val kindRaw = intent.getStringExtra(EXTRA_KIND) ?: ActivityKind.Walking.raw
                 val kind = ActivityKind.fromRaw(kindRaw)
                 if (!trackingStarted) {
-                    liveStore.start(kind, Instant.now(), stepBaseline = null)
+                    liveStore.start(
+                        kind, Instant.now(), stepBaseline = null,
+                        preBpReadingId = intent.getStringExtra(EXTRA_PRE_BP),
+                    )
                     beginTracking()
                 }
             }
@@ -312,5 +315,6 @@ class LocationTrackingService : LifecycleService() {
          */
         const val ACTION_IDLE_CONTINUE = "com.silverbp.android.exercise.IDLE_CONTINUE"
         const val EXTRA_KIND = "extra_kind"
+        const val EXTRA_PRE_BP = "extra_pre_bp"
     }
 }

@@ -41,6 +41,7 @@ fun RecentSessionsCard(
     onSessionClick: (ExerciseSession) -> Unit,
     modifier: Modifier = Modifier,
     titleRes: Int? = R.string.exercise_recent_sessions,
+    bpContent: @Composable (ExerciseSession) -> Unit = {},
 ) {
     StandardCard(
         modifier = modifier,
@@ -58,6 +59,7 @@ fun RecentSessionsCard(
             sessions.forEachIndexed { index, session ->
                 if (index > 0) HorizontalDivider()
                 SessionRow(session) { onSessionClick(session) }
+                bpContent(session)
             }
         }
     }

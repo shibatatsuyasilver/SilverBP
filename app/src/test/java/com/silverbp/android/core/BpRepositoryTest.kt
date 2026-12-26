@@ -87,6 +87,20 @@ class BpRepositoryTest {
     }
 
     @Test
+    fun workout_capture_requires_the_current_owner_at_write_time() = runTest {
+        val dao = FakeBpDao()
+        val repo = BpRepository(dao, ownerRepo())
+        val reading = reading(UUID.randomUUID(), ownerId, null)
+        for (other in listOf(memberId, "")) {
+            val error = runCatching { repo.upsertForOwner(reading.copy(memberId = other)) }.exceptionOrNull()
+            assertTrue(error is IllegalArgumentException)
+        }
+        assertEquals(0, dao.count())
+        repo.upsertForOwner(reading)
+        assertEquals(ownerId, dao.findById(reading.id.toString())?.memberId)
+    }
+
+    @Test
     fun local_upsert_stamps_hlc_from_sync_clock() = runTest {
         val bpDao = FakeBpDao()
         val localSync = FakeLocalSyncWriter(Hlc.of(1_730_000_010_000L, 0, 0xABCDL).packed)
@@ -365,7 +379,7 @@ class BpRepositoryTest {
      */
     private class NoopContext : ContextWrapper(null)
 
-    private class FakeBpDao : BpDao {
+    internal class FakeBpDao : BpDao {
         private val rows = mutableMapOf<String, BpReadingEntity>()
         fun seed(e: BpReadingEntity) { rows[e.id] = e }
         override fun observeLatest(): Flow<BpReadingEntity?> = flowOf(rows.values.maxByOrNull { it.timestamp })
@@ -403,7 +417,7 @@ class BpRepositoryTest {
             rows.values.filter { it.hcRecordId == null && it.memberId == ownerId }
     }
 
-    private class FakeMemberDao : MemberDao {
+    internal class FakeMemberDao : MemberDao {
         private val rows = mutableMapOf<String, MemberEntity>()
         fun seedOwner(id: String) {
             rows[id] = MemberEntity(

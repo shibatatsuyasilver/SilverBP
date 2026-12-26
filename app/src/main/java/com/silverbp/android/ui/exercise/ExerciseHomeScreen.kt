@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FitnessCenter
@@ -35,7 +38,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Rowing
 import androidx.compose.material.icons.filled.Stairs
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -45,7 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +65,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
+import com.silverbp.android.analytics.toBpSession
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.exercise.ActivityKind
 import com.silverbp.android.exercise.ExerciseMath
@@ -105,10 +108,11 @@ fun ExerciseHomeScreen(
     onOpenMedals: () -> Unit,
     onOpenSummary: () -> Unit,
     onMeasureBp: () -> Unit = {},
+    onOpenBpInsights: () -> Unit = {},
     vm: ExerciseHomeViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
-    var section by remember { mutableIntStateOf(0) }
+    var section by rememberSaveable { mutableIntStateOf(0) }
 
     val recoverable by vm.recoverable.collectAsStateWithLifecycle()
     // 還原檢查點同樣需要精確位置權限,否則前景服務在 Android 14+ 會崩潰。
@@ -175,14 +179,19 @@ fun ExerciseHomeScreen(
                         onStartSession = onStartSession,
                         onCaptureMachine = onCaptureMachine,
                         onOpenMedals = onOpenMedals,
+                        onMeasureBp = onMeasureBp,
+                        onOpenBpInsights = onOpenBpInsights,
                     )
                     HubSection.Library -> StrengthLibrarySection(
                         onStartStrengthSession = onStartStrengthSession,
+                        onMeasureBp = onMeasureBp,
                     )
                     HubSection.History -> HistorySection(
                         state = state,
                         onOpenDetail = onOpenDetail,
                         onOpenHistory = onOpenHistory,
+                        onMeasureBp = onMeasureBp,
+                        onOpenBpInsights = onOpenBpInsights,
                     )
                 }
             }
@@ -248,18 +257,27 @@ private fun PlanSection(
     onStartSession: () -> Unit,
     onCaptureMachine: () -> Unit,
     onOpenMedals: () -> Unit,
+    onMeasureBp: () -> Unit,
+    onOpenBpInsights: () -> Unit,
 ) {
     val (perm, requestPerm) = rememberExercisePermissionState()
     val achievementState by ServiceLocator.achievementStore.state.collectAsStateWithLifecycle()
     val settings by ServiceLocator.userSettings.flow
         .collectAsStateWithLifecycle(initialValue = UserSettings())
-    var selectedKind by remember { mutableStateOf(ActivityKind.Walking) }
-
-    fun startCardio(kind: ActivityKind) {
-        requestPerm {
-            ServiceLocator.exerciseController.start(kind)
-            onStartSession()
-        }
+    var selectedKind by rememberSaveable { mutableStateOf(ActivityKind.Walking) }
+    var showGate by rememberSaveable { mutableStateOf(false) }
+    if (showGate) {
+        WorkoutBpGateDialog(
+            onProceed = { preId ->
+                showGate = false
+                requestPerm {
+                    ServiceLocator.exerciseController.start(selectedKind, preId)
+                    onStartSession()
+                }
+            },
+            onMeasure = onMeasureBp,
+            onDismiss = { showGate = false },
+        )
     }
 
     Column(
@@ -281,14 +299,13 @@ private fun PlanSection(
                 text = stringResource(R.string.hub_start_exercise),
                 icon = Icons.Filled.PlayArrow,
                 fillWidth = true,
-                onClick = {
-                    startCardio(selectedKind)
-                },
+                onClick = { showGate = true },
             )
         }
 
         // Log a finished gym-machine workout by photographing its console (OCR).
         MachineCaptureCard(onClick = onCaptureMachine)
+        BpInsightsButton(onOpenBpInsights)
 
         TodayTaskCard(state = state)
 
@@ -504,57 +521,72 @@ private fun CardioKindTile(
 }
 
 @Composable
+private fun BpInsightsButton(onClick: () -> Unit) {
+    ExpressiveSecondaryButton(
+        text = stringResource(R.string.bpworkout_insights_title),
+        icon = Icons.Filled.BarChart,
+        fillWidth = true,
+        onClick = onClick,
+    )
+}
+
+@Composable
 private fun HistorySection(
     state: ExerciseHomeUiState,
     onOpenDetail: (String) -> Unit,
     onOpenHistory: () -> Unit,
+    onMeasureBp: () -> Unit,
+    onOpenBpInsights: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(AppSpacing.tabContentPadding),
+    val engine = rememberWorkoutBpEngine()
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = AppSpacing.tabContentPadding,
         verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
     ) {
-        Text(
-            stringResource(R.string.hub_history_cardio),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-        )
-        RecentSessionsCard(
-            sessions = state.recent,
-            onSessionClick = { onOpenDetail(it.id.toString()) },
-        )
-        if (state.allCount > state.recent.size) {
-            TextButton(
-                onClick = onOpenHistory,
-                modifier = Modifier.align(Alignment.End).heightIn(min = AppSpacing.touchTarget),
-            ) {
-                Text(stringResource(R.string.exercise_history_view_all, state.allCount))
+        item { BpInsightsButton(onOpenBpInsights) }
+        item {
+            Text(
+                stringResource(R.string.hub_history_cardio),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        item {
+            RecentSessionsCard(
+                sessions = state.recent,
+                onSessionClick = { onOpenDetail(it.id.toString()) },
+            ) { session ->
+                if (engine != null) SavedWorkoutBpContent(session.toBpSession(), engine, onMeasureBp)
             }
         }
-
-        Text(
-            stringResource(R.string.hub_history_strength),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-        )
-        StrengthHistoryCard(sessions = state.strengthSessions)
-    }
-}
-
-@Composable
-private fun StrengthHistoryCard(sessions: List<StrengthWorkoutSession>) {
-    StandardCard(verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap)) {
-        if (sessions.isEmpty()) {
+        if (state.allCount > state.recent.size) {
+            item {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    TextButton(onClick = onOpenHistory, modifier = Modifier.heightIn(min = AppSpacing.touchTarget)) {
+                        Text(stringResource(R.string.exercise_history_view_all, state.allCount))
+                    }
+                }
+            }
+        }
+        item {
             Text(
-                stringResource(R.string.hub_history_empty),
-                style = MaterialTheme.typography.bodyMedium,
+                stringResource(R.string.hub_history_strength),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
             )
-        } else {
-            sessions.forEachIndexed { index, session ->
-                if (index > 0) HorizontalDivider()
+        }
+        if (state.strengthSessions.isEmpty()) {
+            item {
+                StandardCard {
+                    Text(stringResource(R.string.hub_history_empty), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        items(state.strengthSessions, key = { it.id }) { session ->
+            StandardCard {
                 StrengthSessionRow(session)
+                if (engine != null) SavedWorkoutBpContent(session.toBpSession(), engine, onMeasureBp)
             }
         }
     }

@@ -105,9 +105,10 @@ fun ConfirmReadingScreen(
     vm: ConfirmReadingViewModel = viewModel(),
     backfill: MeasurementBackfill? = null,
     sessionStep: BpSessionStep? = null,
+    workout: Boolean = false,
 ) {
-    LaunchedEffect(readingIdArg, backfill, sessionStep) {
-        vm.initWith(readingIdArg, backfill, sessionStep)
+    LaunchedEffect(readingIdArg, backfill, sessionStep, workout) {
+        vm.initWith(readingIdArg, backfill, sessionStep, workout)
     }
     val sessionSaved by vm.sessionSaved.collectAsStateWithLifecycle()
     if (sessionSaved) {
@@ -126,7 +127,7 @@ fun ConfirmReadingScreen(
         selected.isNotEmpty() && selected != sessionStep.memberId
     } else false
     val canSave = draft.isValid && !saving && !sessionSaved && !crisisWarning && !memberChanged
-    val savingSession = sessionStep != null && (saving || sessionSaved)
+    val savingSession = (workout || sessionStep != null) && (saving || sessionSaved)
     BackHandler(enabled = savingSession) { /* Keep the confirmation visible until any alert is shown. */ }
 
     val isEditing = remember(readingIdArg) {
@@ -179,6 +180,9 @@ fun ConfirmReadingScreen(
                 .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
+            if (workout) {
+                Text(stringResource(R.string.bpworkout_owner), style = MaterialTheme.typography.titleMedium)
+            }
             if (draft.measurementSessionId != null) {
                 SessionConfirmationHint(draft, owner, memberChanged, isEditing)
             } else if (!isEditing) {
@@ -218,7 +222,7 @@ fun ConfirmReadingScreen(
                 )
                 HorizontalDivider()
                 NumberField(
-                    label = stringResource(R.string.pulse) + " (bpm)",
+                    label = stringResource(R.string.care_field_pulse),
                     value = draft.pulse ?: 0,
                     emphasizedColor = MaterialTheme.colorScheme.onSurface,
                     onChange = { v -> vm.update { it.copy(pulse = v.takeIf { x -> x > 0 }) } },
@@ -245,7 +249,7 @@ fun ConfirmReadingScreen(
 
             // Attribution row — reassign THIS reading before saving (does not
             // change the global member selection). Hidden for single-member installs.
-            if (activeMembers.size > 1 && draft.measurementSessionId == null) {
+            if (!workout && activeMembers.size > 1 && draft.measurementSessionId == null) {
                 StandardCard(title = stringResource(R.string.member_reading_owner_label)) {
                     MemberAttributionRow(
                         members = activeMembers,

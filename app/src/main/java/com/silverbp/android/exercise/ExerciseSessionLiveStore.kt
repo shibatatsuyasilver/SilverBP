@@ -50,6 +50,9 @@ data class SessionLive(
      * the user dismisses that reminder with "Keep going".
      */
     val pausedSinceMillis: Long?,
+    val preBpReadingId: String? = null,
+    /** Set at Stop, before the summary can open BP capture. */
+    val endedAt: Instant? = null,
 )
 
 /**
@@ -99,7 +102,7 @@ class ExerciseSessionLiveStore(
         if (error != null) _flow.value = null
     }
 
-    fun start(kind: ActivityKind, startedAt: Instant, stepBaseline: Long?) {
+    fun start(kind: ActivityKind, startedAt: Instant, stepBaseline: Long?, preBpReadingId: String? = null) {
         _error.value = null
         checkpoint?.clear() // a fresh session supersedes any stale orphan
         val nowMs = startedAt.toEpochMilli()
@@ -114,6 +117,7 @@ class ExerciseSessionLiveStore(
             paceSecPerKm = null,
             stepCount = null,
             stepBaseline = stepBaseline,
+            preBpReadingId = preBpReadingId,
             lastMovementAtMillis = nowMs,
             lastSampleAtMillis = nowMs,
             lastResumeAtMillis = nowMs,
@@ -287,7 +291,7 @@ class ExerciseSessionLiveStore(
             id = cur.id,
             kind = cur.kind,
             startedAt = cur.startedAt,
-            endedAt = endedAt,
+            endedAt = cur.endedAt ?: endedAt,
             activeDurationMillis = cur.activeDurationMillis,
             distanceMeters = cur.accumulatedDistanceMeters,
             stepCount = cur.stepCount,
@@ -300,7 +304,7 @@ class ExerciseSessionLiveStore(
             hcRecordId = null,
         )
         val points = cur.routePoints
-        val finished = cur.copy(runState = RunState.Finished, pausedSinceMillis = null)
+        val finished = cur.copy(runState = RunState.Finished, pausedSinceMillis = null, endedAt = session.endedAt)
         _flow.value = finished
         // Stop 之後到摘要頁「儲存」之前,資料只存在記憶體 — 此時 process 被殺
         // (來電、系統回收)整筆運動就會無聲消失。所以把 Finished 快照寫回檢查點

@@ -4,6 +4,7 @@ import android.content.Context
 import com.silverbp.android.achievements.AchievementStore
 import com.silverbp.android.achievements.StepBaselineStore
 import com.silverbp.android.analytics.MeasurementCoverageRepository
+import com.silverbp.android.analytics.toBpSession
 import com.silverbp.android.chat.ChatRepository
 import com.silverbp.android.coach.BpAnomalyWatcher
 import com.silverbp.android.coach.BpWorkoutAssociationRepository
@@ -18,6 +19,7 @@ import com.silverbp.android.core.BpRepository
 import com.silverbp.android.core.GlucoseRepository
 import com.silverbp.android.core.WeightRepository
 import com.silverbp.android.core.db.SilverBpDatabase
+import com.silverbp.android.core.db.toDomain
 import com.silverbp.android.core.measurement.BpSessionRepository
 import com.silverbp.android.core.member.CurrentMemberStore
 import com.silverbp.android.core.member.MemberRepository
@@ -392,7 +394,21 @@ object ServiceLocator {
     }
 
     val bpWorkoutAssociationRepository: BpWorkoutAssociationRepository by SilverBpDatabase.generationLazy {
-        BpWorkoutAssociationRepository(database.bpWorkoutAssociationDao())
+        val db = database
+        BpWorkoutAssociationRepository(
+            dao = db.bpWorkoutAssociationDao(),
+            localSync = localSyncWriter,
+            ownerId = memberRepository::ownerId,
+            findWorkout = { id, type ->
+                when (type) {
+                    "cardio" -> db.exerciseDao().findById(id)?.toDomain()?.toBpSession()
+                    "strength" -> db.strengthWorkoutDao().sessionById(id)
+                        ?.toDomain(emptyList(), emptyMap())?.toBpSession()
+                    else -> null
+                }
+            },
+            inTransaction = { block -> db.withGatedTransaction { block() } },
+        )
     }
 
     val coachEngine: CoachEngine by SilverBpDatabase.generationLazy {

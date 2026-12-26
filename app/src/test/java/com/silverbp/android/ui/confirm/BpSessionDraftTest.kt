@@ -82,6 +82,17 @@ class BpSessionDraftTest {
         assertEquals(original.memberId, updated.memberId)
     }
 
+    @Test fun workoutCaptureUsesOwnerAndPreservesPhotoTimeWithoutAdoptingAnotherMembersDraft() {
+        val fresh = captured.forWorkout("owner", measuredAt)
+        assertEquals("owner", fresh.toReading().memberId)
+        assertEquals(captured.timestamp, fresh.timestamp)
+        assertEquals(measuredAt, null.forWorkout("owner", measuredAt).timestamp)
+        assertEquals(captured.systolic, fresh.systolic)
+        assertEquals("owner", null.forWorkout("owner", measuredAt).memberId)
+        assertFalse(captured.copy(memberId = "family").forWorkout("owner").isValid)
+        assertFalse(captured.forSession(step).forWorkout("owner").isValid)
+    }
+
     @Test fun standaloneReadingRetainsMonitorTimestampAndNoSessionFields() {
         val single = captured.forSession(null, measuredAt)
         assertSame(captured, single)

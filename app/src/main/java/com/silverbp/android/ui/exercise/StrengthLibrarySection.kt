@@ -10,17 +10,16 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.silverbp.android.R
-import com.silverbp.android.coach.WorkoutBpGate
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.strength.ExerciseCatalogItem
 import com.silverbp.android.ui.strength.LibraryScreen
@@ -28,8 +27,6 @@ import com.silverbp.android.ui.strength.StrengthExerciseDetailScreen
 import com.silverbp.android.ui.theme.AppSpacing
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-
-val LocalStrengthMeasureBp = compositionLocalOf<() -> Unit> { {} }
 
 /**
  * 動作庫 section of the training hub. Hosts [LibraryScreen] and, when an item is
@@ -44,24 +41,23 @@ val LocalStrengthMeasureBp = compositionLocalOf<() -> Unit> { {} }
 @Composable
 fun StrengthLibrarySection(
     onStartStrengthSession: () -> Unit,
+    onMeasureBp: () -> Unit,
 ) {
-    val onMeasureBp = LocalStrengthMeasureBp.current
-    var selectedId by remember { mutableStateOf<String?>(null) }
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    // Resolved item + BP-gate verdict awaiting confirmation (CAUTION/BLOCK only).
-    var pendingStrength by remember { mutableStateOf<Pair<ExerciseCatalogItem, WorkoutBpGate>?>(null) }
+    var pendingStart by rememberSaveable { mutableStateOf<String?>(null) }
     // Item whose start collided with a live (Running / Finished-but-unsaved)
     // session in the store — resolved via [ResumeWorkoutDialog].
-    var pendingResume by remember { mutableStateOf<ExerciseCatalogItem?>(null) }
+    var pendingResume by remember { mutableStateOf<Pair<ExerciseCatalogItem, String?>?>(null) }
 
-    fun startStrength(item: ExerciseCatalogItem) {
+    fun startStrength(item: ExerciseCatalogItem, preId: String?) {
         // A live session must never be silently replaced (its logged sets would
         // be wiped) — ask the user to resume it or discard it explicitly.
         if (ServiceLocator.strengthWorkoutLiveStore.flow.value != null) {
-            pendingResume = item
+            pendingResume = item to preId
             return
         }
-        ServiceLocator.strengthWorkoutLiveStore.start(listOf(item))
+        ServiceLocator.strengthWorkoutLiveStore.start(listOf(item), preBpReadingId = preId)
         onStartStrengthSession()
     }
 
@@ -74,38 +70,25 @@ fun StrengthLibrarySection(
         StrengthExerciseDetailScreen(
             exerciseId = current,
             onBack = { selectedId = null },
-            onStartWorkout = { id ->
-                scope.launch {
-                    val item = ServiceLocator.exerciseLibraryRepository
-                        .observeAll().first()
-                        .firstOrNull { it.id == id } ?: return@launch
-                    // BP gate before starting: ALLOW starts directly; otherwise
-                    // confirm via the dialog (or measure first).
-                    when (val gate = evaluateWorkoutBpGate()) {
-                        WorkoutBpGate.Allow -> startStrength(item)
-                        else -> pendingStrength = item to gate
+            onStartWorkout = { pendingStart = it },
+        )
+        pendingStart?.let { exerciseId ->
+            WorkoutBpGateDialog(
+                onProceed = { preId ->
+                    pendingStart = null
+                    scope.launch {
+                        val item = ServiceLocator.exerciseLibraryRepository.observeAll().first()
+                            .firstOrNull { it.id == exerciseId } ?: return@launch
+                        startStrength(item, preId)
                     }
-                }
-            },
-        )
+                },
+                onMeasure = onMeasureBp,
+                onDismiss = { pendingStart = null },
+            )
+        }
     }
 
-    pendingStrength?.let { (item, gate) ->
-        WorkoutBpGateDialog(
-            gate = gate,
-            onProceed = {
-                pendingStrength = null
-                startStrength(item)
-            },
-            onMeasure = {
-                pendingStrength = null
-                onMeasureBp()
-            },
-            onDismiss = { pendingStrength = null },
-        )
-    }
-
-    pendingResume?.let { item ->
+    pendingResume?.let { (item, preId) ->
         ResumeWorkoutDialog(
             onResume = {
                 pendingResume = null
@@ -116,7 +99,7 @@ fun StrengthLibrarySection(
             onDiscardAndStart = {
                 pendingResume = null
                 ServiceLocator.strengthWorkoutLiveStore.clear()
-                ServiceLocator.strengthWorkoutLiveStore.start(listOf(item))
+                ServiceLocator.strengthWorkoutLiveStore.start(listOf(item), preBpReadingId = preId)
                 onStartStrengthSession()
             },
             onDismiss = { pendingResume = null },

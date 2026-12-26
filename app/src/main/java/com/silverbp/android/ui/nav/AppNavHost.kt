@@ -1,5 +1,6 @@
 package com.silverbp.android.ui.nav
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -18,7 +19,6 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -77,6 +78,7 @@ import com.silverbp.android.ui.coach.MedicationManageScreen
 import com.silverbp.android.ui.coach.MedicationTimelineScreen
 import com.silverbp.android.ui.confirm.ConfirmGlucoseScreen
 import com.silverbp.android.ui.confirm.ConfirmReadingScreen
+import com.silverbp.android.ui.confirm.ConfirmReadingViewModel
 import com.silverbp.android.ui.confirm.ConfirmWeightScreen
 import com.silverbp.android.ui.confirm.MeasurementBackfill
 import com.silverbp.android.ui.data.DataHubScreen
@@ -85,7 +87,10 @@ import com.silverbp.android.ui.exercise.ExerciseHistoryScreen
 import com.silverbp.android.ui.exercise.ExerciseHomeScreen
 import com.silverbp.android.ui.exercise.ExerciseSessionScreen
 import com.silverbp.android.ui.exercise.ExerciseSummaryScreen
-import com.silverbp.android.ui.exercise.LocalStrengthMeasureBp
+import com.silverbp.android.ui.exercise.ExerciseSummaryViewModel
+import com.silverbp.android.ui.exercise.POST
+import com.silverbp.android.ui.exercise.WorkoutBpDraft
+import com.silverbp.android.ui.exercise.WorkoutBpInsightsScreen
 import com.silverbp.android.ui.exercise.machine.MachineCaptureScreen
 import com.silverbp.android.ui.exercise.machine.MachineConfirmScreen
 import com.silverbp.android.ui.history.DateRange
@@ -101,6 +106,7 @@ import com.silverbp.android.ui.onboarding.OnboardingNicknameScreen
 import com.silverbp.android.ui.settings.SettingsScreen
 import com.silverbp.android.ui.strength.WorkoutSessionScreen
 import com.silverbp.android.ui.strength.WorkoutSummaryScreen
+import com.silverbp.android.ui.strength.WorkoutSummaryViewModel
 import com.silverbp.android.ui.theme.AppSpacing
 import com.silverbp.android.ui.theme.FabShape
 import com.silverbp.android.ui.today.TodayScreen
@@ -126,9 +132,31 @@ private fun NavHostController.finishMeasurement() {
     }
 }
 
+private const val WORKOUT_BP_RESULT = "workoutBpReadingId"
+
+/** A measured post reading takes precedence over a previous draft selection, including an unlink. */
+@Composable
+private fun ConsumePostMeasurement(entry: NavBackStackEntry, pairing: WorkoutBpDraft?) {
+    val result by entry.savedStateHandle.getStateFlow<String?>(WORKOUT_BP_RESULT, null).collectAsStateWithLifecycle()
+    LaunchedEffect(result) {
+        result?.let {
+            pairing?.select(POST, it)
+            entry.savedStateHandle[WORKOUT_BP_RESULT] = null
+        }
+    }
+}
+
 @Composable
 fun AppNavHost() {
     val rootNav = rememberNavController()
+    val context = LocalContext.current
+    fun finishWorkout(pairing: WorkoutBpDraft?) {
+        if (pairing?.pairingSkipped == true) {
+            Toast.makeText(context, R.string.bpworkout_pairing_skipped, Toast.LENGTH_LONG).show()
+        }
+        rootNav.popBackStack(Routes.HOME, inclusive = false)
+    }
+
     val rootSettings by ServiceLocator.userSettings.flow.collectAsStateWithLifecycle(initialValue = null)
 
     // First-launch gate: when DataStore reports didOnboard == false OR the user
@@ -369,6 +397,42 @@ fun AppNavHost() {
                 )
             }
         }
+        // Keep the originating workout entry and the family switcher untouched.
+        composable(Routes.WORKOUT_BP_CAPTURE) { entry ->
+            fun confirm(draft: Boolean) {
+                if (rootNav.currentBackStackEntry == entry) rootNav.navigate(Routes.workoutBpConfirm(draft))
+            }
+            CaptureScreen(
+                workout = true,
+                onCaptured = { confirm(true) },
+                onManualEntry = { confirm(false) },
+                onClose = { rootNav.popBackStack() },
+            )
+        }
+        composable(
+            Routes.WORKOUT_BP_CONFIRM,
+            arguments = listOf(navArgument(Routes.ARG_READING_ID) { type = NavType.StringType }),
+        ) { entry ->
+            val vm: ConfirmReadingViewModel = viewModel()
+            ConfirmReadingScreen(
+                readingIdArg = entry.arguments?.getString(Routes.ARG_READING_ID),
+                vm = vm,
+                workout = true,
+                onSaved = {
+                    if (rootNav.currentBackStackEntry == entry) {
+                        val id = vm.savedWorkoutReadingId
+                        rootNav.popBackStack(Routes.WORKOUT_BP_CAPTURE, inclusive = true)
+                        val origin = rootNav.currentBackStackEntry
+                        if (origin != null && origin.destination.route in
+                            listOf(Routes.EXERCISE_SUMMARY, Routes.STRENGTH_SUMMARY)
+                        ) {
+                            origin.savedStateHandle[WORKOUT_BP_RESULT] = id
+                        }
+                    }
+                },
+                onCancel = { rootNav.popBackStack() },
+            )
+        }
         composable(Routes.CAPTURE) {
             CaptureScreen(
                 onCaptured = { readingId -> rootNav.navigate(Routes.confirmEdit(readingId)) },
@@ -454,11 +518,20 @@ fun AppNavHost() {
                 onClose = { rootNav.popBackStack() },
             )
         }
-        composable(Routes.EXERCISE_SUMMARY) {
+        composable(Routes.WORKOUT_BP_INSIGHTS) {
+            WorkoutBpInsightsScreen(
+                onBack = { rootNav.popBackStack() },
+                onMeasureBp = { rootNav.navigate(Routes.WORKOUT_BP_CAPTURE) },
+            )
+        }
+        composable(Routes.EXERCISE_SUMMARY) { entry ->
+            val vm: ExerciseSummaryViewModel = viewModel()
+            ConsumePostMeasurement(entry, vm.pairing)
             ExerciseSummaryScreen(
-                onSaved = { rootNav.popBackStack(Routes.HOME, inclusive = false) },
+                vm = vm,
+                onSaved = { finishWorkout(vm.pairing) },
                 onDiscard = { rootNav.popBackStack(Routes.HOME, inclusive = false) },
-                onMeasureBp = { rootNav.navigate(Routes.CAPTURE) },
+                onMeasureBp = { rootNav.navigate(Routes.WORKOUT_BP_CAPTURE) },
             )
         }
         composable(Routes.MACHINE_CAPTURE) {
@@ -489,11 +562,14 @@ fun AppNavHost() {
                 onClose = { rootNav.popBackStack() },
             )
         }
-        composable(Routes.STRENGTH_SUMMARY) {
+        composable(Routes.STRENGTH_SUMMARY) { entry ->
+            val vm: WorkoutSummaryViewModel = viewModel()
+            ConsumePostMeasurement(entry, vm.pairing)
             WorkoutSummaryScreen(
-                onSaved = { rootNav.popBackStack(Routes.HOME, inclusive = false) },
+                vm = vm,
+                onSaved = { finishWorkout(vm.pairing) },
                 onDiscard = { rootNav.popBackStack(Routes.HOME, inclusive = false) },
-                onMeasureBp = { rootNav.navigate(Routes.CAPTURE) },
+                onMeasureBp = { rootNav.navigate(Routes.WORKOUT_BP_CAPTURE) },
             )
         }
         composable(
@@ -503,12 +579,14 @@ fun AppNavHost() {
             val id = entry.arguments?.getString(Routes.ARG_EXERCISE_ID) ?: return@composable
             ExerciseDetailScreen(
                 sessionId = id,
+                onMeasureBp = { rootNav.navigate(Routes.WORKOUT_BP_CAPTURE) },
                 onBack = { rootNav.popBackStack() },
                 onDeleted = { rootNav.popBackStack() },
             )
         }
         composable(Routes.EXERCISE_HISTORY) {
             ExerciseHistoryScreen(
+                onMeasureBp = { rootNav.navigate(Routes.WORKOUT_BP_CAPTURE) },
                 onBack = { rootNav.popBackStack() },
                 onOpenDetail = { id -> rootNav.navigate(Routes.exerciseDetail(id)) },
             )
@@ -876,25 +954,22 @@ private fun NavGraphBuilder.tabsGraph(rootNav: NavHostController, tabsNav: NavHo
             onOpenLogSleep = { rootNav.navigate(Routes.COACH_LOG_SLEEP) },
             onOpenLogMedication = { rootNav.navigate(Routes.COACH_LOG_MEDICATION) },
             onStartExercise = { rootNav.navigate(Routes.EXERCISE_SESSION) },
+            onMeasureBp = { rootNav.navigate(Routes.WORKOUT_BP_CAPTURE) },
         )
     }
     composable(TabDestination.Exercise.route) {
-        CompositionLocalProvider(
-            LocalStrengthMeasureBp provides { rootNav.navigate(Routes.CAPTURE) },
-        ) {
-            ExerciseHomeScreen(
-                onStartSession = { rootNav.navigate(Routes.EXERCISE_SESSION) },
-                onStartStrengthSession = { rootNav.navigate(Routes.STRENGTH_SESSION) },
-                onCaptureMachine = { rootNav.navigate(Routes.MACHINE_CAPTURE) },
-                onOpenDetail = { id -> rootNav.navigate(Routes.exerciseDetail(id)) },
-                onOpenHistory = { rootNav.navigate(Routes.EXERCISE_HISTORY) },
-                onOpenMedals = { rootNav.navigate(Routes.MEDALS) },
-                // Finished 檢查點的還原路徑:跳過運動畫面,直接進摘要頁儲存。
-                onOpenSummary = { rootNav.navigate(Routes.EXERCISE_SUMMARY) },
-                // Pre-workout「先量血壓」gate → open the BP camera.
-                onMeasureBp = { rootNav.navigate(Routes.CAPTURE) },
-            )
-        }
+        ExerciseHomeScreen(
+            onStartSession = { rootNav.navigate(Routes.EXERCISE_SESSION) },
+            onStartStrengthSession = { rootNav.navigate(Routes.STRENGTH_SESSION) },
+            onCaptureMachine = { rootNav.navigate(Routes.MACHINE_CAPTURE) },
+            onOpenDetail = { id -> rootNav.navigate(Routes.exerciseDetail(id)) },
+            onOpenHistory = { rootNav.navigate(Routes.EXERCISE_HISTORY) },
+            onOpenMedals = { rootNav.navigate(Routes.MEDALS) },
+            // Finished 檢查點的還原路徑:跳過運動畫面,直接進摘要頁儲存。
+            onOpenSummary = { rootNav.navigate(Routes.EXERCISE_SUMMARY) },
+            onOpenBpInsights = { rootNav.navigate(Routes.WORKOUT_BP_INSIGHTS) },
+            onMeasureBp = { rootNav.navigate(Routes.WORKOUT_BP_CAPTURE) },
+        )
     }
     composable(TabDestination.Data.route) {
         DataHubScreen(

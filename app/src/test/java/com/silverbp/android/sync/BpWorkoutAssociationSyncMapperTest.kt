@@ -1,7 +1,8 @@
 package com.silverbp.android.sync
 
-import com.silverbp.android.core.db.BpWorkoutAssociationDao
+import com.silverbp.android.backup.RestoreDecision
 import com.silverbp.android.core.db.BpWorkoutAssociationEntity
+import com.silverbp.android.core.db.FakeBpWorkoutAssociationDao
 import com.silverbp.android.core.db.SyncDao
 import com.silverbp.android.core.db.SyncDeviceEntity
 import com.silverbp.android.core.db.SyncOutboxEntity
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BpWorkoutAssociationSyncMapperTest {
@@ -31,7 +33,7 @@ class BpWorkoutAssociationSyncMapperTest {
 
     @Test
     fun assoc_cbor_round_trip_preserves_record() {
-        val mapper = BpWorkoutAssociationSyncMapper(FakeAssocDao(), FakeSyncDao())
+        val mapper = BpWorkoutAssociationSyncMapper(FakeBpWorkoutAssociationDao(), FakeSyncDao())
         val hlc = Hlc.of(1_730_000_001_000L, 0, 0xABCDL)
         val original = mapper.encode(fixture(), hlc)
         val decoded = SyncRecordCodec.decode(SyncRecordCodec.encode(original))
@@ -40,7 +42,7 @@ class BpWorkoutAssociationSyncMapperTest {
 
     @Test
     fun assoc_round_trip_apply_preserves_context_and_type() = runTest {
-        val dao = FakeAssocDao()
+        val dao = FakeBpWorkoutAssociationDao()
         val mapper = BpWorkoutAssociationSyncMapper(dao, FakeSyncDao())
         val entity = fixture().copy(sessionType = "strength", contextType = "post")
         val hlc = Hlc.of(1_730_000_001_000L, 0, 0xABCDL)
@@ -56,7 +58,7 @@ class BpWorkoutAssociationSyncMapperTest {
 
     @Test
     fun assoc_tombstone_writes_tombstone_without_row() = runTest {
-        val dao = FakeAssocDao()
+        val dao = FakeBpWorkoutAssociationDao()
         val syncDao = FakeSyncDao()
         val mapper = BpWorkoutAssociationSyncMapper(dao, syncDao)
         val tombstone = mapper.encode(fixture(), Hlc.of(1L, 0, 1L)).copy(
@@ -70,8 +72,40 @@ class BpWorkoutAssociationSyncMapperTest {
     }
 
     @Test
+    fun unlink_and_relink_agree_between_restore_and_lan_even_if_old_tombstone_arrives_last() = runTest {
+        val dao = FakeBpWorkoutAssociationDao()
+        val syncDao = FakeSyncDao()
+        val mapper = BpWorkoutAssociationSyncMapper(dao, syncDao)
+        val gate = LwwMerger(
+            inner = { mapper.apply(it) },
+            localHlc = {
+                LwwTables.resolveLocalHlc(
+                    dao.findById(it.pk)?.hlcUpdatedAt,
+                    syncDao.tombstoneFor(it.type.tableName, it.pk)?.hlc,
+                )
+            },
+        )
+        val versions = RestoreVersions()
+        val created = mapper.encode(fixture(), Hlc.of(1000L, 0, 1L))
+        val removed = created.copy(hlc = Hlc.of(2000L, 0, 1L), deletedAt = 2000L, payload = emptyMap())
+        val changed = mapper.encode(fixture().copy(bpReadingId = "bp-002"), Hlc.of(3000L, 0, 1L))
+        assertTrue(gate.apply(created))
+        assertEquals(RestoreDecision.Insert, versions.simulate(created))
+        assertTrue(gate.apply(removed))
+        assertEquals(RestoreDecision.Delete, versions.simulate(removed))
+        assertTrue(dao.listAll().isEmpty())
+        assertTrue(versions.ids(created.type).isEmpty())
+        assertTrue(gate.apply(changed))
+        assertEquals(RestoreDecision.Insert, versions.simulate(changed))
+        assertFalse(gate.apply(removed))
+        assertEquals(RestoreDecision.KeepNewerLocal, versions.simulate(removed))
+        assertEquals("bp-002", dao.listAll().single().bpReadingId)
+        assertEquals(setOf(created.pk), versions.ids(created.type))
+    }
+
+    @Test
     fun lww_assoc_tombstone_blocks_stale_live_resurrection() = runTest {
-        val dao = FakeAssocDao()
+        val dao = FakeBpWorkoutAssociationDao()
         val syncDao = FakeSyncDao().apply {
             val tombHlc = Hlc.of(5_000L, 0, 0xABCDL)
             upsertTombstone(
@@ -101,20 +135,6 @@ class BpWorkoutAssociationSyncMapperTest {
     }
 
     // --- in-memory fakes (no Room / Robolectric required) ---
-
-    private class FakeAssocDao : BpWorkoutAssociationDao {
-        private val rows = mutableMapOf<String, BpWorkoutAssociationEntity>()
-        override suspend fun upsert(association: BpWorkoutAssociationEntity) {
-            rows[association.id] = association
-        }
-        override fun observeForSession(sessionId: String): Flow<List<BpWorkoutAssociationEntity>> =
-            flowOf(rows.values.filter { it.sessionId == sessionId }.sortedBy { it.createdAt })
-        override suspend fun forSession(sessionId: String): List<BpWorkoutAssociationEntity> =
-            rows.values.filter { it.sessionId == sessionId }.sortedBy { it.createdAt }
-        override suspend fun findById(id: String): BpWorkoutAssociationEntity? = rows[id]
-        override suspend fun listAll(): List<BpWorkoutAssociationEntity> =
-            rows.values.sortedBy { it.createdAt }
-    }
 
     private class FakeSyncDao : SyncDao {
         override suspend fun allDevices(): List<com.silverbp.android.core.db.SyncDeviceEntity> = emptyList()

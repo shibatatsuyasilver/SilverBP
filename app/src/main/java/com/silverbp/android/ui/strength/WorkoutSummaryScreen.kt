@@ -1,5 +1,6 @@
 package com.silverbp.android.ui.strength
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,13 +23,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
@@ -39,7 +39,7 @@ import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.HeroCard
 import com.silverbp.android.ui.components.HeroPulsePill
 import com.silverbp.android.ui.components.StandardCard
-import com.silverbp.android.ui.exercise.PostWorkoutBpCard
+import com.silverbp.android.ui.exercise.WorkoutBpSummaryCard
 import com.silverbp.android.ui.theme.AppSpacing
 import com.silverbp.android.ui.theme.PillShape
 
@@ -58,14 +58,9 @@ fun WorkoutSummaryScreen(
     vm: WorkoutSummaryViewModel = viewModel(),
 ) {
     val saving by vm.saving.collectAsStateWithLifecycle()
-    val hasRecentPostBp by vm.hasRecentPostBp.collectAsStateWithLifecycle()
+    BackHandler(enabled = saving) { /* Finish the workout and its pairings together. */ }
     val live = vm.live
-    var selected by remember { mutableStateOf<DifficultyFeedback?>(null) }
-
-    LifecycleResumeEffect(Unit) {
-        vm.refreshHasRecentPostBp()
-        onPauseOrDispose { }
-    }
+    var selected by rememberSaveable { mutableStateOf<DifficultyFeedback?>(null) }
 
     if (live == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -96,7 +91,7 @@ fun WorkoutSummaryScreen(
             HeroPulsePill(
                 text = stringResource(
                     R.string.strength_summary_duration,
-                    ExerciseMath.formatDuration(System.currentTimeMillis() - live.startedAtMillis),
+                    ExerciseMath.formatDuration(requireNotNull(live.endedAtMillis) - live.startedAtMillis),
                 ),
                 icon = Icons.Filled.Timer,
             )
@@ -123,10 +118,7 @@ fun WorkoutSummaryScreen(
             }
         }
 
-        PostWorkoutBpCard(
-            hasRecentPostBp = hasRecentPostBp,
-            onMeasureBp = onMeasureBp,
-        )
+        vm.pairing?.let { WorkoutBpSummaryCard(it, onMeasureBp, saving) }
 
         Row(
             Modifier.fillMaxWidth(),

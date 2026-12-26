@@ -25,6 +25,7 @@ import com.silverbp.android.sync.mapping.SyncRecordMapper
 class BpWorkoutAssociationSyncMapper(
     private val dao: BpWorkoutAssociationDao,
     private val syncDao: SyncDao,
+    private val inTransaction: suspend (suspend () -> Unit) -> Unit = { block -> block() },
 ) : SyncRecordMapper<BpWorkoutAssociationEntity> {
 
     override fun encode(entity: BpWorkoutAssociationEntity, hlc: Hlc): SyncRecord {
@@ -47,16 +48,17 @@ class BpWorkoutAssociationSyncMapper(
     override suspend fun apply(record: SyncRecord) {
         require(record.type == SyncEntityType.BP_WORKOUT_ASSOCIATION)
         if (record.isTombstone) {
-            // No native delete-by-id (associations are append-only); skip the
-            // row but still record the tombstone for forward-compat.
-            syncDao.upsertTombstone(
-                TombstoneEntity(
-                    entityType = SyncEntityType.BP_WORKOUT_ASSOCIATION.tableName,
-                    pk = record.pk,
-                    hlc = record.hlc.packed,
-                    deletedAt = requireNotNull(record.deletedAt),
-                ),
-            )
+            inTransaction {
+                dao.deleteById(record.pk)
+                syncDao.upsertTombstone(
+                    TombstoneEntity(
+                        entityType = SyncEntityType.BP_WORKOUT_ASSOCIATION.tableName,
+                        pk = record.pk,
+                        hlc = record.hlc.packed,
+                        deletedAt = requireNotNull(record.deletedAt),
+                    ),
+                )
+            }
             return
         }
         val p = record.payload

@@ -50,12 +50,13 @@ fun CaptureScreen(
     onClose: () -> Unit,
     vm: CaptureFlowViewModel = viewModel(),
     sessionStep: BpSessionStep? = null,
+    workout: Boolean = false,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val phase by vm.phase.collectAsStateWithLifecycle()
     val readiness by vm.readiness.collectAsStateWithLifecycle()
-    val openDraft: () -> Unit = if (sessionStep == null) {
+    val openDraft: () -> Unit = if (sessionStep == null && !workout) {
         { onCaptured("draft") }
     } else vm::sessionDraftReady
     if (phase is CapturePhase.SessionDraftReady) {
@@ -127,9 +128,12 @@ fun CaptureScreen(
             readiness = readiness,
             analyzing = if (phase is CapturePhase.Recognizing) stringResource(R.string.recognizing) else null,
             error = (phase as? CapturePhase.Error)?.message,
-            guidance = if (sessionStep == null) stringResource(R.string.bp_quality_rest) else {
-                stringResource(R.string.bp_session_confirm_progress, sessionStep.sequence, sessionStep.targetCount) +
-                    "\n" + stringResource(R.string.bp_quality_rest)
+            guidance = when {
+                workout -> stringResource(R.string.bpworkout_owner_capture, stringResource(R.string.bp_quality_rest))
+                sessionStep != null ->
+                    stringResource(R.string.bp_session_confirm_progress, sessionStep.sequence, sessionStep.targetCount) +
+                        "\n" + stringResource(R.string.bp_quality_rest)
+                else -> stringResource(R.string.bp_quality_rest)
             },
             icon = Icons.Filled.Favorite,
             onClose = onClose,

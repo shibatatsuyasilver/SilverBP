@@ -14,10 +14,11 @@ class ExerciseController(
     private val context: Context,
     private val liveStore: ExerciseSessionLiveStore,
 ) {
-    fun start(kind: ActivityKind) {
+    fun start(kind: ActivityKind, preBpReadingId: String? = null) {
         val intent = Intent(context, LocationTrackingService::class.java).apply {
             action = LocationTrackingService.ACTION_START
             putExtra(LocationTrackingService.EXTRA_KIND, kind.raw)
+            putExtra(LocationTrackingService.EXTRA_PRE_BP, preBpReadingId)
         }
         ContextCompat.startForegroundService(context, intent)
     }

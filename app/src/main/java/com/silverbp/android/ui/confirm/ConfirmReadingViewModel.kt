@@ -80,6 +80,8 @@ class ConfirmReadingViewModel(
 
     private var editingId: UUID? = null
     private var sessionStep: BpSessionStep? = null
+    private var workout = false
+    val savedWorkoutReadingId: String? get() = savedState[KEY_WORKOUT_READING]
     private var committed = crisisWarning.value
 
     /** Guards [initWith] so activity recreation doesn't wipe the surviving draft. */
@@ -101,10 +103,12 @@ class ConfirmReadingViewModel(
         arg: String?,
         backfill: MeasurementBackfill? = null,
         sessionStep: BpSessionStep? = null,
+        workout: Boolean = false,
     ) {
         if (initialized) return
         initialized = true
         this.sessionStep = sessionStep
+        this.workout = workout
 
         // M5: restore a process-death-surviving draft if one was mirrored.
         editingId = savedState.get<String>(KEY_EDITING_ID)?.let { runCatching { UUID.fromString(it) }.getOrNull() }
@@ -112,9 +116,24 @@ class ConfirmReadingViewModel(
             val restored = restoreFromHandle()
             if (isEditing || restored.matches(sessionStep)) {
                 _draft.value = restored
+                if (workout && savedWorkoutReadingId != null) {
+                    committed = true
+                    if (!crisisWarning.value) _sessionSaved.value = true
+                }
                 if (sessionStep != null && !committed) recoverSave(sessionStep)
                 return
             }
+        }
+
+        if (workout) {
+            // Preserve the measurement time on imported photos. Using the time
+            // this screen opened could turn an earlier reading into a post BP.
+            val captured = if (arg == "draft") CaptureSessionHolder.take() else null
+            viewModelScope.launch {
+                val owner = members.ownerId()
+                setDraft(captured.forWorkout(owner))
+            }
+            return
         }
 
         if (sessionStep != null) {
@@ -163,7 +182,7 @@ class ConfirmReadingViewModel(
         if (committed || _saving.value) return
         val current = _draft.value
         val updated = transform(current)
-        if (current.measurementSessionId != null && current.memberId != updated.memberId) return
+        if ((workout || current.measurementSessionId != null) && current.memberId != updated.memberId) return
         _qualityWarning.value = null
         setDraft(updated)
     }
@@ -206,9 +225,10 @@ class ConfirmReadingViewModel(
 
     private fun afterCommit(reading: BpReading, onDone: () -> Unit = {}) {
         committed = true
+        if (workout) savedState[KEY_WORKOUT_READING] = reading.id.toString()
         if (MeasurementQuality.isCrisis(reading.systolic, reading.diastolic)) {
             savedState[KEY_CRISIS] = true
-        } else if (sessionStep != null) {
+        } else if (sessionStep != null || workout) {
             _sessionSaved.value = true
         } else {
             onDone()
@@ -224,7 +244,9 @@ class ConfirmReadingViewModel(
             val current = _draft.value
             try {
                 val step = sessionStep
-                if (step != null && (!current.matches(step) || currentMember.current() != step.memberId)) {
+                if ((workout && current.memberId != members.ownerId()) ||
+                    (step != null && (!current.matches(step) || currentMember.current() != step.memberId))
+                ) {
                     _saveError.value = context.getString(R.string.bp_session_confirm_member_changed)
                     return@launch
                 }
@@ -249,7 +271,7 @@ class ConfirmReadingViewModel(
                     val original = checkNotNull(repo.findById(id))
                     updated.copy(id = id, createdAt = original.createdAt, medicationId = original.medicationId)
                 } ?: updated
-                repo.upsert(reading)
+                if (workout) repo.upsertForOwner(reading) else repo.upsert(reading)
                 afterCommit(reading, onDone)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -329,6 +351,7 @@ class ConfirmReadingViewModel(
     )
 
     private companion object {
+        const val KEY_WORKOUT_READING = "bp_workout_reading"
         const val KEY_SYS = "bp_sys"
         const val KEY_DIA = "bp_dia"
         const val KEY_PULSE = "bp_pulse"

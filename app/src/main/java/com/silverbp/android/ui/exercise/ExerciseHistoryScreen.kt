@@ -1,11 +1,10 @@
 package com.silverbp.android.ui.exercise
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -23,6 +22,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
+import com.silverbp.android.analytics.toBpSession
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.exercise.ExerciseRepository
 import com.silverbp.android.exercise.ExerciseSession
@@ -58,9 +58,11 @@ class ExerciseHistoryViewModel(
 fun ExerciseHistoryScreen(
     onBack: () -> Unit,
     onOpenDetail: (String) -> Unit,
+    onMeasureBp: () -> Unit,
     vm: ExerciseHistoryViewModel = viewModel(),
 ) {
     val sessions by vm.sessions.collectAsStateWithLifecycle()
+    val engine = rememberWorkoutBpEngine()
     Scaffold(
         topBar = {
             AppTopBar(
@@ -76,19 +78,15 @@ fun ExerciseHistoryScreen(
             )
         },
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
         ) {
             if (sessions.isEmpty()) {
-                Text(
-                    stringResource(R.string.exercise_history_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                item {
+                    Text(stringResource(R.string.exercise_history_empty), style = MaterialTheme.typography.bodyMedium)
+                }
             } else {
                 val zone = ZoneId.systemDefault()
                 val monthFmt = DateTimeFormatter.ofPattern("yyyy/MM")
@@ -96,20 +94,24 @@ fun ExerciseHistoryScreen(
                 // so months (and rows within each) render newest-first.
                 sessions.groupBy { YearMonth.from(it.startedAt.atZone(zone)) }
                     .forEach { (ym, monthSessions) ->
-                        Text(
-                            text = stringResource(
-                                R.string.exercise_history_month_header,
-                                monthFmt.format(ym),
-                                monthSessions.size,
-                            ),
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(top = AppSpacing.itemGap),
-                        )
-                        RecentSessionsCard(
-                            sessions = monthSessions,
-                            onSessionClick = { onOpenDetail(it.id.toString()) },
-                            titleRes = null,
-                        )
+                        item(key = ym.toString()) {
+                            Text(
+                                text = stringResource(
+                                    R.string.exercise_history_month_header,
+                                    monthFmt.format(ym),
+                                    monthSessions.size,
+                                ),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.padding(top = AppSpacing.itemGap),
+                            )
+                            RecentSessionsCard(
+                                sessions = monthSessions,
+                                onSessionClick = { onOpenDetail(it.id.toString()) },
+                                titleRes = null,
+                            ) { session ->
+                                if (engine != null) SavedWorkoutBpContent(session.toBpSession(), engine, onMeasureBp)
+                            }
+                        }
                     }
             }
         }

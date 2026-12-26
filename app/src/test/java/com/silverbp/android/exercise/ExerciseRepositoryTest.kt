@@ -191,7 +191,7 @@ class ExerciseRepositoryTest {
      */
     private class NoopContext : ContextWrapper(null)
 
-    private class FakeExerciseDao : ExerciseDao {
+    internal class FakeExerciseDao : ExerciseDao {
         private val sessionRows = linkedMapOf<String, ExerciseSessionEntity>()
         private val pointRows = linkedMapOf<String, RoutePointEntity>()
 

@@ -1,5 +1,6 @@
 package com.silverbp.android.ui.exercise
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,7 +32,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.android.gms.maps.model.CameraPosition
@@ -61,15 +62,10 @@ fun ExerciseSummaryScreen(
     vm: ExerciseSummaryViewModel = viewModel(),
 ) {
     val saving by vm.saving.collectAsStateWithLifecycle()
-    val hasRecentPostBp by vm.hasRecentPostBp.collectAsStateWithLifecycle()
+    BackHandler(enabled = saving) { /* Finish the workout and its pairings together. */ }
     val session = vm.session
     val points = vm.points
-    var note by remember { mutableStateOf(session?.note ?: "") }
-
-    LifecycleResumeEffect(Unit) {
-        vm.refreshHasRecentPostBp()
-        onPauseOrDispose { }
-    }
+    var note by rememberSaveable { mutableStateOf(session?.note ?: "") }
 
     if (session == null) {
         // No snapshot — bounce back.
@@ -127,10 +123,7 @@ fun ExerciseSummaryScreen(
             )
         }
 
-        PostWorkoutBpCard(
-            hasRecentPostBp = hasRecentPostBp,
-            onMeasureBp = onMeasureBp,
-        )
+        vm.pairing?.let { WorkoutBpSummaryCard(it, onMeasureBp, saving) }
 
         Row(
             Modifier.fillMaxWidth(),
@@ -174,6 +167,8 @@ internal fun StaticRouteMap(
         )
     }
     val routeColor = colorForKind(session.kind)
+    val startLabel = stringResource(R.string.bpworkout_route_start)
+    val endLabel = stringResource(R.string.bpworkout_route_end)
     GoogleMap(
         modifier = modifier,
         cameraPositionState = cameraState,
@@ -202,10 +197,10 @@ internal fun StaticRouteMap(
             )
         }
         latLngs.firstOrNull()?.let {
-            Marker(state = MarkerState(position = it), title = "Start")
+            Marker(state = MarkerState(position = it), title = startLabel)
         }
         latLngs.lastOrNull()?.let {
-            Marker(state = MarkerState(position = it), title = "End")
+            Marker(state = MarkerState(position = it), title = endLabel)
         }
     }
 }

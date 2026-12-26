@@ -10,6 +10,7 @@ import com.silverbp.android.core.time.HealthDateWindow
 import com.silverbp.android.sync.LocalSyncWriter
 import com.silverbp.android.sync.engine.SyncEntityType
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.time.Instant
 import java.util.UUID
@@ -83,22 +84,30 @@ class BpRepository(
      */
     suspend fun ownerId(): String = members.ownerId()
 
+    /** Rebind owner-only observers if a restore or member update changes ownership. */
+    fun observeOwnerId(): Flow<String> = members.observeActive().map { ownerId() }.distinctUntilChanged()
+
     suspend fun findById(id: UUID): BpReading? = dao.findById(id.toString())?.toDomain()
 
     suspend fun upsert(reading: BpReading) = save(reading, restoring = false)
 
+    /** Refuse a workout capture if the owner has changed since confirmation opened. */
+    suspend fun upsertForOwner(reading: BpReading) = save(reading, restoring = false, ownerOnly = true)
+
     /** Snackbar undo can put back a deleted slot, including in a finished session. */
     suspend fun restore(reading: BpReading) = save(reading, restoring = true)
 
-    private suspend fun save(reading: BpReading, restoring: Boolean) {
+    private suspend fun save(reading: BpReading, restoring: Boolean, ownerOnly: Boolean = false) {
         validate(reading)
         require(reading.measurementSessionId == null || reading.memberId.isNotBlank())
         // Empty memberId (legacy drafts) resolves to the owner so a reading is
         // never stranded without an owner.
-        val ownerId = members.ownerId()
-        val memberId = reading.memberId.ifBlank { ownerId }
+        lateinit var ownerId: String
         lateinit var toSave: BpReading
         inTransaction {
+            ownerId = members.ownerId()
+            if (ownerOnly) require(reading.memberId == ownerId)
+            val memberId = reading.memberId.ifBlank { ownerId }
             val now = Instant.now()
             val existing = dao.findById(reading.id.toString())
             val draft = reading.copy(
@@ -130,7 +139,7 @@ class BpRepository(
         // Owner-only guard (roadmap §3-5): a family member's BP must NOT be
         // written into the device owner's Google Health — that's a correctness /
         // privacy bug. Non-owner rows stay hcRecordId == null by design.
-        if (memberId == ownerId &&
+        if (toSave.memberId == ownerId &&
             healthConnect != null &&
             runCatching { healthConnectEnabled() }.getOrDefault(false)
         ) {

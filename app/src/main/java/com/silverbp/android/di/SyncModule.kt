@@ -168,7 +168,10 @@ internal class SyncModule(private val services: ServiceLocator) {
     }
 
     val bpWorkoutAssociationSyncMapper: BpWorkoutAssociationSyncMapper by SilverBpDatabase.generationLazy {
-        BpWorkoutAssociationSyncMapper(database.bpWorkoutAssociationDao(), database.syncDao())
+        val db = database
+        BpWorkoutAssociationSyncMapper(db.bpWorkoutAssociationDao(), db.syncDao()) { block ->
+            db.withGatedTransaction { block() }
+        }
     }
 
     val foodLogSyncMapper: FoodLogSyncMapper by SilverBpDatabase.generationLazy {
