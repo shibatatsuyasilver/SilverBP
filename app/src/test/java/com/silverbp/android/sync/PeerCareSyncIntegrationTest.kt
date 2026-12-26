@@ -1,5 +1,8 @@
 package com.silverbp.android.sync
 
+import com.silverbp.android.care.CareDashboardRepository
+import com.silverbp.android.care.CareDashboardSelection
+import com.silverbp.android.care.CareFreshness
 import com.silverbp.android.care.CareGrantRepository
 import com.silverbp.android.care.CareGrantStore
 import com.silverbp.android.core.db.CareGrantDao
@@ -30,6 +33,10 @@ import com.silverbp.android.sync.transport.NoiseXk
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.encodeToString
@@ -38,6 +45,34 @@ import org.junit.Test
 
 /** Real pairing, consent adapters and Noise sessions; only storage and LAN I/O are in memory. */
 class PeerCareSyncIntegrationTest {
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun openDashboardTracksTheFirstSnapshotAndRemoteRevocation() = runTest {
+        val peers = Peers()
+        peers.pair()
+        peers.offerAndAccept()
+        val recipient = peers.b
+        val dashboard = CareDashboardRepository(recipient.grants, flowOf(recipient.store.peers.values.toList())) {
+            recipient.now
+        }
+        val state = dashboard.observe(flowOf(CareDashboardSelection(peers.a.grantId))).stateIn(backgroundScope)
+        assertEquals(CareFreshness.NotSynced, state.value.selected!!.freshness)
+        assertNull(state.value.selected!!.lastSyncAt)
+
+        peers.round()
+        runCurrent()
+        assertEquals(peers.a.allowed().sortedByDescending { it.timestamp }, state.value.page!!.records)
+        assertEquals(2, state.value.selected!!.summary.bloodPressure!!.count)
+
+        peers.a.grants.revoke(peers.a.grantId)
+        peers.round()
+        runCurrent()
+        assertTrue(state.value.members.isEmpty())
+        assertNull(state.value.selection.grantId)
+        assertNull(state.value.page)
+        assertEquals(recipient.originalRows, recipient.store.records)
+    }
+
     @Test
     fun prescriptionChangesStayInsideConsentedSnapshotsAndRespectLegacyPeers() = runTest {
         val peers = Peers()
@@ -434,6 +469,7 @@ class PeerCareSyncIntegrationTest {
         val rows = sortedMapOf<String, CareGrantEntity>()
         private val changes = MutableStateFlow<List<CareGrantEntity>>(emptyList())
         override fun observeAll() = changes
+        override fun observeMetadata() = changes.map { rows -> rows.map { it.copy(snapshotJson = null) } }
         override suspend fun getAll() = rows.values.toList()
         override suspend fun find(id: String) = rows[id]
         override suspend fun forPeer(peerId: String) = rows.values.filter { it.peerDeviceId == peerId }

@@ -10,6 +10,13 @@ interface CareGrantDao {
     @Query("SELECT * FROM care_grant ORDER BY id")
     fun observeAll(): Flow<List<CareGrantEntity>>
 
+    // A consent or watermark change invalidates this flow without materializing any payload.
+    @Query("""
+        SELECT id, peerDeviceId, memberId, scopeJson, incoming, accepted, lastHlc, NULL AS snapshotJson
+        FROM care_grant ORDER BY id
+    """)
+    fun observeMetadata(): Flow<List<CareGrantEntity>>
+
     @Query("SELECT * FROM care_grant ORDER BY id")
     suspend fun getAll(): List<CareGrantEntity>
 

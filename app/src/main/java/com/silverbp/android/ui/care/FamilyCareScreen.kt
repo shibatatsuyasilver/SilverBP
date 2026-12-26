@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Sync
@@ -47,11 +48,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
 import com.silverbp.android.care.CareGrantRepository
-import com.silverbp.android.care.legacyMedicationDose
 import com.silverbp.android.reporting.shareFile
 import com.silverbp.android.sync.care.CareDataType
 import com.silverbp.android.sync.care.CareRecipientKind
-import com.silverbp.android.ui.coach.medicationChangeLabel
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressiveFilterChip
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
@@ -67,14 +66,18 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun FamilyCareScreen(onClose: () -> Unit, onPairDevice: () -> Unit, vm: FamilyCareViewModel = viewModel()) {
+fun FamilyCareScreen(
+    onClose: () -> Unit,
+    onPairDevice: () -> Unit,
+    onOpenDashboard: (grantId: String?) -> Unit,
+    vm: FamilyCareViewModel = viewModel(),
+) {
     val state by vm.state.collectAsStateWithLifecycle()
     val failed by vm.failed.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val resources = LocalResources.current
     var adding by rememberSaveable { mutableStateOf(false) }
-    var viewingId by rememberSaveable { mutableStateOf<String?>(null) }
     Scaffold(topBar = {
         AppTopBar(title = stringResource(R.string.care_title), navigationIcon = {
             IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cancel)) }
@@ -83,6 +86,12 @@ fun FamilyCareScreen(onClose: () -> Unit, onPairDevice: () -> Unit, vm: FamilyCa
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
             .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap)) {
+            ExpressiveSecondaryButton(
+                text = stringResource(R.string.care_dashboard_title),
+                icon = Icons.Filled.Groups,
+                onClick = { onOpenDashboard(null) },
+                fillWidth = true,
+            )
             StandardCard {
                 Text(stringResource(R.string.care_explanation), style = MaterialTheme.typography.bodyLarge)
                 Text(
@@ -161,8 +170,9 @@ fun FamilyCareScreen(onClose: () -> Unit, onPairDevice: () -> Unit, vm: FamilyCa
                         }
                         if (item.incoming && item.accepted) {
                             ExpressiveSecondaryButton(
-                                text = stringResource(R.string.care_view, item.records.size),
-                                onClick = { viewingId = grant.id },
+                                text = stringResource(R.string.care_dashboard_open_member),
+                                onClick = { onOpenDashboard(grant.id) },
+                                enabled = !busy,
                                 fillWidth = true,
                             )
                         }
@@ -188,26 +198,6 @@ fun FamilyCareScreen(onClose: () -> Unit, onPairDevice: () -> Unit, vm: FamilyCa
     if (adding) CareGrantDialog(state, busy, failed, { adding = false }) { member, kind, recipient, peer, types, from, until, days ->
         vm.create(member, kind, recipient, peer, types, from, until, days) { adding = false }
     }
-    // Resolve by id on every update so an open preview clears at expiry/revocation too.
-    val viewed = state.grants.firstOrNull { it.grant.id == viewingId && it.grant.isActive(state.now) }
-    if (viewed != null) AlertDialog(
-        onDismissRequest = { viewingId = null }, title = { Text(stringResource(R.string.care_read_only)) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
-            viewed.records.take(200).forEachIndexed { index, record ->
-                if (index > 0) HorizontalDivider()
-                Text(
-                    "${stringResource(typeLabel(record.type))} · ${dateTime(record.timestamp)}",
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                if (record.legacyMedicationDose) Text(stringResource(R.string.medication_legacy_dose))
-                record.values.forEach { (field, value) ->
-                    fieldLabel(field)?.let { label -> Text("${stringResource(label)}: ${careValue(field, value)}") }
-                }
-            }
-            if (viewed.records.isEmpty()) Text(stringResource(R.string.care_no_records))
-            if (viewed.records.size > 200) Text(stringResource(R.string.care_more_records, viewed.records.size - 200))
-        } }, confirmButton = { TextButton(onClick = { viewingId = null }) { Text(stringResource(R.string.confirm)) } },
-    )
 }
 
 @Composable
@@ -289,7 +279,7 @@ private fun CareGrantDialog(state: FamilyCareState, busy: Boolean, failed: Boole
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChoiceRow(content: @Composable () -> Unit) {
+internal fun ChoiceRow(content: @Composable () -> Unit) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
@@ -307,65 +297,5 @@ internal fun typeLabel(type: CareDataType): Int = when (type) {
     CareDataType.Sleep -> R.string.care_sleep
 }
 
-private fun date(value: Long): String = Instant.ofEpochMilli(value).atZone(ZoneId.systemDefault()).toLocalDate().toString()
-private fun dateTime(value: Long): String = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(value))
-
-@Composable
-private fun careValue(field: String, value: String): String = when (field) {
-    "changeType" -> stringResource(medicationChangeLabel(value))
-    "irregularHeartbeat", "taken", "current" -> stringResource(if (value == "1" || value == "true") R.string.care_yes else R.string.care_no)
-    "activeDurationMillis", "durationMillis" -> value.toDoubleOrNull()?.let { "%.1f".format(it / 60_000) } ?: "—"
-    "measureContext" -> com.silverbp.android.core.MeasureContext.entries.firstOrNull { it.raw == value }
-        ?.let { com.silverbp.android.ui.components.measureContextLabel(it) } ?: "—"
-    "sodiumLevelRaw" -> when (value) {
-        "low" -> stringResource(R.string.nutrition_sodium_low)
-        "mid" -> stringResource(R.string.nutrition_sodium_mid)
-        "high" -> stringResource(R.string.nutrition_sodium_high)
-        else -> "—"
-    }
-    "activityKind" -> when (value) {
-        "walking" -> stringResource(R.string.exercise_kind_walking)
-        "running" -> stringResource(R.string.exercise_kind_running)
-        "brisk_walking" -> stringResource(R.string.exercise_kind_brisk_walking)
-        "cycling" -> stringResource(R.string.exercise_kind_cycling)
-        "treadmill" -> stringResource(R.string.exercise_kind_treadmill)
-        "indoor_bike" -> stringResource(R.string.exercise_kind_indoor_bike)
-        "elliptical" -> stringResource(R.string.exercise_kind_elliptical)
-        "rower" -> stringResource(R.string.exercise_kind_rower)
-        "stair_climber" -> stringResource(R.string.exercise_kind_stair_climber)
-        "strength" -> stringResource(R.string.care_strength)
-        else -> "—"
-    }
-    else -> value
-}
-
-@StringRes
-private fun fieldLabel(field: String): Int? = when (field) {
-    "systolic" -> R.string.care_field_systolic
-    "diastolic" -> R.string.care_field_diastolic
-    "pulse" -> R.string.care_field_pulse
-    "irregularHeartbeat" -> R.string.care_field_irregular
-    "valueMgdl" -> R.string.care_field_glucose
-    "measureContext" -> R.string.care_field_context
-    "valueKg" -> R.string.care_field_weight
-    "name" -> R.string.care_field_name
-    "dose" -> R.string.care_field_dose
-    "taken" -> R.string.care_field_taken
-    "scheduledHour" -> R.string.care_field_hour
-    "scheduledMinute" -> R.string.care_field_minute
-    "current" -> R.string.care_field_current
-    "changeType" -> R.string.medication_changes
-    "caloriesKcal" -> R.string.care_field_calories
-    "proteinG" -> R.string.care_field_protein
-    "carbsG" -> R.string.care_field_carbs
-    "fatG" -> R.string.care_field_fat
-    "sodiumMg" -> R.string.care_field_sodium
-    "sodiumLevelRaw" -> R.string.care_field_sodium_level
-    "vegServings" -> R.string.care_field_veg
-    "activityKind" -> R.string.care_field_activity
-    "activeDurationMillis", "durationMillis" -> R.string.care_field_duration
-    "distanceMeters" -> R.string.care_field_distance
-    "stepCount" -> R.string.care_field_steps
-    "durationMin" -> R.string.care_field_sleep
-    else -> null
-}
+internal fun date(value: Long): String = Instant.ofEpochMilli(value).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+internal fun dateTime(value: Long): String = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(value))

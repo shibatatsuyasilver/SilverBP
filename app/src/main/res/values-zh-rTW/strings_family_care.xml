@@ -16,12 +16,10 @@
     <string name="care_pending">等待收件者確認</string>
     <string name="care_active">已授權・唯讀</string>
     <string name="care_accept">確認身分與範圍並接受</string>
-    <string name="care_view">檢視接收資料（%1$d 筆）</string>
     <string name="care_export">匯出並分享此授權範圍</string>
     <string name="care_revoke">撤銷授權</string>
     <string name="care_read_only">接收資料・唯讀</string>
     <string name="care_no_records">尚未收到此範圍內的紀錄。</string>
-    <string name="care_more_records">此快照另有 %1$d 筆紀錄。</string>
     <string name="care_source">資料所屬成員</string>
     <string name="care_recipient_type">分享對象類型</string>
     <string name="care_member">家庭成員</string>
@@ -69,4 +67,45 @@
     <string name="care_yes">是</string>
     <string name="care_no">否</string>
     <string name="care_strength">肌力訓練</string>
+
+    <string name="care_dashboard_title">照護者健康儀表板</string>
+    <string name="care_dashboard_open_member">查看健康摘要與紀錄</string>
+    <string name="care_dashboard_access_lost">授權已到期、撤銷或無法使用。畫面已清除此授權的分享紀錄。</string>
+    <string name="care_dashboard_all">全部有效授權（%1$d）</string>
+    <string name="care_dashboard_attention">需要留意（%1$d）</string>
+    <string name="care_dashboard_empty">目前沒有有效的接收授權。請先在「家庭照護分享」接受授權，即可在此查看分享紀錄。</string>
+    <string name="care_dashboard_no_attention">所有有效授權都有近期紀錄，且近期內都不會到期。</string>
+    <string name="care_dashboard_fresh">近期有紀錄</string>
+    <string name="care_dashboard_stale">已超過 %1$d 天沒有新紀錄</string>
+    <string name="care_dashboard_not_synced">尚未完成同步</string>
+    <string name="care_dashboard_no_measurements">尚無可用的量測紀錄</string>
+    <string name="care_dashboard_expiring">授權即將到期</string>
+    <string name="care_dashboard_latest">最新紀錄　%1$s</string>
+    <string name="care_dashboard_sync">最近成功同步　%1$s</string>
+    <string name="care_dashboard_sync_unknown">無法取得同步時間</string>
+    <string name="care_dashboard_records">查看摘要與紀錄（%1$d 筆）</string>
+    <string name="care_dashboard_type_count">%1$s · %2$d 筆</string>
+    <string name="care_dashboard_under_hour">授權剩餘不到 1 小時</string>
+    <string name="care_dashboard_summary">授權範圍內的健康摘要</string>
+    <string name="care_dashboard_bp">血壓　%1$d/%2$d mmHg</string>
+    <string name="care_dashboard_bp_average">共 %1$d 筆 · 平均 %2$.1f/%3$.1f mmHg</string>
+    <string name="care_dashboard_bp_range">非正常範圍 %1$d 筆（%2$s）</string>
+    <string name="care_dashboard_glucose">血糖　%1$.1f mg/dL</string>
+    <string name="care_dashboard_glucose_average">共 %1$d 筆 · 平均 %2$.1f mg/dL</string>
+    <string name="care_dashboard_weight">體重　%1$.2f kg</string>
+    <string name="care_dashboard_count_latest">共 %1$d 筆 · 最近一次 %2$s</string>
+    <string name="care_dashboard_weight_delta">與首筆分享紀錄相比 %1$+.2f kg</string>
+    <string name="care_dashboard_other">%1$s · 共 %2$d 筆 · 最近一次 %3$s</string>
+    <string name="care_dashboard_page">第 %1$d 頁，共 %2$d 頁 · 共 %3$d 筆</string>
+    <string name="care_dashboard_previous">上一頁</string>
+    <string name="care_dashboard_next">下一頁</string>
+    <string name="care_dashboard_field">%1$s　%2$s</string>
+    <string name="care_dashboard_unknown">不明</string>
+    <string name="care_dashboard_minutes">%1$.1f</string>
+    <plurals name="care_dashboard_days">
+        <item quantity="other">授權剩餘 %1$d 天</item>
+    </plurals>
+    <plurals name="care_dashboard_hours">
+        <item quantity="other">授權剩餘 %1$d 小時</item>
+    </plurals>
 </resources>

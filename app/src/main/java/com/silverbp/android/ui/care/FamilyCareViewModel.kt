@@ -48,13 +48,16 @@ class FamilyCareViewModel : ViewModel() {
     }
     val state = combine(
         ServiceLocator.database.memberDao().observeActive(),
-        ServiceLocator.database.syncDao().devicesFlow(), repository.changes.map { rows -> rows.map(repository::state) }, ticks,
+        ServiceLocator.database.syncDao().devicesFlow(),
+        repository.metadataChanges.map { rows -> rows.map(repository::metadata) },
+        ticks,
     ) { members, devices, grants, now ->
         FamilyCareState(members, devices, grants, now, loading = false)
     }.catch { error ->
         if (error is CancellationException) throw error
         failed.value = true
-    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FamilyCareState())
+        emit(FamilyCareState(loading = false))
+    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), FamilyCareState())
 
     fun create(memberId: String, kind: CareRecipientKind, recipientId: String, peerId: String?, types: Set<CareDataType>,
         from: String, through: String, validityDays: Int, onDone: () -> Unit,

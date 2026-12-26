@@ -16,12 +16,10 @@
     <string name="care_pending">Waiting for recipient confirmation</string>
     <string name="care_active">Authorized · read only</string>
     <string name="care_accept">Confirm identity and accept this scope</string>
-    <string name="care_view">View received data (%1$d)</string>
     <string name="care_export">Export and share this scope</string>
     <string name="care_revoke">Revoke authorization</string>
     <string name="care_read_only">Received data · read only</string>
     <string name="care_no_records">No records received in this scope yet.</string>
-    <string name="care_more_records">%1$d more records are stored in this snapshot.</string>
     <string name="care_source">Whose health data</string>
     <string name="care_recipient_type">Share with</string>
     <string name="care_member">Family member</string>
@@ -69,4 +67,47 @@
     <string name="care_yes">Yes</string>
     <string name="care_no">No</string>
     <string name="care_strength">Strength training</string>
+
+    <string name="care_dashboard_title">Caregiver dashboard</string>
+    <string name="care_dashboard_open_member">View health summary and records</string>
+    <string name="care_dashboard_access_lost">This authorization has expired, was revoked or is unavailable. Its records are no longer shown.</string>
+    <string name="care_dashboard_all">All active (%1$d)</string>
+    <string name="care_dashboard_attention">Needs attention (%1$d)</string>
+    <string name="care_dashboard_empty">No active shares yet. Accept an incoming authorization in Family care sharing to see shared records here.</string>
+    <string name="care_dashboard_no_attention">All active shares have recent records and none expire soon.</string>
+    <string name="care_dashboard_fresh">Recent records</string>
+    <string name="care_dashboard_stale">No new records for over %1$d days</string>
+    <string name="care_dashboard_not_synced">Not synced yet</string>
+    <string name="care_dashboard_no_measurements">No measurements available</string>
+    <string name="care_dashboard_expiring">Expires soon</string>
+    <string name="care_dashboard_latest">Latest record  %1$s</string>
+    <string name="care_dashboard_sync">Last successful sync  %1$s</string>
+    <string name="care_dashboard_sync_unknown">Sync time unavailable</string>
+    <string name="care_dashboard_records">View summary and records (%1$d)</string>
+    <string name="care_dashboard_type_count">%1$s · %2$d</string>
+    <string name="care_dashboard_under_hour">Less than an hour of access left</string>
+    <string name="care_dashboard_summary">Shared health summary</string>
+    <string name="care_dashboard_bp">BP  %1$d/%2$d mmHg</string>
+    <string name="care_dashboard_bp_average">Readings  %1$d · Average  %2$.1f/%3$.1f mmHg</string>
+    <string name="care_dashboard_bp_range">Outside normal range  %1$d (%2$s)</string>
+    <string name="care_dashboard_glucose">Glucose  %1$.1f mg/dL</string>
+    <string name="care_dashboard_glucose_average">Readings  %1$d · Average  %2$.1f mg/dL</string>
+    <string name="care_dashboard_weight">Weight  %1$.2f kg</string>
+    <string name="care_dashboard_count_latest">Readings  %1$d · Latest  %2$s</string>
+    <string name="care_dashboard_weight_delta">Change since first shared reading  %1$+.2f kg</string>
+    <string name="care_dashboard_other">%1$s · Records  %2$d · Latest  %3$s</string>
+    <string name="care_dashboard_page">Page %1$d of %2$d · Total records  %3$d</string>
+    <string name="care_dashboard_previous">Previous</string>
+    <string name="care_dashboard_next">Next</string>
+    <string name="care_dashboard_field">%1$s  %2$s</string>
+    <string name="care_dashboard_unknown">Unknown</string>
+    <string name="care_dashboard_minutes">%1$.1f</string>
+    <plurals name="care_dashboard_days">
+        <item quantity="one">%1$d day of access left</item>
+        <item quantity="other">%1$d days of access left</item>
+    </plurals>
+    <plurals name="care_dashboard_hours">
+        <item quantity="one">%1$d hour of access left</item>
+        <item quantity="other">%1$d hours of access left</item>
+    </plurals>
 </resources>

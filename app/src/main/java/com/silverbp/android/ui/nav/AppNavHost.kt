@@ -63,6 +63,8 @@ import com.silverbp.android.ui.calendar.MeasurementCalendarScreen
 import com.silverbp.android.ui.capture.CaptureScreen
 import com.silverbp.android.ui.capture.GlucoseCaptureScreen
 import com.silverbp.android.ui.capture.WeightCaptureScreen
+import com.silverbp.android.ui.care.CareDashboardScreen
+import com.silverbp.android.ui.care.FamilyCareScreen
 import com.silverbp.android.ui.chat.ChatScreen
 import com.silverbp.android.ui.coach.CoachLogDietScreen
 import com.silverbp.android.ui.coach.CoachLogMedicationScreen
@@ -529,9 +531,19 @@ fun AppNavHost() {
             )
         }
         composable(Routes.FAMILY_CARE) {
-            com.silverbp.android.ui.care.FamilyCareScreen(
+            FamilyCareScreen(
                 onClose = { rootNav.popBackStack() },
                 onPairDevice = { rootNav.navigate(Routes.SYNC_PAIRING) },
+                onOpenDashboard = { grantId -> rootNav.navigate(Routes.careDashboard(grantId)) { launchSingleTop = true } },
+            )
+        }
+        composable(
+            Routes.CARE_DASHBOARD,
+            arguments = listOf(navArgument(Routes.ARG_CARE_GRANT_ID) { type = NavType.StringType; nullable = true }),
+        ) { entry ->
+            CareDashboardScreen(
+                onClose = { rootNav.popBackStack() },
+                grantId = Routes.careDashboardGrantId(entry.arguments?.getString(Routes.ARG_CARE_GRANT_ID)),
             )
         }
         composable(Routes.MEMBER_MANAGE) {

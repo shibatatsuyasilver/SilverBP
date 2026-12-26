@@ -32,7 +32,7 @@ internal val CareRecord.legacyMedicationDose: Boolean
     get() = type == CareDataType.Medication && "taken" in values && values["snapshot"] != "1"
 
 /** Older peers joined every log to today's dose. Do not retain or display that inference. */
-private fun CareRecord.withoutInferredDose() =
+internal fun CareRecord.withoutInferredDose() =
     if (legacyMedicationDose && "dose" in values) copy(values = values - "dose") else this
 
 @Serializable
@@ -55,13 +55,33 @@ class CareGrantRepository internal constructor(
 
     private val dao = store.grants
     val changes = dao.observeAll()
+    internal val metadataChanges = dao.observeMetadata()
+
+    internal fun metadata(row: CareGrantEntity) =
+        CareGrantState(decode(row), row.incoming, row.accepted, emptyList())
+
+    private fun activeIncoming(row: CareGrantEntity, grant: CareGrant, at: Long): Boolean =
+        row.incoming && row.accepted && row.id == grant.id && row.memberId == grant.memberId &&
+            row.peerDeviceId == grant.sourceDeviceId && grant.sourceDeviceId != localDeviceId &&
+            grant.peerDeviceId == localDeviceId && grant.isActive(at)
+
+    /** Check consent before fetching the payload, then verify the row still matches the observed revision. */
+    internal suspend fun readSnapshot(metadata: CareGrantEntity): CareSnapshot? {
+        val grant = decode(metadata)
+        if (!activeIncoming(metadata, grant, now())) return null
+        grant.validate()
+        val row = dao.find(metadata.id) ?: return null
+        if (row.copy(snapshotJson = null) != metadata || !grant.isActive(now())) return null
+        val records = row.snapshotJson?.let { Json.decodeFromString<List<CareRecord>>(it) }.orEmpty()
+        return CareSnapshot.create(grant, records, now())
+    }
 
     fun state(row: CareGrantEntity): CareGrantState {
-        val grant = decode(row)
-        val records = if (row.incoming && row.accepted && grant.peerDeviceId == localDeviceId && grant.isActive(now()))
-            row.snapshotJson?.let { Json.decodeFromString<List<CareRecord>>(it).map(CareRecord::withoutInferredDose) }
-                .orEmpty() else emptyList()
-        return CareGrantState(grant, row.incoming, row.accepted, records)
+        val state = metadata(row)
+        if (!activeIncoming(row, state.grant, now())) return state
+        val payload = row.snapshotJson ?: return state
+        val decoded = Json.decodeFromString<List<CareRecord>>(payload)
+        return state.copy(records = CarePolicy.filter(state.grant, decoded, now()).map(CareRecord::withoutInferredDose))
     }
 
     suspend fun create(

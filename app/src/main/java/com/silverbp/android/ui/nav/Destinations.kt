@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.silverbp.android.R
 import com.silverbp.android.core.search.ReadingType
+import java.net.URLEncoder
 import java.time.LocalDate
 
 sealed class TabDestination(val route: String, val labelRes: Int, val icon: ImageVector) {
@@ -155,9 +156,21 @@ object Routes {
     fun nutritionConfirmEdit(id: String) = "nutrition/confirm/$id"
     const val NUTRITION_BARCODE = "nutrition/barcode"
 
-    // Family-member management (v18) — opened from a Settings card. Screen comes
-    // in a later iteration; this is the route constant the editor/list will use.
+    // Family care management opens either the overview or one incoming grant.
     const val FAMILY_CARE = "family/care"
+    const val ARG_CARE_GRANT_ID = "grantId"
+    private const val DASHBOARD_PATH = "$FAMILY_CARE/dashboard"
+    const val CARE_DASHBOARD = "$DASHBOARD_PATH?$ARG_CARE_GRANT_ID={$ARG_CARE_GRANT_ID}"
+
+    fun careDashboard(grantId: String? = null): String {
+        if (grantId == null) return DASHBOARD_PATH
+        // Peer-supplied ids may include query delimiters or the reserved NavType literal "null".
+        val encoded = URLEncoder.encode(grantId, "UTF-8").replace("+", "%20")
+        return "$DASHBOARD_PATH?$ARG_CARE_GRANT_ID=id-$encoded"
+    }
+
+    fun careDashboardGrantId(argument: String?): String? = argument?.removePrefix("id-")
+
     const val MEMBER_MANAGE = "member/manage"
 
     // Cross-device sync pairing — opened from SettingsScreen's "跨裝置同步" row.

@@ -127,6 +127,9 @@ object ServiceLocator {
     val careGrantRepository: com.silverbp.android.care.CareGrantRepository
         get() = careModule.careGrantRepository
 
+    internal val careDashboardRepository: com.silverbp.android.care.CareDashboardRepository
+        get() = careModule.careDashboardRepository
+
     /** Member (family) profiles + the single-owner invariant; anchor for the HC mirror guard. */
     val memberRepository: MemberRepository by SilverBpDatabase.generationLazy {
         val db = database
