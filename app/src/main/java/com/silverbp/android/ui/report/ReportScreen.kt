@@ -2,10 +2,13 @@ package com.silverbp.android.ui.report
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Description
@@ -62,6 +65,7 @@ fun ReportScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = AppSpacing.screenH),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
@@ -148,6 +152,7 @@ fun ReportScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RangeChips(current: ReportRange, onSelect: (ReportRange) -> Unit) {
     val pairs = listOf(
@@ -157,9 +162,10 @@ private fun RangeChips(current: ReportRange, onSelect: (ReportRange) -> Unit) {
         ReportRange.Last90 to stringResource(R.string.range_90d),
         ReportRange.AllTime to stringResource(R.string.range_all),
     )
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
     ) {
         pairs.forEach { (r, label) ->
             ExpressiveFilterChip(

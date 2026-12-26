@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
@@ -53,10 +52,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
 import com.silverbp.android.core.BpReading
 import com.silverbp.android.core.HypertensionGuideline
+import com.silverbp.android.ui.components.ReadingStatus
 import com.silverbp.android.ui.components.categoryLabel
 import com.silverbp.android.ui.components.classify
-import com.silverbp.android.ui.components.colorFor
+import com.silverbp.android.ui.components.statusFor
 import com.silverbp.android.ui.theme.AppSpacing
+import com.silverbp.android.ui.theme.LocalSilverBpColors
 import com.silverbp.android.ui.theme.MetricAccent
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -252,7 +253,6 @@ private fun ReadingRow(
     onLongClick: () -> Unit = {},
 ) {
     val cat = classify(reading.systolic, reading.diastolic, guideline)
-    val color = colorFor(cat)
     val fmt = remember {
         DateTimeFormatter.ofPattern("HH:mm", Locale.TAIWAN)
             .withZone(java.time.ZoneId.systemDefault())
@@ -263,7 +263,7 @@ private fun ReadingRow(
         tint = MetricAccent.Bp,
         valueText = "${reading.systolic} / ${reading.diastolic}",
         categoryText = categoryLabel(cat),
-        categoryColor = color,
+        status = statusFor(cat),
         contextText = pulseText,
         timeText = fmt.format(reading.timestamp),
         onClick = onClick,
@@ -274,7 +274,7 @@ private fun ReadingRow(
 /**
  * The shared visual chrome for one BP record, styled as a surface card to match the
  * unified history timeline: a leading [MetricAccent.Bp] heart tile, the big value,
- * a category dot + label, and a trailing time + chevron. The icon tile always uses
+ * a status badge, and a trailing time + chevron. The icon tile always uses
  * the BP accent (never the reading's category colour).
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -284,7 +284,7 @@ private fun TimelineRecordRow(
     tint: Color,
     valueText: String,
     categoryText: String,
-    categoryColor: Color,
+    status: ReadingStatus,
     contextText: String?,
     timeText: String,
     onClick: () -> Unit,
@@ -309,7 +309,7 @@ private fun TimelineRecordRow(
                 modifier = Modifier
                     .size(46.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(tint.copy(alpha = 0.20f)),
+                    .background(LocalSilverBpColors.current.metricContainer(tint)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -322,7 +322,7 @@ private fun TimelineRecordRow(
 
             Spacer(Modifier.size(AppSpacing.itemGap + AppSpacing.tight))
 
-            // MIDDLE: value, category dot + label.
+            // MIDDLE: value, status badge.
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     valueText,
@@ -330,27 +330,7 @@ private fun TimelineRecordRow(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(categoryColor),
-                    )
-                    Spacer(Modifier.size(AppSpacing.tight + 2.dp))
-                    Text(
-                        categoryText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (contextText != null) {
-                        Text(
-                            " · $contextText",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+                HistoryStatusRow(categoryText, status, contextText)
             }
 
             Spacer(Modifier.size(AppSpacing.itemGap))

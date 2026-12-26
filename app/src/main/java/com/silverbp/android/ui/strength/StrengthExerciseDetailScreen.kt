@@ -83,7 +83,7 @@ fun StrengthExerciseDetailScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
+                .padding(AppSpacing.tabContentPadding),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

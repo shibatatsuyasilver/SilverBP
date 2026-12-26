@@ -6,24 +6,22 @@ import androidx.compose.ui.graphics.Color
 import com.silverbp.android.core.BpCategory
 import com.silverbp.android.core.GuidelineClassifier
 import com.silverbp.android.core.HypertensionGuideline
-import com.silverbp.android.ui.theme.CategoryCrisis
-import com.silverbp.android.ui.theme.CategoryElevated
-import com.silverbp.android.ui.theme.CategoryHypotension
-import com.silverbp.android.ui.theme.CategoryNormal
-import com.silverbp.android.ui.theme.CategoryStage1
-import com.silverbp.android.ui.theme.CategoryStage2
+import com.silverbp.android.ui.theme.LocalSilverBpColors
 import java.util.Locale
+
+fun statusFor(category: BpCategory): ReadingStatus = when (category) {
+    BpCategory.Normal -> ReadingStatus.Normal
+    BpCategory.Elevated -> ReadingStatus.Caution
+    BpCategory.Stage1 -> ReadingStatus.Stage1
+    BpCategory.Stage2 -> ReadingStatus.Stage2
+    BpCategory.HypertensiveCrisis -> ReadingStatus.Crisis
+    BpCategory.Hypotension -> ReadingStatus.Low
+}
 
 @Composable
 @ReadOnlyComposable
-fun colorFor(category: BpCategory): Color = when (category) {
-    BpCategory.Normal -> CategoryNormal
-    BpCategory.Elevated -> CategoryElevated
-    BpCategory.Stage1 -> CategoryStage1
-    BpCategory.Stage2 -> CategoryStage2
-    BpCategory.HypertensiveCrisis -> CategoryCrisis
-    BpCategory.Hypotension -> CategoryHypotension
-}
+fun colorFor(category: BpCategory): Color =
+    statusFor(category).foreground(LocalSilverBpColors.current)
 
 /**
  * Locale-aware short label for a [BpCategory]. Used both in Composables

@@ -4,15 +4,16 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -27,18 +28,18 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
+import com.silverbp.android.core.WeightCategory
 import com.silverbp.android.core.WeightGuideline
 import com.silverbp.android.core.WeightReading
 import com.silverbp.android.core.WeightRepository
@@ -48,12 +49,14 @@ import com.silverbp.android.core.member.MemberRepository
 import com.silverbp.android.core.time.localDayFlow
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.settings.UserSettingsRepository
-import com.silverbp.android.ui.history.DataRangeFilterStore
-import com.silverbp.android.ui.history.DateRange
+import com.silverbp.android.ui.components.ReadingStatusLabel
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.components.smoothLinePath
+import com.silverbp.android.ui.components.statusFor
 import com.silverbp.android.ui.components.weightCategoryLabel
 import com.silverbp.android.ui.components.weightColorFor
+import com.silverbp.android.ui.history.DataRangeFilterStore
+import com.silverbp.android.ui.history.DateRange
 import com.silverbp.android.ui.theme.AppSpacing
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
@@ -98,7 +101,7 @@ fun WeightInsightsScreen(
             )
         }
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(AppSpacing.fabClearance))
     }
 }
 
@@ -107,35 +110,37 @@ fun WeightInsightsScreen(
  * latest BMI + category. BMI is null until both a reading and the member's height
  * exist, so its chip falls back to the em-dash like the glucose stats.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WeightSummaryCards(state: WeightInsightsUiState) {
     val unitLabel = weightUnitLabel(state.unit)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = AppSpacing.screenH)
-            .height(IntrinsicSize.Max),
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screenH),
         horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
     ) {
+        // Reserve enough width for an uninterrupted reading before wrapping cards.
+        val card = Modifier.weight(1f)
+            .widthIn(min = 104.dp * LocalDensity.current.fontScale)
+            .fillMaxRowHeight()
         StatChip(
             label = stringResource(R.string.weight_summary_latest),
             // Unit on the sub-line so the value never truncates in the narrow 3-up card.
             value = state.latestKg?.let { formatWeightValue(it, state.unit) } ?: "—",
-            sub = state.latestKg?.let { unitLabel },
-            modifier = Modifier.weight(1f).fillMaxHeight(),
+            unit = state.latestKg?.let { unitLabel },
+            modifier = card,
         )
         StatChip(
             label = stringResource(R.string.weight_summary_change),
-            value = state.changeKg?.let { formatWeightChange(it, state.unit, unitLabel) } ?: "—",
-            modifier = Modifier.weight(1f).fillMaxHeight(),
+            value = state.changeKg?.let { formatWeightChange(it, state.unit) } ?: "—",
+            unit = state.changeKg?.let { unitLabel },
+            modifier = card,
         )
-        val category = state.latestBmi?.let { WeightGuideline.classify(it) }
         StatChip(
             label = stringResource(R.string.weight_bmi_label),
             value = state.latestBmi?.let { "%.1f".format(it) } ?: "—",
-            valueColor = category?.let { weightColorFor(it) },
-            sub = category?.let { weightCategoryLabel(it) },
-            modifier = Modifier.weight(1f).fillMaxHeight(),
+            category = state.latestBmi?.let { WeightGuideline.classify(it) },
+            modifier = card,
         )
     }
 }
@@ -145,33 +150,29 @@ private fun StatChip(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
-    valueColor: Color? = null,
-    sub: String? = null,
+    unit: String? = null,
+    category: WeightCategory? = null,
 ) {
     StandardCard(
         modifier = modifier,
+        contentPadding = AppSpacing.compactCardPadding,
         verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
     ) {
         Text(
             label,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
         )
         Text(
             value,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
-            color = valueColor ?: MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
+            color = category?.let { weightColorFor(it) } ?: MaterialTheme.colorScheme.onSurface,
         )
-        if (sub != null) {
-            Text(
-                sub,
-                style = MaterialTheme.typography.labelMedium,
-                color = valueColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
+        if (category != null) {
+            ReadingStatusLabel(weightCategoryLabel(category), statusFor(category))
+        } else if (unit != null) {
+            Text(unit, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -219,7 +220,11 @@ private fun WeightTrendChart(
     val lineColor = MaterialTheme.colorScheme.primary
     val targetColor = MaterialTheme.colorScheme.tertiary
     val measurer = rememberTextMeasurer()
-    val tickStyle = TextStyle(color = gridColor, fontSize = 10.sp)
+    val tickStyle = MaterialTheme.typography.labelSmall.copy(color = gridColor)
+    val ticks = (3 downTo 0).map { step ->
+        val value = yMin + (yMax - yMin) * step / 3.0
+        value to measurer.measure("%.1f".format(value), tickStyle)
+    }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (target != null) {
@@ -231,9 +236,10 @@ private fun WeightTrendChart(
                 .height(220.dp)
                 .padding(8.dp),
         ) {
-            val plotR = (size.width - 36f).coerceAtLeast(1f)
-            val plotT = 8f
-            val plotB = (size.height - 8f).coerceAtLeast(plotT + 1f)
+            val tickGap = AppSpacing.tight.toPx()
+            val plotR = (size.width - ticks.maxOf { it.second.size.width } - tickGap).coerceAtLeast(1f)
+            val plotT = ticks.maxOf { it.second.size.height } / 2f
+            val plotB = (size.height - plotT).coerceAtLeast(plotT + 1f)
             fun xOf(i: Int) = if (values.size <= 1) 0f else i.toFloat() / (values.size - 1) * plotR
             fun yOf(v: Double): Float {
                 if (yMax <= yMin) return (plotT + plotB) / 2f
@@ -242,12 +248,10 @@ private fun WeightTrendChart(
             }
 
             // y-axis gridlines + ticks (4 bands)
-            for (g in 0..3) {
-                val v = yMin + (yMax - yMin) * (3 - g) / 3.0
-                val gy = yOf(v)
+            for ((value, layout) in ticks) {
+                val gy = yOf(value)
                 drawLine(gridColor.copy(alpha = 0.15f), Offset(0f, gy), Offset(plotR, gy), strokeWidth = 1f)
-                val lay = measurer.measure("%.1f".format(v), tickStyle)
-                drawText(lay, topLeft = Offset(plotR + 4f, gy - lay.size.height / 2f))
+                drawText(layout, topLeft = Offset(plotR + tickGap, gy - layout.size.height / 2f))
             }
 
             // Target guide line (dashed), drawn under the trend so the line reads on top.
@@ -315,10 +319,10 @@ private fun formatWeightValue(valueKg: Double, unit: WeightUnit): String =
     "%.1f".format(kgToUnit(valueKg, unit))
 
 /** Signed across-range change, formatted in [unit] with an explicit + for gains. */
-private fun formatWeightChange(changeKg: Double, unit: WeightUnit, unitLabel: String): String {
+private fun formatWeightChange(changeKg: Double, unit: WeightUnit): String {
     val v = kgToUnit(changeKg, unit)
     val sign = if (v > 0) "+" else if (v < 0) "−" else ""
-    return "$sign${"%.1f".format(kotlin.math.abs(v))} $unitLabel"
+    return "$sign${"%.1f".format(kotlin.math.abs(v))}"
 }
 
 // ============================================================

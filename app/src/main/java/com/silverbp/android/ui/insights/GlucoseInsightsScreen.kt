@@ -6,16 +6,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -25,17 +24,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
@@ -44,7 +41,7 @@ import com.silverbp.android.core.GlucoseClassifier
 import com.silverbp.android.core.GlucoseReading
 import com.silverbp.android.core.GlucoseUnit
 import com.silverbp.android.core.MeasureContext
-import com.silverbp.android.ui.history.DateRange
+import com.silverbp.android.ui.components.ReadingStatusLabel
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.components.formatGlucoseValue
 import com.silverbp.android.ui.components.glucoseCategoryLabel
@@ -52,6 +49,7 @@ import com.silverbp.android.ui.components.glucoseColorFor
 import com.silverbp.android.ui.components.glucoseUnitLabel
 import com.silverbp.android.ui.components.measureContextLabel
 import com.silverbp.android.ui.components.smoothLinePath
+import com.silverbp.android.ui.components.statusFor
 import com.silverbp.android.ui.theme.AppSpacing
 
 /**
@@ -96,60 +94,63 @@ fun GlucoseInsightsScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = AppSpacing.screenH),
         )
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(AppSpacing.fabClearance))
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GlucoseStatsCards(state: GlucoseInsightsUiState) {
     val unitLabel = glucoseUnitLabel(state.unit)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = AppSpacing.screenH)
-            .height(IntrinsicSize.Max),
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screenH),
         horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
     ) {
+        // Reserve enough width for an uninterrupted reading before wrapping cards.
+        val card = Modifier.weight(1f)
+            .widthIn(min = 104.dp * LocalDensity.current.fontScale)
+            .fillMaxRowHeight()
         StatChip(
             label = stringResource(R.string.glucose_avg_fasting),
-            value = state.fastingMeanMgdl?.let {
-                stringResource(R.string.glucose_value_unit, formatGlucoseValue(it, state.unit), unitLabel)
-            } ?: "—",
-            modifier = Modifier.weight(1f).fillMaxHeight(),
+            value = state.fastingMeanMgdl?.let { formatGlucoseValue(it, state.unit) } ?: "—",
+            unit = state.fastingMeanMgdl?.let { unitLabel },
+            modifier = card,
         )
         StatChip(
             label = stringResource(R.string.glucose_avg_post_meal),
-            value = state.afterMealMeanMgdl?.let {
-                stringResource(R.string.glucose_value_unit, formatGlucoseValue(it, state.unit), unitLabel)
-            } ?: "—",
-            modifier = Modifier.weight(1f).fillMaxHeight(),
+            value = state.afterMealMeanMgdl?.let { formatGlucoseValue(it, state.unit) } ?: "—",
+            unit = state.afterMealMeanMgdl?.let { unitLabel },
+            modifier = card,
         )
         StatChip(
             label = stringResource(R.string.glucose_low_events),
             value = state.lowEventCount.toString(),
-            modifier = Modifier.weight(1f).fillMaxHeight(),
+            modifier = card,
         )
     }
 }
 
 @Composable
-private fun StatChip(label: String, value: String, modifier: Modifier = Modifier) {
+private fun StatChip(label: String, value: String, modifier: Modifier = Modifier, unit: String? = null) {
     StandardCard(
         modifier = modifier,
+        contentPadding = AppSpacing.compactCardPadding,
         verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
     ) {
         Text(
             label,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
         )
         Text(
             value,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
-            maxLines = 1,
         )
+        if (unit != null) {
+            Text(unit, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -193,17 +194,22 @@ private fun GlucoseTrendChart(
     val gridColor = MaterialTheme.colorScheme.onSurfaceVariant
     val lineColor = MaterialTheme.colorScheme.primary
     val measurer = rememberTextMeasurer()
-    val tickStyle = TextStyle(color = gridColor, fontSize = 10.sp)
+    val tickStyle = MaterialTheme.typography.labelSmall.copy(color = gridColor)
+    val ticks = (3 downTo 0).map { step ->
+        val value = yMin + (yMax - yMin) * step / 3.0
+        val mgdl = if (unit == GlucoseUnit.Mmol) value * GlucoseUnit.MMOL_TO_MGDL else value
+        value to measurer.measure(formatGlucoseValue(mgdl, unit), tickStyle)
+    }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Legend: glucose categories present in the data (name + colour dot).
+        // Only show the categories present in this range.
         val present = readings.map { classifier.classify(it.valueMgdl, it.measureContext) }.toSet()
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             GlucoseCategory.entries.filter { it in present }.forEach { cat ->
-                LegendDot(glucoseColorFor(cat), glucoseCategoryLabel(cat))
+                ReadingStatusLabel(glucoseCategoryLabel(cat), statusFor(cat))
             }
         }
         Canvas(
@@ -212,9 +218,10 @@ private fun GlucoseTrendChart(
                 .height(220.dp)
                 .padding(8.dp),
         ) {
-            val plotR = (size.width - 36f).coerceAtLeast(1f)
-            val plotT = 8f
-            val plotB = (size.height - 8f).coerceAtLeast(plotT + 1f)
+            val tickGap = AppSpacing.tight.toPx()
+            val plotR = (size.width - ticks.maxOf { it.second.size.width } - tickGap).coerceAtLeast(1f)
+            val plotT = ticks.maxOf { it.second.size.height } / 2f
+            val plotB = (size.height - plotT).coerceAtLeast(plotT + 1f)
             fun xOf(i: Int) = if (values.size <= 1) 0f else i.toFloat() / (values.size - 1) * plotR
             fun yOf(v: Double): Float {
                 if (yMax <= yMin) return (plotT + plotB) / 2f
@@ -223,14 +230,10 @@ private fun GlucoseTrendChart(
             }
 
             // y-axis gridlines + ticks (4 bands)
-            for (g in 0..3) {
-                val v = yMin + (yMax - yMin) * (3 - g) / 3.0
-                val gy = yOf(v)
+            for ((value, layout) in ticks) {
+                val gy = yOf(value)
                 drawLine(gridColor.copy(alpha = 0.15f), Offset(0f, gy), Offset(plotR, gy), strokeWidth = 1f)
-                val lay = measurer.measure(formatGlucoseValue(
-                    if (unit == GlucoseUnit.Mmol) v * GlucoseUnit.MMOL_TO_MGDL else v, unit,
-                ), tickStyle)
-                drawText(lay, topLeft = Offset(plotR + 4f, gy - lay.size.height / 2f))
+                drawText(layout, topLeft = Offset(plotR + tickGap, gy - layout.size.height / 2f))
             }
 
             val pts = values.mapIndexed { i, v -> Offset(xOf(i), yOf(v)) }
@@ -273,7 +276,6 @@ private fun ContextDistributionBars(
                     measureContextLabel(context),
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.width(72.dp),
-                    maxLines = 1,
                 )
                 Box(modifier = Modifier.weight(1f).height(14.dp)) {
                     Canvas(Modifier.fillMaxSize()) {
@@ -296,15 +298,6 @@ private fun ContextDistributionBars(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun LegendDot(color: Color, label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(10.dp)) { drawCircle(color) }
-        Spacer(Modifier.size(4.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall)
     }
 }
 

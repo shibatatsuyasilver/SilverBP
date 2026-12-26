@@ -2,62 +2,39 @@ package com.silverbp.android.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.silverbp.android.ui.theme.AppMotion
 import com.silverbp.android.ui.theme.AppSpacing
-import com.silverbp.android.ui.theme.PillShape
 import com.silverbp.android.ui.theme.SilverBpTheme
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.automirrored.filled.List
 
-/**
- * The Stitch-aligned connected "pill button group" — a single-select segmented
- * control. Used by DataHub (紀錄 / 分析) and the Confirm-screen reading tags.
- *
- * Visual contract (mirrors design/mockups/assets/app.css `.segmented`):
- * - Track = [androidx.compose.material3.ColorScheme.surfaceContainerLow] in a
- *   full [PillShape], with a small inner inset so the selected pill floats.
- * - Segments share equal width and are at least 44.dp tall (older-adult tap
- *   target); the whole row clears the 48.dp [AppSpacing.touchTarget] minimum.
- * - The SELECTED segment shows a [androidx.compose.material3.ColorScheme.primary]
- *   pill with `onPrimary` [labelLarge] SemiBold/Bold text; unselected segments
- *   are `onSurfaceVariant`. The primary pill is a single indicator that *slides*
- *   between segments on [AppMotion.springDefault], so selection reads as one
- *   continuous, senior-legible motion rather than two cross-fading blocks.
- *
- * Pure UI: holds no state. The caller owns [selectedIndex] and reacts to
- * [onSelect]. Each segment is exposed to TalkBack via [selectable] with a
- * [Role.Tab] and the group is wrapped in [selectableGroup].
- *
- * @param options the segment labels, in order (typically 2–3 short strings).
- * @param selectedIndex the index of the currently-selected segment.
- * @param onSelect invoked with a segment's index when it is tapped.
- * @param leadingIcons optional per-segment leading icons; when non-null it must
- *   be the same size as [options] (icon `i` precedes label `i`).
- */
+/** A single-choice control. Long translations and large text can use one row per option. */
 @Composable
 fun SegmentedControl(
     options: List<String>,
@@ -68,115 +45,90 @@ fun SegmentedControl(
 ) {
     if (options.isEmpty()) return
     val colors = MaterialTheme.colorScheme
-
-    // The indicator's centre tracks the selected slot fractionally so it eases
-    // (and slightly overshoots) between segments rather than snapping.
+    val trackShape = MaterialTheme.shapes.medium
+    val segmentShape = MaterialTheme.shapes.small
     val indicatorPos by animateFloatAsState(
         targetValue = selectedIndex.coerceIn(0, options.lastIndex).toFloat(),
         animationSpec = AppMotion.springDefault(),
         label = "segmentIndicator",
     )
 
-    Box(
+    Layout(
         modifier = modifier
             .fillMaxWidth()
-            .clip(PillShape)
-            .background(colors.surfaceContainerLow)
-            .padding(5.dp)
+            .clip(trackShape)
+            .background(colors.surfaceVariant)
+            .border(1.dp, colors.outlineVariant, trackShape)
             .selectableGroup(),
-    ) {
-        // Custom layout so the sliding primary pill is measured to the exact
-        // width of one segment and offset by the (animated) fractional index —
-        // segments stay equal-weight and the indicator can travel continuously.
-        Layout(
-            modifier = Modifier.fillMaxWidth(),
-            content = {
-                // Slot 0: the moving selected-pill indicator.
-                Box(
+        content = {
+            // Only the raised surface is inset. Each tab owns its full slot, including the edges.
+            Box(
+                modifier = Modifier
+                    .padding(AppSpacing.tight)
+                    .shadow(1.dp, segmentShape)
+                    .background(colors.surface, segmentShape),
+            )
+            options.forEachIndexed { index, label ->
+                val selected = index == selectedIndex
+                val tint = if (selected) colors.primary else colors.onSurfaceVariant
+                Row(
                     modifier = Modifier
-                        .clip(PillShape)
-                        .background(colors.primary),
-                )
-                // Slots 1..n: one labelled, tappable segment each.
-                options.forEachIndexed { index, label ->
-                    val selected = index == selectedIndex
-                    Row(
-                        modifier = Modifier
-                            .clip(PillShape)
-                            .selectable(
-                                selected = selected,
-                                role = Role.Tab,
-                                onClick = { onSelect(index) },
-                            )
-                            .heightIn(min = 44.dp)
-                            .padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        leadingIcons?.getOrNull(index)?.let { icon ->
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                modifier = Modifier.sizeIn(maxWidth = 18.dp, maxHeight = 18.dp),
-                                tint = if (selected) colors.onPrimary else colors.onSurfaceVariant,
-                            )
-                        }
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            // Selected reads a touch heavier (mockup uses 700).
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                            color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+                        .selectable(
+                            selected = selected,
+                            role = Role.Tab,
+                            onClick = { onSelect(index) },
+                        )
+                        .padding(AppSpacing.itemGap),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    leadingIcons?.getOrNull(index)?.let { icon ->
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = tint,
                         )
                     }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = tint,
+                        textAlign = TextAlign.Center,
+                    )
                 }
-            },
-        ) { measurables, constraints ->
-            val count = options.size
-            val gap = 4.dp.roundToPx()
-            val totalGap = gap * (count - 1)
-            val segWidth = ((constraints.maxWidth - totalGap) / count).coerceAtLeast(0)
-
-            // Measure segments at their equal share; pick the tallest for height.
-            val segConstraints = constraints.copy(
-                minWidth = segWidth,
-                maxWidth = segWidth,
-                minHeight = 0,
-            )
-            val segPlaceables = measurables.drop(1).map { it.measure(segConstraints) }
-            val rowHeight = (segPlaceables.maxOfOrNull { it.height } ?: 0)
-                .coerceAtLeast(44.dp.roundToPx())
-
-            // The indicator fills exactly one segment slot.
-            val indicator = measurables.first().measure(
-                constraints.copy(
-                    minWidth = segWidth,
-                    maxWidth = segWidth,
-                    minHeight = rowHeight,
-                    maxHeight = rowHeight,
-                ),
-            )
-
-            layout(constraints.maxWidth, rowHeight) {
-                // Indicator first (underneath), positioned by the animated index.
-                val indicatorX = (indicatorPos * (segWidth + gap)).toInt()
-                indicator.placeRelative(x = indicatorX, y = 0)
-                // Segments on top, evenly distributed.
-                segPlaceables.forEachIndexed { index, placeable ->
-                    val x = index * (segWidth + gap)
-                    val y = (rowHeight - placeable.height) / 2
-                    placeable.placeRelative(x = x, y = y)
-                }
+            }
+        },
+    ) { measurables, constraints ->
+        val tabs = measurables.drop(1)
+        val target = AppSpacing.touchTarget.roundToPx()
+        val widest = tabs.maxOf { it.maxIntrinsicWidth(Constraints.Infinity) }.coerceAtLeast(target)
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else widest * tabs.size
+        val stacked = widest > width / tabs.size
+        val rows = if (stacked) tabs.size else 1
+        val tabWidth = if (stacked) width else width / tabs.size
+        val tabHeight = tabs.maxOf { it.maxIntrinsicHeight(tabWidth) }
+            .coerceAtLeast(maxOf(target, constraints.minHeight / rows))
+            .coerceAtMost(constraints.maxHeight / rows)
+        val slot = Constraints.fixed(tabWidth, tabHeight)
+        val indicator = measurables.first().measure(slot)
+        val labels = tabs.map { it.measure(slot) }
+        val stepX = if (stacked) 0 else tabWidth
+        val stepY = if (stacked) tabHeight else 0
+        layout(width, tabHeight * rows) {
+            indicator.placeRelative((indicatorPos * stepX).toInt(), (indicatorPos * stepY).toInt())
+            labels.forEachIndexed { index, label ->
+                label.placeRelative(index * stepX, index * stepY)
             }
         }
     }
 }
 
-@Preview(name = "SegmentedControl · Dark", showBackground = true, backgroundColor = 0xFF0E0F13)
+@Preview(name = "SegmentedControl · Dark", showBackground = true, backgroundColor = 0xFF12131F)
 @Composable
 private fun SegmentedControlPreview() {
     SilverBpTheme {
-        Box(modifier = Modifier.padding(20.dp)) {
+        Box(modifier = Modifier.padding(AppSpacing.screenH)) {
             SegmentedControl(
                 options = listOf("紀錄", "分析"),
                 selectedIndex = 1,

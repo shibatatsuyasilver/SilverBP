@@ -6,6 +6,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
@@ -56,10 +56,11 @@ import com.silverbp.android.ui.components.ExpressiveAssistChip
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.components.formatGlucoseValue
 import com.silverbp.android.ui.components.glucoseCategoryLabel
-import com.silverbp.android.ui.components.glucoseColorFor
 import com.silverbp.android.ui.components.glucoseUnitLabel
 import com.silverbp.android.ui.components.measureContextLabel
+import com.silverbp.android.ui.components.statusFor
 import com.silverbp.android.ui.theme.AppSpacing
+import com.silverbp.android.ui.theme.LocalSilverBpColors
 import com.silverbp.android.ui.theme.MetricAccent
 import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
@@ -67,7 +68,7 @@ import java.util.Locale
 
 /**
  * Member-scoped glucose history, the BP [HistoryScreen] sibling: a date-grouped
- * list of readings (value + unit + timing + category colour) with tap-to-edit and
+ * list of readings (value + unit + timing + status badge) with tap-to-edit and
  * long-press delete (Snackbar undo). Shares one [GlucoseHistoryViewModel] with the
  * DataHub TopAppBar filter action so range/sort changes drive the same list.
  */
@@ -244,7 +245,7 @@ private fun GlucoseRow(
 ) {
     val classifier = remember { GlucoseClassifier() }
     val cat = classifier.classify(reading.valueMgdl, reading.measureContext)
-    val categoryColor = glucoseColorFor(cat)
+    val tint = MetricAccent.Glucose
     val fmt = remember {
         DateTimeFormatter.ofPattern("HH:mm", Locale.TAIWAN)
             .withZone(java.time.ZoneId.systemDefault())
@@ -264,29 +265,31 @@ private fun GlucoseRow(
             modifier = Modifier
                 .size(46.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(MetricAccent.Glucose.copy(alpha = 0.20f)),
+                .background(LocalSilverBpColors.current.metricContainer(tint)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 Icons.Filled.WaterDrop,
                 contentDescription = null,
-                tint = MetricAccent.Glucose,
+                tint = tint,
                 modifier = Modifier.size(26.dp),
             )
         }
 
         Spacer(Modifier.size(AppSpacing.itemGap + AppSpacing.tight))
 
-        // MIDDLE: value + unit, category dot + label, measure context.
+        // MIDDLE: value + unit, status badge, measure context.
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.Bottom) {
+            FlowRow(
+                itemVerticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight),
+            ) {
                 Text(
                     formatGlucoseValue(reading.valueMgdl, unit),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                Spacer(Modifier.size(AppSpacing.tight))
                 Text(
                     unitLabel,
                     style = MaterialTheme.typography.labelMedium,
@@ -294,25 +297,11 @@ private fun GlucoseRow(
                     modifier = Modifier.padding(bottom = 2.dp),
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(categoryColor),
-                )
-                Spacer(Modifier.size(AppSpacing.tight + 2.dp))
-                Text(
-                    glucoseCategoryLabel(cat),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    " · ${measureContextLabel(reading.measureContext)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            HistoryStatusRow(
+                categoryText = glucoseCategoryLabel(cat),
+                status = statusFor(cat),
+                contextText = measureContextLabel(reading.measureContext),
+            )
         }
 
         Spacer(Modifier.size(AppSpacing.itemGap))

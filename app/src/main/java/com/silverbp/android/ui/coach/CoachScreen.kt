@@ -17,7 +17,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -38,6 +37,7 @@ import com.silverbp.android.ui.components.ExpressiveSecondaryButton
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.exercise.colorForModule
 import com.silverbp.android.ui.exercise.rememberExercisePermissionState
+import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.theme.AppSpacing
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -76,12 +76,7 @@ fun CoachScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(title = {
-                Text(
-                    stringResource(R.string.coach_screen_title),
-                    fontWeight = FontWeight.SemiBold,
-                )
-            })
+            AppTopBar(title = stringResource(R.string.coach_screen_title))
         },
     ) { padding ->
         when (val s = state) {
@@ -125,7 +120,7 @@ private fun ReadyContent(
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
+            .padding(AppSpacing.tabContentPadding),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
     ) {
         // Today's primary task / safety-hold alert lives at the top of the tab.

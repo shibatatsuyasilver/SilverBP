@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,24 +23,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlin.math.ceil
 import com.silverbp.android.R
 import com.silverbp.android.exercise.ActivityKind
 import com.silverbp.android.exercise.ExerciseMath
 import com.silverbp.android.ui.components.smoothLinePath
 import com.silverbp.android.ui.exercise.colorForKind
+import com.silverbp.android.ui.theme.AppSpacing
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.ceil
 
 /**
  * Stacked daily-distance bar chart. Each day stacks every activity kind's
@@ -64,7 +65,7 @@ fun DailyDistanceStackedBarChart(
     val topLabel = formatDistanceTick(niceMax)
     val bottomLabel = "0"
     val measurer = rememberTextMeasurer()
-    val labelStyle = TextStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
     val topLayout = measurer.measure(topLabel, labelStyle)
     val bottomLayout = measurer.measure(bottomLabel, labelStyle)
 
@@ -86,13 +87,12 @@ fun DailyDistanceStackedBarChart(
 
     val gridColor = MaterialTheme.colorScheme.onSurfaceVariant
     Canvas(modifier = modifier.height(200.dp).padding(8.dp)) {
-        val gutter = topLayout.size.width.toFloat() + 6f
-        val chartLeft = gutter
+        val gap = AppSpacing.tight.toPx()
+        val chartLeft = maxOf(topLayout.size.width, bottomLayout.size.width) + gap
         val chartRight = size.width
-        val chartWidth = chartRight - chartLeft
+        val chartWidth = (chartRight - chartLeft).coerceAtLeast(1f)
         val chartTop = topLayout.size.height / 2f
-        val xLabelGap = if (xLabelHeight > 0f) 4f else 0f
-        val chartBottom = size.height - xLabelHeight - xLabelGap - 1f
+        val chartBottom = size.height - xLabelHeight - gap
 
         drawLine(
             color = gridColor.copy(alpha = 0.4f),
@@ -109,12 +109,12 @@ fun DailyDistanceStackedBarChart(
 
         drawText(
             textLayoutResult = topLayout,
-            topLeft = Offset(chartLeft - topLayout.size.width - 6f, 0f),
+            topLeft = Offset(chartLeft - topLayout.size.width - gap, 0f),
         )
         drawText(
             textLayoutResult = bottomLayout,
             topLeft = Offset(
-                chartLeft - bottomLayout.size.width - 6f,
+                chartLeft - bottomLayout.size.width - gap,
                 chartBottom - bottomLayout.size.height,
             ),
         )
@@ -123,6 +123,7 @@ fun DailyDistanceStackedBarChart(
         val slot = chartWidth / n
         val barWidth = (slot * 0.7f).coerceAtLeast(2f)
         val plotHeight = chartBottom - chartTop
+        var nextLabelX = 0f
         daily.forEachIndexed { i, (_, perKind) ->
             val left = chartLeft + i * slot + (slot - barWidth) / 2f
             // Stack every kind from the bottom up, in enum order, so colours
@@ -141,13 +142,13 @@ fun DailyDistanceStackedBarChart(
             }
             xLayouts[i]?.let { layout ->
                 val centerX = chartLeft + i * slot + slot / 2f
-                drawText(
-                    textLayoutResult = layout,
-                    topLeft = Offset(
-                        centerX - layout.size.width / 2f,
-                        chartBottom + xLabelGap,
-                    ),
-                )
+                val labelX = (centerX - layout.size.width / 2f)
+                    .coerceAtMost(chartRight - layout.size.width)
+                // Thin only the labels when wide glyphs would overlap.
+                if (labelX >= nextLabelX) {
+                    drawText(layout, topLeft = Offset(labelX, chartBottom + gap))
+                    nextLabelX = labelX + layout.size.width + gap
+                }
             }
         }
     }
@@ -206,21 +207,22 @@ fun PaceLineChart(
     val sameDay = startDate == endDate
 
     val measurer = rememberTextMeasurer()
-    val axisStyle = TextStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+    val axisStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
     val fastLayout = measurer.measure(ExerciseMath.formatPace(values.min()), axisStyle)
     val slowLayout = measurer.measure(ExerciseMath.formatPace(values.max()), axisStyle)
     val dirLayout = measurer.measure(stringResource(R.string.chart_fast_marker), axisStyle)
     val startLayout = measurer.measure(startText, axisStyle)
     val endLayout = measurer.measure(endText, axisStyle)
-    val yAxisW = maxOf(
-        fastLayout.size.width, slowLayout.size.width, dirLayout.size.width,
-    ).toFloat() + 6f
+    val yAxisW = maxOf(fastLayout.size.width, slowLayout.size.width, dirLayout.size.width)
     val xLabelHeight = maxOf(startLayout.size.height, endLayout.size.height).toFloat()
-    val gap = 4f
-
-    Canvas(modifier = modifier.height(180.dp).padding(8.dp)) {
-        val plotLeft = yAxisW
-        val plotW = size.width - plotLeft
+    val minHeight = with(LocalDensity.current) {
+        val labelHeight = dirLayout.size.height + fastLayout.size.height + slowLayout.size.height + xLabelHeight
+        labelHeight.toDp() + AppSpacing.tight * 3 + AppSpacing.itemGap * 2
+    }
+    Canvas(modifier = modifier.height(maxOf(180.dp, minHeight)).padding(AppSpacing.itemGap)) {
+        val gap = AppSpacing.tight.toPx()
+        val plotLeft = yAxisW + gap
+        val plotW = (size.width - plotLeft).coerceAtLeast(1f)
         val chartBottom = size.height - xLabelHeight - gap
         fun px(t: Long): Float =
             if (maxTime > minTime) plotLeft + ((t - minTime).toFloat() / (maxTime - minTime)) * plotW
@@ -231,7 +233,7 @@ fun PaceLineChart(
         drawText(textLayoutResult = dirLayout, topLeft = Offset(0f, 0f))
         drawText(
             textLayoutResult = fastLayout,
-            topLeft = Offset(0f, dirLayout.size.height.toFloat() + 2f),
+            topLeft = Offset(0f, dirLayout.size.height + gap),
         )
         drawText(
             textLayoutResult = slowLayout,
@@ -252,22 +254,21 @@ fun PaceLineChart(
 
         val labelY = chartBottom + gap
         if (sameDay) {
-            drawText(
-                textLayoutResult = startLayout,
-                topLeft = Offset(plotLeft + (plotW - startLayout.size.width) / 2f, labelY),
-            )
+            val labelX = (plotLeft + (plotW - startLayout.size.width) / 2f)
+                .coerceAtMost(size.width - startLayout.size.width)
+            drawText(startLayout, topLeft = Offset(labelX, labelY))
         } else {
-            drawText(textLayoutResult = startLayout, topLeft = Offset(plotLeft, labelY))
-            drawText(
-                textLayoutResult = endLayout,
-                topLeft = Offset(size.width - endLayout.size.width, labelY),
-            )
+            val endX = size.width - endLayout.size.width
+            val startX = minOf(plotLeft, endX - gap - startLayout.size.width).coerceAtLeast(0f)
+            drawText(startLayout, topLeft = Offset(startX, labelY))
+            drawText(endLayout, topLeft = Offset(endX, labelY))
         }
     }
     // Colour legend names each line — the chart needs no explanatory sentence.
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
     ) {
         drawable.keys.forEach { kind ->
             val c = colorForKind(kind)
@@ -362,16 +363,20 @@ fun ContributionCalendar(
         DayOfWeek.of(dow).getDisplayName(java.time.format.TextStyle.NARROW, locale)
     }
     val measurer = rememberTextMeasurer()
-    val labelStyle = TextStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
     val dayLayouts = dayLabels.map { measurer.measure(it, labelStyle) }
     val labelColW = dayLayouts.maxOf { it.size.width }.toFloat()
+    val cellGap = 1.dp
+    val minHeight = with(LocalDensity.current) {
+        dayLayouts.maxOf { it.size.height }.toDp() * 7 + cellGap * 6 + AppSpacing.itemGap * 2
+    }
 
     val kindColors = ActivityKind.entries.associateWith { colorForKind(it) }
     val emptyCellColor = MaterialTheme.colorScheme.surfaceVariant
 
-    Canvas(modifier = modifier.height(160.dp).padding(8.dp)) {
-        val gap = 3f
-        val gridLeft = labelColW + 6f
+    Canvas(modifier = modifier.height(maxOf(160.dp, minHeight)).padding(AppSpacing.itemGap)) {
+        val gap = cellGap.toPx()
+        val gridLeft = labelColW + AppSpacing.tight.toPx()
         val gridWidth = (size.width - gridLeft).coerceAtLeast(1f)
         val cellW = ((gridWidth - (numColumns - 1) * gap) / numColumns).coerceAtLeast(1f)
         val cellH = ((size.height - 6 * gap) / 7f).coerceAtLeast(1f)

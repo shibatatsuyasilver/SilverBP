@@ -1,5 +1,6 @@
 package com.silverbp.android.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,19 +9,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,14 +31,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.silverbp.android.R
+import com.silverbp.android.ui.theme.AppSpacing
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
@@ -74,7 +75,15 @@ fun <T> WheelPicker(
     visibleRows: Int = 5,
 ) {
     if (items.isEmpty()) return
-    val rowHeight = 48.dp
+    val valueStyle = MaterialTheme.typography.titleLarge
+    // The highlight, snap interval and content padding must all use the same scaled height.
+    val rowHeight = with(LocalDensity.current) {
+        maxOf(AppSpacing.touchTarget, valueStyle.lineHeight.toDp() + AppSpacing.itemGap)
+    }
+    val valueSize = TextAutoSize.StepBased(
+        minFontSize = MaterialTheme.typography.labelSmall.fontSize,
+        maxFontSize = valueStyle.fontSize,
+    )
     val rows = if (visibleRows % 2 == 0) visibleRows + 1 else visibleRows
     val half = rows / 2
 
@@ -125,16 +134,19 @@ fun <T> WheelPicker(
     }
 
     val selectedLabel = label(items[safeSelected])
+    val stepperColors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.primary)
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight),
     ) {
         // Decrement / increment steppers — the accessible (and tremor-friendly)
         // way to change the value by exactly one.
         IconButton(
             onClick = { if (safeSelected > 0) onSelectedIndexChange(safeSelected - 1) },
             enabled = safeSelected > 0,
+            modifier = Modifier.size(AppSpacing.touchTarget),
+            colors = stepperColors,
         ) {
             Icon(
                 Icons.Filled.KeyboardArrowUp,
@@ -158,16 +170,12 @@ fun <T> WheelPicker(
             contentAlignment = Alignment.Center,
         ) {
             // Centre highlight band behind the selected row.
-            Surface(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(rowHeight),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                content = {},
+                    .height(rowHeight)
+                    .background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.small),
             )
-            HorizontalDivider(Modifier.padding(top = rowHeight / 2 + 1.dp))
-            HorizontalDivider(Modifier.padding(bottom = rowHeight / 2 + 1.dp))
 
             LazyColumn(
                 state = listState,
@@ -186,12 +194,13 @@ fun <T> WheelPicker(
                             text = label(item),
                             textAlign = TextAlign.Center,
                             maxLines = 1,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            style = valueStyle,
+                            autoSize = valueSize,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                             color = if (isSelected) {
-                                MaterialTheme.colorScheme.onSurface
+                                MaterialTheme.colorScheme.onPrimaryContainer
                             } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                MaterialTheme.colorScheme.onSurfaceVariant
                             },
                         )
                     }
@@ -204,6 +213,8 @@ fun <T> WheelPicker(
                 if (safeSelected < items.lastIndex) onSelectedIndexChange(safeSelected + 1)
             },
             enabled = safeSelected < items.lastIndex,
+            modifier = Modifier.size(AppSpacing.touchTarget),
+            colors = stepperColors,
         ) {
             Icon(
                 Icons.Filled.KeyboardArrowDown,

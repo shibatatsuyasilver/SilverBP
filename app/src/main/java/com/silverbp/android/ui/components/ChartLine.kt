@@ -1,17 +1,47 @@
 package com.silverbp.android.ui.components
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.dp
 
-/**
- * Catmull-Rom (tension 1/6) → cubic-bezier through [points] for a smooth line.
- *
- * Shared by the Insights blood-pressure trend ([com.silverbp.android.ui.
- * insights.charts.TimeSeriesChart]) and the Exercise pace chart so both draw
- * the identical smooth curve. Pair with
- * `Stroke(width = 8f, cap = StrokeCap.Round, join = StrokeJoin.Round)` for the
- * shared look.
- */
+/** A solid line with round points or a dashed line with square points, including in legends. */
+internal fun DrawScope.drawChartLine(
+    points: List<Offset>,
+    color: Color,
+    markerFill: Color,
+    dashed: Boolean = false,
+) {
+    if (points.size > 1) {
+        val dash = if (dashed) PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 6.dp.toPx())) else null
+        drawPath(
+            smoothLinePath(points),
+            color = color,
+            style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = dash),
+        )
+    }
+    val radius = 4.dp.toPx()
+    val edge = Stroke(width = 2.dp.toPx())
+    points.forEach { point ->
+        if (dashed) {
+            val origin = point - Offset(radius, radius)
+            val size = Size(2 * radius, 2 * radius)
+            drawRect(markerFill, origin, size)
+            drawRect(color, origin, size, style = edge)
+        } else {
+            drawCircle(markerFill, radius, point)
+            drawCircle(color, radius, point, style = edge)
+        }
+    }
+}
+
+/** Catmull-Rom (tension 1/6) to cubic Bezier through the original samples. */
 internal fun smoothLinePath(points: List<Offset>): Path {
     val path = Path()
     if (points.isEmpty()) return path

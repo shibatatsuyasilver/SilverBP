@@ -138,7 +138,7 @@ fun NutritionScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
+                    .padding(AppSpacing.tabContentPadding),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
             ) {
                 DailySummaryCard(state)
@@ -231,7 +231,6 @@ fun NutritionScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(AppSpacing.itemGap))
             }
 
             when (val c = capture) {

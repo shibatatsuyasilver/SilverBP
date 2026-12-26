@@ -6,27 +6,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import com.silverbp.android.R
 import com.silverbp.android.core.GlucoseCategory
-import com.silverbp.android.ui.theme.CategoryCrisis
-import com.silverbp.android.ui.theme.CategoryElevated
-import com.silverbp.android.ui.theme.CategoryHypotension
-import com.silverbp.android.ui.theme.CategoryNormal
-import com.silverbp.android.ui.theme.CategoryStage2
+import com.silverbp.android.ui.theme.LocalSilverBpColors
 
-/**
- * Category colours for blood glucose, the [colorFor] (BP) sibling. Reuses the
- * shared category palette so the two measurement types read consistently: the
- * two hypoglycaemia bands borrow the cool/blue + red accents (low glucose is the
- * acute case, like a crisis), Normal is green, Elevated is yellow, High is red.
- */
+fun statusFor(category: GlucoseCategory): ReadingStatus = when (category) {
+    GlucoseCategory.VeryLow -> ReadingStatus.Crisis
+    GlucoseCategory.Low -> ReadingStatus.Low
+    GlucoseCategory.Normal -> ReadingStatus.Normal
+    GlucoseCategory.Elevated -> ReadingStatus.Caution
+    GlucoseCategory.High -> ReadingStatus.High
+}
+
 @Composable
 @ReadOnlyComposable
-fun glucoseColorFor(category: GlucoseCategory): Color = when (category) {
-    GlucoseCategory.VeryLow -> CategoryCrisis        // purple — acute, same weight as a BP crisis
-    GlucoseCategory.Low -> CategoryHypotension       // blue — low, mirrors hypotension
-    GlucoseCategory.Normal -> CategoryNormal         // green
-    GlucoseCategory.Elevated -> CategoryElevated     // yellow — prediabetes range
-    GlucoseCategory.High -> CategoryStage2           // red — diabetes range
-}
+fun glucoseColorFor(category: GlucoseCategory): Color =
+    statusFor(category).foreground(LocalSilverBpColors.current)
 
 /** Localized label for a [GlucoseCategory] (Composable; uses the glucose string set). */
 @Composable

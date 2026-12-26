@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -46,7 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -61,10 +62,13 @@ import com.silverbp.android.core.Member
 import com.silverbp.android.ui.components.CalendarDatePicker
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.HeroCard
-import com.silverbp.android.ui.components.HeroForeground
-import com.silverbp.android.ui.components.HeroForegroundDim
+import com.silverbp.android.ui.components.MetricValue
 import com.silverbp.android.ui.components.HeroLabel
 import com.silverbp.android.ui.components.HeroStatusPill
+import com.silverbp.android.ui.components.ReadingStatusLabel
+import com.silverbp.android.ui.components.glucoseCategoryLabel
+import com.silverbp.android.ui.components.glucoseColorFor
+import com.silverbp.android.ui.components.statusFor
 import com.silverbp.android.ui.components.SegmentedControl
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.member.MemberPalette
@@ -299,8 +303,7 @@ fun ConfirmGlucoseScreen(
  * the verify/edit step reads as the same reading the user just captured. Pure
  * display of the draft; editing happens in the ValueRow below.
  *
- * The live category is surfaced as a [HeroStatusPill] whose dot keeps the category
- * colour (status colour = dot/label only). Empty values render as an em-dash.
+ * The live category uses the same icon and label as the editable field.
  */
 @Composable
 private fun GlucoseValueHero(
@@ -320,29 +323,13 @@ private fun GlucoseValueHero(
             trailing = category?.let {
                 {
                     HeroStatusPill(
-                        text = stringResource(categoryLabelRes(it)),
-                        dotColor = categoryColor(it),
+                        text = glucoseCategoryLabel(it),
+                        status = statusFor(it),
                     )
                 }
             },
         )
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = valueText.ifBlank { "—" },
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.Bold,
-                color = HeroForeground,
-            )
-            Text(
-                unitLabel,
-                style = MaterialTheme.typography.bodyMedium,
-                color = HeroForegroundDim,
-                modifier = Modifier.padding(bottom = 10.dp),
-            )
-        }
+        MetricValue(valueText.ifBlank { "—" }, unitLabel)
     }
 }
 
@@ -405,12 +392,7 @@ private fun ValueRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(stringResource(R.string.glucose_value_label), style = MaterialTheme.typography.bodyLarge)
             category?.let {
-                Text(
-                    stringResource(categoryLabelRes(it)),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = categoryColor(it),
-                )
+                ReadingStatusLabel(text = glucoseCategoryLabel(it), status = statusFor(it), pill = true)
             }
         }
         OutlinedTextField(
@@ -424,9 +406,9 @@ private fun ValueRow(
             singleLine = true,
             textStyle = MaterialTheme.typography.titleMedium.copy(
                 fontWeight = FontWeight.SemiBold,
-                color = category?.let { categoryColor(it) } ?: MaterialTheme.colorScheme.onSurface,
+                color = category?.let { glucoseColorFor(it) } ?: MaterialTheme.colorScheme.onSurface,
             ),
-            modifier = Modifier.size(width = 110.dp, height = 56.dp),
+            modifier = Modifier.width(110.dp).heightIn(min = AppSpacing.buttonHeight),
         )
     }
 }
@@ -601,20 +583,4 @@ private fun MemberAttributionRow(
             }
         }
     }
-}
-
-private fun categoryLabelRes(c: GlucoseCategory): Int = when (c) {
-    GlucoseCategory.VeryLow -> R.string.category_verylow
-    GlucoseCategory.Low -> R.string.category_low
-    GlucoseCategory.Normal -> R.string.category_normal
-    GlucoseCategory.Elevated -> R.string.category_elevated
-    GlucoseCategory.High -> R.string.category_high
-}
-
-private fun categoryColor(c: GlucoseCategory): Color = when (c) {
-    GlucoseCategory.VeryLow -> Color(0xFFD32F2F)
-    GlucoseCategory.Low -> Color(0xFFF57C00)
-    GlucoseCategory.Normal -> Color(0xFF2E7D32)
-    GlucoseCategory.Elevated -> Color(0xFFF9A825)
-    GlucoseCategory.High -> Color(0xFFD32F2F)
 }

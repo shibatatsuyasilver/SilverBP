@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
@@ -34,7 +35,7 @@ import com.silverbp.android.ui.components.CheckCircle
 import com.silverbp.android.ui.components.ExpressiveSecondaryButton
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.theme.AppSpacing
-import com.silverbp.android.ui.theme.CategoryNormal
+import com.silverbp.android.ui.theme.LocalSilverBpColors
 import com.silverbp.android.ui.theme.ForgePrimary
 
 /**
@@ -70,10 +71,10 @@ fun TodayMedicationCard(
     }
 }
 
-/** First-run state: a friendly prompt + lime CTA into the medication editor. */
+/** First-run state: a friendly prompt + secondary action into the medication editor. */
 @Composable
 private fun MedEmptyCard(onAdd: () -> Unit, modifier: Modifier = Modifier) {
-    StandardCard(modifier = modifier, cornerRadius = AppSpacing.heroCorner) {
+    StandardCard(modifier = modifier) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -219,6 +220,7 @@ private fun ManageLink(onManage: () -> Unit) {
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onManage)
+            .sizeIn(minWidth = AppSpacing.touchTarget, minHeight = AppSpacing.touchTarget)
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -252,19 +254,19 @@ private fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
                 .fillMaxWidth(clamped)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(6.dp))
-                .background(CategoryNormal),
+                .background(LocalSilverBpColors.current.normal),
         )
     }
 }
 
-/** The medication accent tile: purple pill glyph on a low-alpha purple square. */
+/** The medication accent tile: purple pill glyph on an indigo container. */
 @Composable
 private fun PillTile(size: Dp) {
     Box(
         modifier = Modifier
             .size(size)
             .clip(RoundedCornerShape(14.dp))
-            .background(ForgePrimary.copy(alpha = 0.18f)),
+            .background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

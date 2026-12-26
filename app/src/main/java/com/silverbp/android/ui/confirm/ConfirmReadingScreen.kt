@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -65,8 +67,7 @@ import com.silverbp.android.core.Source
 import com.silverbp.android.ui.components.CalendarDatePicker
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.HeroCard
-import com.silverbp.android.ui.components.HeroForeground
-import com.silverbp.android.ui.components.HeroForegroundDim
+import com.silverbp.android.ui.components.MetricValue
 import com.silverbp.android.ui.components.HeroLabel
 import com.silverbp.android.ui.components.HeroPulsePill
 import com.silverbp.android.ui.components.SegmentedControl
@@ -388,23 +389,10 @@ private fun BpValueHero(
 ) {
     HeroCard {
         HeroLabel(text = stringResource(R.string.confirm_reading_section_reading))
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = "${if (systolic == 0) "—" else systolic} / ${if (diastolic == 0) "—" else diastolic}",
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.Bold,
-                color = HeroForeground,
-            )
-            Text(
-                stringResource(R.string.mmhg),
-                style = MaterialTheme.typography.bodyMedium,
-                color = HeroForegroundDim,
-                modifier = Modifier.padding(bottom = 10.dp),
-            )
-        }
+        MetricValue(
+            value = "${if (systolic == 0) "—" else systolic} / ${if (diastolic == 0) "—" else diastolic}",
+            unit = stringResource(R.string.mmhg),
+        )
         pulse?.takeIf { it > 0 }?.let {
             HeroPulsePill(text = "${stringResource(R.string.pulse)} $it")
         }
@@ -439,7 +427,7 @@ private fun NumberField(
                 fontWeight = FontWeight.SemiBold,
                 color = emphasizedColor,
             ),
-            modifier = Modifier.size(width = 96.dp, height = 56.dp),
+            modifier = Modifier.width(96.dp).heightIn(min = AppSpacing.buttonHeight),
         )
     }
 }
@@ -530,7 +518,7 @@ private fun ConfidenceRow(confidence: Double) {
         )
         val color = when {
             confidence >= 0.85 -> MaterialTheme.colorScheme.primary
-            confidence >= 0.60 -> Color(0xFFFF9500)
+            confidence >= 0.60 -> MaterialTheme.colorScheme.tertiary
             else -> MaterialTheme.colorScheme.error
         }
         Row(

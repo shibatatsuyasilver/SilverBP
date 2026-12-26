@@ -157,7 +157,7 @@ fun LibraryScreen(
                 ) {
                     LazyColumn(
                         Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = AppSpacing.itemGap),
+                        contentPadding = PaddingValues(bottom = if (onBack == null) AppSpacing.fabClearance else AppSpacing.itemGap),
                     ) {
                         itemsIndexed(state.items, key = { _, it -> it.id }) { index, item ->
                             if (index > 0) {

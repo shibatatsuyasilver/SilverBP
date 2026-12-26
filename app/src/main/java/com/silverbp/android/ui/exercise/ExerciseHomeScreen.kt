@@ -256,7 +256,7 @@ private fun PlanSection(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
+            .padding(AppSpacing.tabContentPadding),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
     ) {
         // Pick a cardio kind (2×2 tiles), then start. Machine kinds are logged via
@@ -299,8 +299,6 @@ private fun PlanSection(
             state = state,
             onSelectRange = vm::setRange,
         )
-
-        Spacer(Modifier.height(AppSpacing.itemGap))
     }
 }
 
@@ -451,7 +449,7 @@ private fun HistorySection(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
+            .padding(AppSpacing.tabContentPadding),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
     ) {
         Text(
@@ -478,8 +476,6 @@ private fun HistorySection(
             fontWeight = FontWeight.Bold,
         )
         StrengthHistoryCard(sessions = state.strengthSessions)
-
-        Spacer(Modifier.height(AppSpacing.itemGap))
     }
 }
 

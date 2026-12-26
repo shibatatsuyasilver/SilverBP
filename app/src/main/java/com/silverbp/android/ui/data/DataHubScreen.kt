@@ -15,8 +15,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -26,7 +24,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
@@ -42,6 +39,7 @@ import com.silverbp.android.ui.insights.GlucoseInsightsScreen
 import com.silverbp.android.ui.insights.InsightsScreen
 import com.silverbp.android.ui.insights.WeightInsightsScreen
 import com.silverbp.android.ui.member.MemberSwitcherChip
+import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.theme.AppSpacing
 import com.silverbp.android.ui.theme.MetricAccent
 import java.time.LocalDate
@@ -57,10 +55,17 @@ private enum class DataSection(val labelRes: Int) {
  * across all three types (owner decision §4), so this switch lives inside 分析 — where
  * the BP and glucose charts genuinely can't merge — rather than at the top level.
  */
-private enum class MeasureType(val labelRes: Int, val accent: androidx.compose.ui.graphics.Color) {
-    Bp(R.string.measure_bp, MetricAccent.Bp),
-    Glucose(R.string.measure_glucose, MetricAccent.Glucose),
-    Weight(R.string.measure_weight, MetricAccent.Weight),
+private enum class MeasureType(val labelRes: Int) {
+    Bp(R.string.measure_bp),
+    Glucose(R.string.measure_glucose),
+    Weight(R.string.measure_weight);
+
+    val accent: androidx.compose.ui.graphics.Color
+        @Composable get() = when (this) {
+            Bp -> MetricAccent.Bp
+            Glucose -> MetricAccent.Glucose
+            Weight -> MetricAccent.Weight
+        }
 }
 
 /**
@@ -107,8 +112,8 @@ fun DataHubScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.tab_data), fontWeight = FontWeight.SemiBold) },
+            AppTopBar(
+                title = stringResource(R.string.tab_data),
                 actions = {
                     MemberSwitcherChip(currentId = memberId, onManageMembers = onManageMembers)
                     // 紀錄 gets the range+sort funnel; 分析 gets the same funnel but

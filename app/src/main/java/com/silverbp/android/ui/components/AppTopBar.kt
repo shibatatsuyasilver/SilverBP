@@ -7,61 +7,48 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import com.silverbp.android.ui.theme.SilverBpTheme
 
-/**
- * SilverBP top app bar — a thin, drop-in wrapper over Material 3 [TopAppBar].
- *
- * Mirrors the mockup `.topbar` (design/mockups/assets/app.css): a flat header
- * with a transparent container so it sits flush on the screen background, a bold
- * headline title, and optional leading / trailing icon slots. Existing screens
- * already using a raw [TopAppBar] can swap to this without changing call sites.
- *
- * - [title] renders in [MaterialTheme.typography.headlineMedium] (Bold/26sp,
- *   matching the mockup `--headline-m` token), coloured [onSurface] — the
- *   legible, senior-friendly heading from the mockup.
- * - Container is transparent so the bar inherits whatever surface/background it
- *   is placed on (no elevation tint, no scrim) — matching `.topbar`'s flat look.
- * - [navigationIcon] and [actions] are passed straight through; wrap tappable
- *   content in an `IconButton` so it keeps the >= 48dp tap target.
- *
- * The project opts into ExperimentalMaterial3Api globally, so no @OptIn is needed.
- *
- * Pure UI: no state, no ViewModel coupling.
- */
+/** Flat page header. Navigation and action slots retain Material's button touch targets. */
 @Composable
 fun AppTopBar(
     title: String,
     modifier: Modifier = Modifier,
-    navigationIcon: @Composable () -> Unit = {},
+    navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
+    val colors = MaterialTheme.colorScheme
     TopAppBar(
         title = {
             Text(
                 text = title,
-                // .topbar .title = --headline-m (700/26px); headlineMedium is
-                // already Bold/26sp in Type.kt, so no fontWeight override needed.
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() },
+                style = if (navigationIcon == null) {
+                    MaterialTheme.typography.headlineLarge
+                } else {
+                    MaterialTheme.typography.headlineMedium
+                },
             )
         },
         modifier = modifier,
-        navigationIcon = navigationIcon,
+        navigationIcon = { navigationIcon?.invoke() },
         actions = actions,
+        expandedHeight = 60.dp,
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = Color.Transparent,
-            scrolledContainerColor = Color.Transparent,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
-            actionIconContentColor = MaterialTheme.colorScheme.onSurface,
+            containerColor = colors.background,
+            scrolledContainerColor = colors.background,
+            titleContentColor = colors.onBackground,
+            navigationIconContentColor = colors.onBackground,
+            actionIconContentColor = colors.onBackground,
         ),
     )
 }
 
-@Preview(name = "AppTopBar — dark", showBackground = true, backgroundColor = 0xFF0E0F13)
+@Preview(name = "AppTopBar — dark", showBackground = true, backgroundColor = 0xFF12131F)
 @Composable
 private fun AppTopBarPreview() {
     SilverBpTheme {

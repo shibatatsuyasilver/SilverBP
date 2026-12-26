@@ -1,21 +1,21 @@
 package com.silverbp.android.ui.today
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bloodtype
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WorkspacePremium
@@ -26,15 +26,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -52,7 +53,10 @@ import com.silverbp.android.core.WeightReading
 import com.silverbp.android.core.WeightUnit
 import com.silverbp.android.core.search.ReadingType
 import com.silverbp.android.ui.member.MemberSwitcherChip
+import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.BpReadingValue
+import com.silverbp.android.ui.components.ExpressiveSecondaryButton
+import com.silverbp.android.ui.components.statusFor
 import com.silverbp.android.ui.components.HeroCard
 import com.silverbp.android.ui.components.HeroForeground
 import com.silverbp.android.ui.components.HeroForegroundDim
@@ -65,17 +69,12 @@ import com.silverbp.android.ui.components.ModelLoadBanner
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.components.categoryShortLabel
 import com.silverbp.android.ui.components.classify
-import com.silverbp.android.ui.components.colorFor
 import com.silverbp.android.ui.components.formatGlucoseValue
 import com.silverbp.android.ui.components.glucoseCategoryLabel
-import com.silverbp.android.ui.components.glucoseColorFor
 import com.silverbp.android.ui.components.glucoseUnitLabel
 import com.silverbp.android.ui.components.weightCategoryLabel
-import com.silverbp.android.ui.components.weightColorFor
 import com.silverbp.android.ui.theme.AppSpacing
-import com.silverbp.android.ui.theme.ForgePrimary
 import com.silverbp.android.ui.theme.MetricAccent
-import com.silverbp.android.ui.theme.PrimaryDark
 import java.time.LocalTime
 
 /**
@@ -94,7 +93,7 @@ import java.time.LocalTime
  * The "今天 N 筆" affordance (a section with >1 reading today) opens that type's
  * history via [onViewBpHistory] / [onViewGlucoseHistory].
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TodayScreen(
     // Each card carries its own "記一筆" in both empty and populated states (no
@@ -105,7 +104,7 @@ fun TodayScreen(
     onCaptureGlucose: () -> Unit,
     onAddManual: () -> Unit,
     onOpenSettings: () -> Unit,
-    // Premium entry: the lime crown in the top bar opens the full Premium page.
+    // Premium entry: the gold crown in the top bar opens the full Premium page.
     // Default no-op so previews / partial wiring still compile.
     onOpenPremium: () -> Unit = {},
     // Default no-op so AppNavHost compiles unchanged until it wires the
@@ -139,8 +138,8 @@ fun TodayScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.today_screen_title)) },
+            AppTopBar(
+                title = stringResource(R.string.today_screen_title),
                 navigationIcon = {
                     IconButton(onClick = onOpenSettings) {
                         Icon(
@@ -168,10 +167,9 @@ fun TodayScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
             ModelLoadBanner(phase = state.modelPhase)
-            Spacer(Modifier.height(AppSpacing.tight))
 
             val greeting = stringResource(greetingRes())
             val headerText = if (state.userName.isNotBlank()) {
@@ -213,12 +211,16 @@ fun TodayScreen(
                         modifier = Modifier.padding(horizontal = AppSpacing.screenH),
                     )
 
-                    // 血糖 + 體重 as two compact, equal-weight cards side by side.
-                    Row(
+                    // Let the cards stack before a large font forces numbers to break.
+                    val stack = LocalDensity.current.fontScale > 1.2f ||
+                        LocalConfiguration.current.screenWidthDp < 360
+                    FlowRow(
+                        maxItemsInEachRow = if (stack) 1 else 2,
+                        verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = AppSpacing.screenH),
-                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
                     ) {
                         GlucoseMiniCard(
                             readings = state.todayGlucose,
@@ -276,23 +278,15 @@ fun TodayScreen(
                         }
                     }
 
-                    Spacer(Modifier.height(AppSpacing.sectionGap))
+                    Spacer(Modifier.height(AppSpacing.fabClearance))
                 }
             }
         }
     }
 }
 
-/**
- * BP HERO — today's latest blood-pressure reading as a vivid indigo-gradient
- * card (ForgePrimary → PrimaryDark), mirroring the iOS `LatestReadingCard`:
- * a "血壓 · {time}" label top-left, a filled category chip (white pill with a
- * category dot + short label) top-right, the big "S / D mmHg" number in white,
- * and a "脈搏 N" pill. Tapping the card edits the reading via [onEdit].
- *
- * When there's no BP today the card becomes a friendly inline prompt that keeps
- * the existing "記一筆" affordance ([onRecord]).
- */
+/** The card opens the current reading. Its separate add button always starts a new one. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BpHeroCard(
     readings: List<BpReading>,
@@ -308,13 +302,10 @@ private fun BpHeroCard(
     }
 
     val cat = classify(latest.systolic, latest.diastolic, guideline)
-    val dotColor = colorFor(cat)
     val editCd = stringResource(R.string.today_edit_bp_a11y)
     val recordCd = stringResource(R.string.today_record_bp_a11y)
     HeroCard(
-        modifier = modifier
-            .clickable { onEdit(latest.id.toString()) }
-            .semantics { contentDescription = editCd },
+        modifier = modifier.clickable(onClickLabel = editCd) { onEdit(latest.id.toString()) },
     ) {
         // Label + category chip. Per-reading time is intentionally not shown on
         // Today cards (owner decision) — the section is today-scoped, so the label
@@ -322,13 +313,12 @@ private fun BpHeroCard(
         HeroLabel(
             text = stringResource(R.string.today_section_bp),
             trailing = {
-                HeroStatusPill(text = categoryShortLabel(cat), dotColor = dotColor)
+                HeroStatusPill(text = categoryShortLabel(cat), status = statusFor(cat))
             },
         )
-        // Big numbers (white, via the value component's colour overrides).
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        FlowRow(
+            itemVerticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
         ) {
             BpReadingValue(
                 systolic = latest.systolic,
@@ -339,85 +329,66 @@ private fun BpHeroCard(
             )
             Text(
                 stringResource(R.string.mmhg),
-                style = MaterialTheme.typography.bodyMedium,
-                color = HeroForegroundDim,
-                modifier = Modifier.padding(bottom = 12.dp),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = HeroForeground,
+                modifier = Modifier.padding(bottom = AppSpacing.itemGap),
             )
         }
-        // Pulse pill.
-        latest.pulse?.let {
-            HeroPulsePill(text = "$it ${stringResource(R.string.bpm)}")
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            itemVerticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
+        ) {
+            if (latest.pulse != null) {
+                HeroPulsePill(text = "${latest.pulse} ${stringResource(R.string.bpm)}")
+            } else {
+                Spacer(Modifier)
+            }
+            RecordBpButton(onRecord, recordCd)
         }
-        // Always-available "記一筆" — reuses the empty-hero pill styling (white
-        // CircleShape + PrimaryDark text) so 記一筆 is present in BOTH states.
-        // Right-aligned at the foot; a child clickable whose tap is consumed, so
-        // the whole-card edit onClick does not also fire.
-        Text(
-            text = stringResource(R.string.today_record_one),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = PrimaryDark,
-            modifier = Modifier
-                .align(Alignment.End)
-                .clip(CircleShape)
-                .background(HeroForeground)
-                .clickable(onClick = onRecord)
-                .semantics { contentDescription = recordCd }
-                .padding(horizontal = 18.dp, vertical = 9.dp),
-        )
     }
 }
 
-/**
- * Friendly "今天還沒記錄 · 記一筆" placeholder that KEEPS the BP hero's identity:
- * the same indigo-gradient [HeroCard] as the populated hero, not a plain bar. This
- * is the §-design fix — the empty state used to collapse into a [StandardCard] row,
- * which clashed with the compact glucose/weight cards below ("three different
- * shapes"). Now the hero stays the hero in both states: a "血壓" label up top and a
- * "今天還沒記錄" line with a white "記一筆" pill ([onRecord]) at the foot.
- */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BpHeroEmptyCard(
     onRecord: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val recordCd = stringResource(R.string.today_record_bp_a11y)
     HeroCard(modifier = modifier) {
         HeroLabel(text = stringResource(R.string.today_section_bp))
-        // A little height so the empty hero reads as a hero block, not a thin bar.
-        Spacer(Modifier.height(AppSpacing.itemGap))
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+            itemVerticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
         ) {
             Text(
                 stringResource(R.string.today_empty_today),
                 style = MaterialTheme.typography.titleMedium,
                 color = HeroForegroundDim,
-                modifier = Modifier.weight(1f),
             )
-            // White "記一筆" pill — dark-indigo text on white reads clearly on the
-            // gradient and mirrors the populated hero's white status chip.
-            Text(
-                text = stringResource(R.string.today_record_one),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = PrimaryDark,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(HeroForeground)
-                    .clickable(onClick = onRecord)
-                    .semantics { contentDescription = recordCd }
-                    .padding(horizontal = 18.dp, vertical = 9.dp),
-            )
+            RecordBpButton(onRecord, stringResource(R.string.today_record_bp_a11y))
         }
     }
 }
 
+@Composable
+private fun RecordBpButton(onRecord: () -> Unit, recordCd: String) {
+    ExpressiveSecondaryButton(
+        text = stringResource(R.string.today_record_one),
+        icon = Icons.Filled.Add,
+        modifier = Modifier.semantics { contentDescription = recordCd },
+        onClick = onRecord,
+    )
+}
+
 /**
  * 血糖 compact card — today's latest glucose reading (or an inline "記一筆"
- * prompt) styled as a [MetricMiniCard]: a tinted drop-icon tile, the value +
- * unit, and the glucose category dot + label. The "今天 N 筆" affordance (a card
+ * prompt) styled as a [MetricCard]: a tinted drop-icon tile, the value +
+ * unit, and the glucose category icon and label. The "今天 N 筆" affordance (a card
  * with more than one reading today) opens glucose history via [onViewHistory].
  */
 @Composable
@@ -433,7 +404,7 @@ private fun GlucoseMiniCard(
     if (latest == null) {
         val recordCd = stringResource(R.string.today_record_glucose_a11y)
         MetricCardEmpty(
-            icon = Icons.Filled.Bloodtype,
+            icon = Icons.Filled.WaterDrop,
             accent = MetricAccent.Glucose,
             title = stringResource(R.string.today_section_glucose),
             ctaText = stringResource(R.string.today_record_one),
@@ -453,33 +424,29 @@ private fun GlucoseMiniCard(
     // carries the multi → history affordance ("今天 N 筆"); single readings show
     // nothing there (today-scoped, so the reading is definitionally today).
     val timeLabel = if (multi) stringResource(R.string.today_count_today, readings.size) else null
-    // The icon tile uses the FIXED glucose accent; the reading's category drives
-    // only the dot + label colour (glucoseColorFor). When there are multiple
-    // readings today the card opens history (the old "今天 N 筆" affordance);
-    // otherwise it edits the shown reading (the old card-tap behaviour).
     MetricCard(
-        icon = Icons.Filled.Bloodtype,
+        icon = Icons.Filled.WaterDrop,
         accent = MetricAccent.Glucose,
         title = stringResource(R.string.today_section_glucose),
         value = formatGlucoseValue(latest.valueMgdl, unit),
         unit = glucoseUnitLabel(unit),
         time = timeLabel,
-        categoryColor = glucoseColorFor(cat),
+        status = statusFor(cat),
         categoryLabel = glucoseCategoryLabel(cat),
         onClick = { onEdit(latest.id.toString()) },
         onTimeClick = if (multi) onViewHistory else null,
         onAddAnother = onRecord,
         addLabel = addLabel,
         addCd = addCd,
-        modifier = modifier.semantics { contentDescription = editCd },
+        modifier = modifier.semantics { onClick(label = editCd, action = null) },
     )
 }
 
 /**
  * 體重 compact card — today's latest weigh-in (today-scoped like 血壓/血糖; see
- * [TodayUiState.latestWeight]) styled as a [MetricMiniCard]: a tinted scale-icon
+ * [TodayUiState.latestWeight]) styled as a [MetricCard]: a tinted scale-icon
  * tile, the value + unit in the unit it was captured in ([WeightReading.displayUnit]),
- * and the BMI band dot + label when the member's profile height is known. When
+ * and the BMI band icon and label when the member's profile height is known. When
  * there's no weigh-in today the empty state opens manual logging via [onRecord];
  * the value taps through to edit via [onEdit]; >1 weigh-in today shows the
  * "今天 N 筆" history affordance via [onViewHistory].
@@ -495,13 +462,14 @@ private fun WeightMiniCard(
     modifier: Modifier = Modifier,
 ) {
     if (latest == null) {
+        val recordCd = stringResource(R.string.today_record_weight_a11y)
         MetricCardEmpty(
             icon = Icons.Filled.MonitorWeight,
             accent = MetricAccent.Weight,
             title = stringResource(R.string.weight_title),
             ctaText = stringResource(R.string.today_record_one),
             onClick = onRecord,
-            modifier = modifier,
+            modifier = modifier.semantics { contentDescription = recordCd },
         )
         return
     }
@@ -510,8 +478,7 @@ private fun WeightMiniCard(
     // BMI is precomputed in the VM from the member's height.
     val unit = latest.displayUnit
     val category = bmi?.let { WeightGuideline.classify(it) }
-    val color = category?.let { weightColorFor(it) }
-    val editCd = stringResource(R.string.weight_confirm_title)
+    val editCd = stringResource(R.string.confirm_reading_title_edit)
     val addCd = stringResource(R.string.today_record_weight_a11y)
     val addLabel = stringResource(R.string.today_record_one)
     val multi = weightCount > 1
@@ -519,10 +486,6 @@ private fun WeightMiniCard(
     // the trailing slot mirrors 血糖: "今天 N 筆" (→ history) when there's more than
     // one weigh-in today; a single weigh-in shows nothing there.
     val timeLabel = if (multi) stringResource(R.string.today_count_today, weightCount) else null
-    // The icon tile uses the FIXED weight accent; the BMI band drives only the
-    // dot + label colour (weightColorFor). When there's more than one weigh-in
-    // today the card opens history (the "今天 N 筆" affordance); otherwise it edits
-    // the shown reading (the card-tap behaviour).
     MetricCard(
         icon = Icons.Filled.MonitorWeight,
         accent = MetricAccent.Weight,
@@ -530,7 +493,7 @@ private fun WeightMiniCard(
         value = formatWeightValue(latest.valueIn(unit)),
         unit = weightUnitLabel(unit),
         time = timeLabel,
-        categoryColor = color,
+        status = category?.let { statusFor(it) },
         categoryLabel = category?.let { weightCategoryLabel(it) }
             ?: bmi?.let { "${stringResource(R.string.weight_bmi_label)} ${formatBmi(it)}" },
         onClick = { onEdit(latest.id.toString()) },
@@ -538,7 +501,7 @@ private fun WeightMiniCard(
         onAddAnother = onRecord,
         addLabel = addLabel,
         addCd = addCd,
-        modifier = modifier.semantics { contentDescription = editCd },
+        modifier = modifier.semantics { onClick(label = editCd, action = null) },
     )
 }
 

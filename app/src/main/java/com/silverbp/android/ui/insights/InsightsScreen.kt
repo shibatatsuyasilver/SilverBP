@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -120,7 +123,7 @@ fun InsightsScreen(
             Spacer(Modifier.size(AppSpacing.itemGap))
             Text(stringResource(R.string.report_screen_title))
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(AppSpacing.fabClearance))
     }
 }
 
@@ -132,6 +135,7 @@ private fun CompareToggleRow(compareMode: Boolean, onChange: (Boolean) -> Unit) 
         modifier = Modifier
             .fillMaxWidth()
             .toggleable(value = compareMode, role = Role.Switch, onValueChange = onChange)
+            .heightIn(min = AppSpacing.touchTarget)
             .padding(horizontal = AppSpacing.screenH),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -195,6 +199,7 @@ private fun CompareHint() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StatsCards(state: InsightsUiState) {
     if (state.compareMode) {
@@ -212,16 +217,20 @@ private fun StatsCards(state: InsightsUiState) {
         }
         return
     }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = AppSpacing.screenH)
-            .height(IntrinsicSize.Max),
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screenH),
         horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
     ) {
-        StatChip(stringResource(R.string.insights_stat_mean), "${state.meanSystolic.toInt()}/${state.meanDiastolic.toInt()}", Modifier.weight(1f).fillMaxHeight())
-        StatChip(stringResource(R.string.sd), "%.1f".format(state.sdSystolic), Modifier.weight(1f).fillMaxHeight())
-        StatChip(stringResource(R.string.arv), "%.1f".format(state.arvSystolic), Modifier.weight(1f).fillMaxHeight())
+        val scale = LocalDensity.current.fontScale
+        val card = Modifier.weight(1f).widthIn(min = 88.dp * scale).fillMaxRowHeight()
+        StatChip(
+            stringResource(R.string.insights_stat_mean),
+            "${state.meanSystolic.toInt()}/${state.meanDiastolic.toInt()}",
+            Modifier.weight(1.55f).widthIn(min = 136.dp * scale).fillMaxRowHeight(),
+        )
+        StatChip(stringResource(R.string.sd), "%.1f".format(state.sdSystolic), card)
+        StatChip(stringResource(R.string.arv), "%.1f".format(state.arvSystolic), card)
     }
     if (state.morningSurge != null) {
         val surgeColor = if (state.morningSurge >= 35) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
@@ -281,19 +290,18 @@ private fun ColorDot(color: Color) {
 private fun StatChip(label: String, value: String, modifier: Modifier = Modifier) {
     StandardCard(
         modifier = modifier,
+        contentPadding = AppSpacing.compactCardPadding,
         verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
     ) {
         Text(
             label,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
         )
         Text(
             value,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
-            maxLines = 1,
         )
     }
 }

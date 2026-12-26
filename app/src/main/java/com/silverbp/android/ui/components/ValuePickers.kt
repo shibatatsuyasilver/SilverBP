@@ -3,11 +3,20 @@ package com.silverbp.android.ui.components
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -18,14 +27,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.silverbp.android.R
 import com.silverbp.android.core.WeightUnit
+import com.silverbp.android.ui.theme.AppSpacing
+import com.silverbp.android.ui.theme.PillShape
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -75,12 +87,8 @@ object WeightWheel {
     fun formatDisplay(value: Double): String = String.format(Locale.US, "%.1f", value)
 }
 
-/**
- * Tappable value row (the shared visual for all three pickers): a label on the
- * left and an [OutlinedButton] on the right showing the current value or a
- * "not set" placeholder — the same idiom as ConfirmReadingScreen's timestamp
- * row. Tapping opens the wheel dialog.
- */
+/** One tap target and TalkBack announcement for the label, value and disclosure arrow. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PickerValueRow(
     label: String,
@@ -93,18 +101,36 @@ private fun PickerValueRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp)
-            .semantics { contentDescription = rowCd },
+            .clip(MaterialTheme.shapes.small)
+            .clickable(role = Role.Button, onClick = onOpen)
+            .clearAndSetSemantics { contentDescription = rowCd }
+            .heightIn(min = AppSpacing.buttonHeight)
+            .padding(vertical = AppSpacing.itemGap),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight),
     ) {
-        Text(
-            label,
+        // Let the value and its unit move together to the next line at large font scales.
+        FlowRow(
             modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        OutlinedButton(onClick = onOpen) {
-            Text(valueText)
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                modifier = Modifier.padding(end = AppSpacing.itemGap),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+                text = valueText,
+                style = if (isSet) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
+                color = if (isSet) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+        )
     }
 }
 
@@ -113,6 +139,7 @@ private fun PickerValueRow(
  * optional Clear (for optional fields). [pendingIndex]/[onPendingChange] hold the
  * in-dialog selection so Cancel discards it.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> WheelDialog(
     title: String,
@@ -127,13 +154,15 @@ private fun <T> WheelDialog(
     onConfirm: () -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss) {
-        androidx.compose.material3.Surface(
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+        Surface(
+            shape = MaterialTheme.shapes.medium,
             color = MaterialTheme.colorScheme.surface,
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(AppSpacing.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
             ) {
                 Text(title, style = MaterialTheme.typography.titleLarge)
                 WheelPicker(
@@ -143,21 +172,20 @@ private fun <T> WheelDialog(
                     label = label,
                     contentDescription = wheelContentDescription,
                 )
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap, Alignment.End),
                 ) {
+                    val actionModifier = Modifier.heightIn(min = AppSpacing.touchTarget)
                     if (showClear) {
-                        TextButton(onClick = onClear) {
+                        TextButton(onClick = onClear, modifier = actionModifier) {
                             Text(stringResource(R.string.picker_clear))
                         }
                     }
-                    androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onDismiss) {
+                    TextButton(onClick = onDismiss, modifier = actionModifier) {
                         Text(stringResource(R.string.picker_cancel))
                     }
-                    TextButton(onClick = onConfirm) {
+                    Button(onClick = onConfirm, modifier = actionModifier, shape = PillShape) {
                         Text(stringResource(R.string.picker_done))
                     }
                 }

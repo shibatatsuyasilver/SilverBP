@@ -2,6 +2,8 @@ package com.silverbp.android.ui.insights.charts
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,19 +26,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.silverbp.android.R
 import com.silverbp.android.core.BpCategory
 import com.silverbp.android.core.BpReading
@@ -47,22 +46,16 @@ import com.silverbp.android.ui.components.categoryLabel
 import com.silverbp.android.ui.components.categoryShortLabel
 import com.silverbp.android.ui.components.classify
 import com.silverbp.android.ui.components.colorFor
-import com.silverbp.android.ui.components.smoothLinePath
-import com.silverbp.android.ui.theme.CategoryCrisis
-import com.silverbp.android.ui.theme.CategoryElevated
-import com.silverbp.android.ui.theme.CategoryHypotension
-import com.silverbp.android.ui.theme.CategoryNormal
-import com.silverbp.android.ui.theme.CategoryStage1
-import com.silverbp.android.ui.theme.CategoryStage2
-import com.silverbp.android.ui.theme.DbpLine
-import com.silverbp.android.ui.theme.SbpLine
+import com.silverbp.android.ui.components.ReadingStatusLabel
+import com.silverbp.android.ui.components.drawChartLine
+import com.silverbp.android.ui.components.statusFor
+import com.silverbp.android.ui.theme.AppSpacing
+import com.silverbp.android.ui.theme.LocalSilverBpColors
 import java.time.DayOfWeek
 import java.time.ZoneId
 import java.util.Locale
-import kotlin.math.cos
-import kotlin.math.min
-import kotlin.math.sin
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TimeSeriesChart(readings: List<BpReading>, modifier: Modifier = Modifier) {
     if (readings.size < 2) {
@@ -88,57 +81,78 @@ fun TimeSeriesChart(readings: List<BpReading>, modifier: Modifier = Modifier) {
     val yMin = (diaAvg.min() - 10).coerceAtLeast(40.0).toInt()
     val yMax = (sysAvg.max() + 10).coerceAtMost(220.0).toInt()
 
-    val gridColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val measurer = rememberTextMeasurer()
-    val labelStyle = TextStyle(color = gridColor, fontSize = 11.sp)
-    val locale = Locale.getDefault()
-    val dayLabels = (0..6).map {
-        DayOfWeek.of(it + 1).getDisplayName(java.time.format.TextStyle.SHORT, locale)
-    }
-
-    Box(modifier) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(220.dp)
-                .padding(8.dp),
+    val colors = LocalSilverBpColors.current
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
         ) {
-            val xPad = 10f
-            val labelH = 18.dp.toPx()
-            val plotH = (size.height - labelH).coerceAtLeast(1f)
-            fun xOf(slot: Int) = xPad + slot * ((size.width - 2 * xPad) / 6f)
-            fun yOf(v: Double) = mapY(v, yMin, yMax, plotH)
-
-            // faint horizontal gridlines
-            for (g in 0..3) {
-                val gy = plotH * g / 3f
-                drawLine(gridColor.copy(alpha = 0.15f), Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1f)
-            }
-
-            // weekday labels (Mon → Sun)
-            dayLabels.forEachIndexed { i, lbl ->
-                val layout = measurer.measure(lbl, labelStyle)
-                val lx = (xOf(i) - layout.size.width / 2f).coerceIn(0f, size.width - layout.size.width)
-                drawText(layout, topLeft = Offset(lx, plotH + (labelH - layout.size.height) / 2f))
-            }
-
-            val sysPts = present.mapIndexed { k, slot -> Offset(xOf(slot), yOf(sysAvg[k])) }
-            val diaPts = present.mapIndexed { k, slot -> Offset(xOf(slot), yOf(diaAvg[k])) }
-            val stroke = Stroke(width = 8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            if (present.size >= 2) {
-                drawPath(smoothLinePath(sysPts), color = SbpLine, style = stroke)
-                drawPath(smoothLinePath(diaPts), color = DbpLine, style = stroke)
-            } else {
-                sysPts.forEach { drawCircle(SbpLine, 7f, it) }
-                diaPts.forEach { drawCircle(DbpLine, 7f, it) }
-            }
+            LineKey(colors.systolic, stringResource(R.string.chart_legend_systolic), dashed = false)
+            LineKey(colors.diastolic, stringResource(R.string.chart_legend_diastolic), dashed = true)
         }
-        Row(
-            modifier = Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            LegendDot(SbpLine, stringResource(R.string.chart_legend_systolic))
-            LegendDot(DbpLine, stringResource(R.string.chart_legend_diastolic))
+        WeekdayPlot(
+            listOf(
+                WeekdayLine(present, sysAvg, colors.systolic),
+                WeekdayLine(present, diaAvg, colors.diastolic, dashed = true),
+            ),
+            yMin,
+            yMax,
+        )
+    }
+}
+
+@Composable
+private fun LineKey(color: Color, label: String, dashed: Boolean) {
+    val fill = MaterialTheme.colorScheme.surface
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight)) {
+        Canvas(Modifier.size(32.dp, 16.dp)) {
+            val inset = 5.dp.toPx()
+            drawChartLine(listOf(Offset(inset, center.y), Offset(size.width - inset, center.y)), color, fill, dashed)
+        }
+        Text(label, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+private data class WeekdayLine(
+    val days: List<Int>,
+    val averages: List<Double>,
+    val color: Color,
+    val dashed: Boolean = false,
+)
+
+/** Reserve one full weekday label per column, even at large font scales. */
+@Composable
+private fun WeekdayPlot(lines: List<WeekdayLine>, yMin: Int, yMax: Int) {
+    val colors = MaterialTheme.colorScheme
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelSmall.copy(color = colors.onSurfaceVariant)
+    val labels = DayOfWeek.values().map {
+        measurer.measure(it.getDisplayName(java.time.format.TextStyle.SHORT, Locale.getDefault()), style)
+    }
+    val minWidth = with(LocalDensity.current) {
+        (labels.maxOf { it.size.width }.toDp() + AppSpacing.tight) * labels.size
+    }
+    Canvas(
+        Modifier.fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .widthIn(min = minWidth)
+            .height(220.dp)
+            .padding(vertical = AppSpacing.itemGap),
+    ) {
+        val plotH = (size.height - labels.maxOf { it.size.height } - AppSpacing.itemGap.toPx()).coerceAtLeast(1f)
+        fun xOf(day: Int) = (day + 0.5f) * size.width / labels.size
+        for (g in 0..3) {
+            val y = plotH * g / 3f
+            drawLine(colors.outlineVariant, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
+        }
+        labels.forEachIndexed { day, layout ->
+            drawText(layout, topLeft = Offset(xOf(day) - layout.size.width / 2f, plotH + AppSpacing.itemGap.toPx()))
+        }
+        lines.forEach { line ->
+            val points = line.days.mapIndexed { index, day ->
+                Offset(xOf(day), mapY(line.averages[index], yMin, yMax, plotH))
+            }
+            drawChartLine(points, line.color, colors.surface, line.dashed)
         }
     }
 }
@@ -154,6 +168,23 @@ fun ScatterChart(
         EmptyChart(stringResource(R.string.chart_need_5), modifier.height(220.dp))
         return
     }
+    // Per-reading category colour, precomputed in composable scope (colorFor is a
+    // @Composable and can't run inside the Canvas DrawScope).
+    val pointColors = readings.map { colorFor(classify(it.systolic, it.diastolic, guideline)) }
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
+        ) {
+            BpCategory.entries.forEach { cat -> ReadingStatusLabel(categoryLabel(cat), statusFor(cat)) }
+        }
+        ScatterPlot(readings, pointColors)
+    }
+}
+
+@Composable
+private fun ScatterPlot(readings: List<BpReading>, pointColors: List<Color>) {
     // Axes follow the actual data (padded) so hypertensive-crisis readings
     // (systolic > 190, common for elderly users) don't fall off-canvas.
     val xs = readings.map { it.diastolic }
@@ -164,65 +195,53 @@ fun ScatterChart(
     val xMax = maxOf(xs.max() + 5, 105).coerceAtMost(170)
     val yMin = (ys.min() - 10).coerceAtLeast(40)
     val yMax = (ys.max() + 10).coerceAtMost(270)
-    // Per-reading category colour, precomputed in composable scope (colorFor is a
-    // @Composable and can't run inside the Canvas DrawScope).
-    val pointColors = readings.map { colorFor(classify(it.systolic, it.diastolic, guideline)) }
 
-    val axisColor = MaterialTheme.colorScheme.onSurfaceVariant
     val measurer = rememberTextMeasurer()
-    val tickStyle = TextStyle(color = axisColor, fontSize = 10.sp)
-    val sysTitle = "${stringResource(R.string.chart_legend_systolic)} ${stringResource(R.string.mmhg)}"
-    val diaTitle = "${stringResource(R.string.chart_legend_diastolic)} ${stringResource(R.string.mmhg)}"
+    val tickStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val unit = stringResource(R.string.mmhg)
+    val sysTitle = "${stringResource(R.string.chart_legend_systolic)} $unit"
+    val diaTitle = "${stringResource(R.string.chart_legend_diastolic)} $unit"
+    val tick = measurer.measure("100", tickStyle).size
+    val plotHeight = 180.dp + with(LocalDensity.current) { tick.height.toDp() * 2 }
+    Text(sysTitle, style = tickStyle, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
+    Canvas(modifier = Modifier.fillMaxWidth().height(plotHeight)) {
+        val gap = AppSpacing.tight.toPx()
+        val plotL = tick.width / 2f
+        val plotR = (size.width - tick.width - gap).coerceAtLeast(plotL + 1f)
+        val plotT = tick.height / 2f
+        val plotB = (size.height - tick.height - gap - plotT).coerceAtLeast(plotT + 1f)
+        fun px(d: Int) = plotL + (d - xMin).toFloat() / (xMax - xMin) * (plotR - plotL)
+        fun py(s: Int) = plotB - (s - yMin).toFloat() / (yMax - yMin) * (plotB - plotT)
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            BpCategory.entries.forEach { cat -> LegendDot(colorFor(cat), categoryLabel(cat)) }
+        // Keep every gridline but skip labels that would collide at larger font scales.
+        var nextBottom = size.height
+        for (ty in ((yMin + 24) / 25 * 25)..yMax step 25) {
+            val yy = py(ty)
+            drawLine(grid, Offset(plotL, yy), Offset(plotR, yy), strokeWidth = 1.dp.toPx())
+            if (yy + tick.height / 2f <= nextBottom) {
+                val layout = measurer.measure(ty.toString(), tickStyle)
+                nextBottom = yy - layout.size.height / 2f
+                drawText(layout, topLeft = Offset(plotR + gap, nextBottom))
+            }
         }
-        Canvas(modifier = Modifier.fillMaxWidth().height(240.dp)) {
-            val gap = 4f
-            val diaLay = measurer.measure(diaTitle, tickStyle)
-            val tickH = measurer.measure("100", tickStyle).size.height.toFloat()
-            val plotL = 4f
-            val plotR = (size.width - 40f).coerceAtLeast(plotL + 1f)
-            val plotT = 22f
-            // Reserve a row for the x-tick values + a separate row below for the
-            // 舒張壓 title so they never overlap (robust to large font scales).
-            val plotB = (size.height - (tickH + gap + diaLay.size.height + gap)).coerceAtLeast(plotT + 1f)
-            fun px(d: Int) = plotL + (d - xMin).toFloat() / (xMax - xMin) * (plotR - plotL)
-            fun py(s: Int) = plotB - (s - yMin).toFloat() / (yMax - yMin) * (plotB - plotT)
-
-            // systolic gridlines + ticks (solid horizontal, every 25)
-            var ty = ((yMin + 24) / 25) * 25
-            while (ty <= yMax) {
-                val yy = py(ty)
-                drawLine(axisColor.copy(alpha = 0.18f), Offset(plotL, yy), Offset(plotR, yy), strokeWidth = 1f)
-                val lay = measurer.measure(ty.toString(), tickStyle)
-                drawText(lay, topLeft = Offset(plotR + 6f, yy - lay.size.height / 2f))
-                ty += 25
+        val dash = PathEffect.dashPathEffect(floatArrayOf(gap, gap))
+        var nextLeft = 0f
+        for (tx in ((xMin + 19) / 20 * 20)..xMax step 20) {
+            val xx = px(tx)
+            drawLine(grid, Offset(xx, plotT), Offset(xx, plotB), strokeWidth = 1.dp.toPx(), pathEffect = dash)
+            val layout = measurer.measure(tx.toString(), tickStyle)
+            val left = xx - layout.size.width / 2f
+            if (left >= nextLeft) {
+                drawText(layout, topLeft = Offset(left, size.height - tick.height))
+                nextLeft = left + layout.size.width + gap
             }
-            // diastolic gridlines + ticks (dashed vertical, every 20)
-            val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
-            var tx = ((xMin + 19) / 20) * 20
-            while (tx <= xMax) {
-                val xx = px(tx)
-                drawLine(axisColor.copy(alpha = 0.18f), Offset(xx, plotT), Offset(xx, plotB), strokeWidth = 1f, pathEffect = dash)
-                val lay = measurer.measure(tx.toString(), tickStyle)
-                drawText(lay, topLeft = Offset(xx - lay.size.width / 2f, plotB + gap))
-                tx += 20
-            }
-            // axis titles
-            val sysLay = measurer.measure(sysTitle, tickStyle)
-            drawText(sysLay, topLeft = Offset((size.width - sysLay.size.width).coerceAtLeast(0f), 2f))
-            drawText(diaLay, topLeft = Offset(0f, plotB + gap + tickH + gap))
-            // category-coloured points
-            readings.forEachIndexed { i, r ->
-                drawCircle(pointColors[i].copy(alpha = 0.9f), radius = 7f, center = Offset(px(r.diastolic), py(r.systolic)))
-            }
+        }
+        readings.forEachIndexed { index, reading ->
+            drawCircle(pointColors[index], 3.dp.toPx(), Offset(px(reading.diastolic), py(reading.systolic)))
         }
     }
+    Text(diaTitle, style = tickStyle)
 }
 
 @Composable
@@ -232,14 +251,7 @@ fun DistributionDonut(distribution: Map<BpCategory, Int>, modifier: Modifier = M
         EmptyChart(stringResource(R.string.chart_no_data), modifier.height(180.dp))
         return
     }
-    val order: List<Pair<BpCategory, Color>> = listOf(
-        BpCategory.Normal to CategoryNormal,
-        BpCategory.Elevated to CategoryElevated,
-        BpCategory.Stage1 to CategoryStage1,
-        BpCategory.Stage2 to CategoryStage2,
-        BpCategory.HypertensiveCrisis to CategoryCrisis,
-        BpCategory.Hypotension to CategoryHypotension,
-    )
+    val order = BpCategory.entries.map { it to colorFor(it) }
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Canvas(modifier = Modifier.size(120.dp).padding(8.dp)) {
             var startAngle = -90f
@@ -261,17 +273,11 @@ fun DistributionDonut(distribution: Map<BpCategory, Int>, modifier: Modifier = M
         }
         Spacer(Modifier.size(20.dp))
         Column {
-            order.forEach { (cat, color) ->
+            BpCategory.entries.forEach { cat ->
                 val n = distribution[cat] ?: 0
                 if (n == 0) return@forEach
                 val pct = (n / total * 100f).toInt()
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.size(10.dp).padding(end = 0.dp)) {
-                        Canvas(Modifier.size(10.dp)) { drawCircle(color) }
-                    }
-                    Spacer(Modifier.size(6.dp))
-                    Text("${categoryLabel(cat)}  $n  ($pct%)", style = MaterialTheme.typography.bodySmall)
-                }
+                ReadingStatusLabel("${categoryLabel(cat)}  $n  ($pct%)", statusFor(cat))
             }
         }
     }
@@ -290,11 +296,22 @@ fun DaypartCategoryHeatmap(
     val categories = BpCategory.entries
     val rows = listOf(PartOfDay.Morning, PartOfDay.Evening)
     val maxCount = counts.values.maxOrNull()?.coerceAtLeast(1) ?: 1
-    val gap = 6.dp
-    val rowLabelWidth = 44.dp
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
+    val gap = AppSpacing.tight
+    val measurer = rememberTextMeasurer()
+    val labelStyle = MaterialTheme.typography.labelSmall
+    val dayparts = listOf(stringResource(R.string.part_morning), stringResource(R.string.part_evening))
+    val density = LocalDensity.current
+    val rowLabelWidth = with(density) { dayparts.maxOf { measurer.measure(it, labelStyle).size.width }.toDp() }
+    val cellWidth = with(density) {
+        categories.maxOf { measurer.measure(categoryShortLabel(it), labelStyle).size.width }.toDp() + gap
+    }
+    val minimumWidth = rowLabelWidth + (cellWidth + gap) * categories.size
+    Column(
+        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).widthIn(min = minimumWidth),
+        verticalArrangement = Arrangement.spacedBy(gap),
+    ) {
         // Column headers: a blank slot above the row labels, then category names.
-        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+        Row(modifier = Modifier.widthIn(min = minimumWidth), horizontalArrangement = Arrangement.spacedBy(gap)) {
             Spacer(Modifier.width(rowLabelWidth))
             categories.forEach { cat ->
                 Text(
@@ -307,24 +324,22 @@ fun DaypartCategoryHeatmap(
                 )
             }
         }
-        rows.forEach { part ->
+        rows.forEachIndexed { index, part ->
             Row(
+                modifier = Modifier.widthIn(min = minimumWidth),
                 horizontalArrangement = Arrangement.spacedBy(gap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    stringResource(
-                        if (part == PartOfDay.Morning) R.string.part_morning else R.string.part_evening,
-                    ),
+                    dayparts[index],
                     modifier = Modifier.width(rowLabelWidth),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = labelStyle,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                 )
                 categories.forEach { cat ->
                     val n = counts[part to cat] ?: 0
-                    val alpha = if (n == 0) 0.10f
-                        else (0.30f + 0.55f * (n.toFloat() / maxCount)).coerceIn(0.30f, 0.90f)
+                    val alpha = if (n == 0) 0.04f else 0.12f + 0.20f * (n.toFloat() / maxCount)
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -349,8 +364,6 @@ fun DaypartCategoryHeatmap(
 }
 
 // --- Multi-member comparison charts (roadmap: analysis compare mode) ----------
-// These ADD a comparison rendering beside the single-member charts above; the
-// single-member composables are untouched so compare-OFF behaviour is unchanged.
 // Overlay charts (time-series, scatter) draw one colour per member on a shared
 // canvas; small-multiples (distribution, heatmap) stack one titled mini-chart per
 // member. Member series colours are pre-resolved (collision-reassigned) by
@@ -396,59 +409,15 @@ fun MultiMemberTimeSeriesChart(
     val yMin = (allAvg.min() - 10).coerceAtLeast(40.0).toInt()
     val yMax = (allAvg.max() + 10).coerceAtMost(220.0).toInt()
 
-    val gridColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val measurer = rememberTextMeasurer()
-    val labelStyle = TextStyle(color = gridColor, fontSize = 11.sp)
-    val locale = Locale.getDefault()
-    val dayLabels = (0..6).map {
-        DayOfWeek.of(it + 1).getDisplayName(java.time.format.TextStyle.SHORT, locale)
-    }
-
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
         ) {
             series.forEach { ms -> LegendDot(ms.color, memberLabel(ms)) }
         }
-        Box {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(220.dp)
-                    .padding(8.dp),
-            ) {
-                val xPad = 10f
-                val labelH = 18.dp.toPx()
-                val plotH = (size.height - labelH).coerceAtLeast(1f)
-                fun xOf(slot: Int) = xPad + slot * ((size.width - 2 * xPad) / 6f)
-                fun yOf(v: Double) = mapY(v, yMin, yMax, plotH)
-
-                // faint horizontal gridlines (matches the single-member chart)
-                for (g in 0..3) {
-                    val gy = plotH * g / 3f
-                    drawLine(gridColor.copy(alpha = 0.15f), Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1f)
-                }
-
-                // weekday labels (Mon → Sun)
-                dayLabels.forEachIndexed { i, lbl ->
-                    val layout = measurer.measure(lbl, labelStyle)
-                    val lx = (xOf(i) - layout.size.width / 2f).coerceIn(0f, size.width - layout.size.width)
-                    drawText(layout, topLeft = Offset(lx, plotH + (labelH - layout.size.height) / 2f))
-                }
-
-                val stroke = Stroke(width = 8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                perMember.forEach { m ->
-                    val pts = m.present.mapIndexed { k, slot -> Offset(xOf(slot), yOf(m.avg[k])) }
-                    if (pts.size >= 2) {
-                        drawPath(smoothLinePath(pts), color = m.series.color, style = stroke)
-                    } else {
-                        pts.forEach { drawCircle(m.series.color, 7f, it) }
-                    }
-                }
-            }
-        }
+        WeekdayPlot(perMember.map { WeekdayLine(it.present, it.avg, it.series.color) }, yMin, yMax)
     }
 }
 
@@ -470,69 +439,14 @@ fun MultiMemberScatterChart(
         EmptyChart(stringResource(R.string.chart_need_5), modifier.height(220.dp))
         return
     }
-    val xs = all.map { it.diastolic }
-    val ys = all.map { it.systolic }
-    // Same axis padding as the single-member scatter so the 60/80/100 ticks show
-    // while still expanding past them for outliers.
-    val xMin = minOf(xs.min() - 5, 55).coerceAtLeast(30)
-    val xMax = maxOf(xs.max() + 5, 105).coerceAtMost(170)
-    val yMin = (ys.min() - 10).coerceAtLeast(40)
-    val yMax = (ys.max() + 10).coerceAtMost(270)
-
-    val axisColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val measurer = rememberTextMeasurer()
-    val tickStyle = TextStyle(color = axisColor, fontSize = 10.sp)
-    val sysTitle = "${stringResource(R.string.chart_legend_systolic)} ${stringResource(R.string.mmhg)}"
-    val diaTitle = "${stringResource(R.string.chart_legend_diastolic)} ${stringResource(R.string.mmhg)}"
-
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
         ) {
             series.forEach { ms -> LegendDot(ms.color, memberLabel(ms)) }
         }
-        Canvas(modifier = Modifier.fillMaxWidth().height(240.dp)) {
-            val gap = 4f
-            val diaLay = measurer.measure(diaTitle, tickStyle)
-            val tickH = measurer.measure("100", tickStyle).size.height.toFloat()
-            val plotL = 4f
-            val plotR = (size.width - 40f).coerceAtLeast(plotL + 1f)
-            val plotT = 22f
-            val plotB = (size.height - (tickH + gap + diaLay.size.height + gap)).coerceAtLeast(plotT + 1f)
-            fun px(d: Int) = plotL + (d - xMin).toFloat() / (xMax - xMin) * (plotR - plotL)
-            fun py(s: Int) = plotB - (s - yMin).toFloat() / (yMax - yMin) * (plotB - plotT)
-
-            // systolic gridlines + ticks (solid horizontal, every 25)
-            var ty = ((yMin + 24) / 25) * 25
-            while (ty <= yMax) {
-                val yy = py(ty)
-                drawLine(axisColor.copy(alpha = 0.18f), Offset(plotL, yy), Offset(plotR, yy), strokeWidth = 1f)
-                val lay = measurer.measure(ty.toString(), tickStyle)
-                drawText(lay, topLeft = Offset(plotR + 6f, yy - lay.size.height / 2f))
-                ty += 25
-            }
-            // diastolic gridlines + ticks (dashed vertical, every 20)
-            val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
-            var tx = ((xMin + 19) / 20) * 20
-            while (tx <= xMax) {
-                val xx = px(tx)
-                drawLine(axisColor.copy(alpha = 0.18f), Offset(xx, plotT), Offset(xx, plotB), strokeWidth = 1f, pathEffect = dash)
-                val lay = measurer.measure(tx.toString(), tickStyle)
-                drawText(lay, topLeft = Offset(xx - lay.size.width / 2f, plotB + gap))
-                tx += 20
-            }
-            // axis titles
-            val sysLay = measurer.measure(sysTitle, tickStyle)
-            drawText(sysLay, topLeft = Offset((size.width - sysLay.size.width).coerceAtLeast(0f), 2f))
-            drawText(diaLay, topLeft = Offset(0f, plotB + gap + tickH + gap))
-            // member-coloured points (compare mode: colour = member, not category)
-            series.forEach { ms ->
-                ms.insights.readings.forEach { r ->
-                    drawCircle(ms.color.copy(alpha = 0.85f), radius = 7f, center = Offset(px(r.diastolic), py(r.systolic)))
-                }
-            }
-        }
+        ScatterPlot(all, series.flatMap { ms -> ms.insights.readings.map { ms.color } })
     }
 }
 

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MonitorWeight
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,11 +64,14 @@ import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.CalendarDatePicker
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
+import com.silverbp.android.ui.components.MetricValue
 import com.silverbp.android.ui.components.SegmentedControl
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.components.WeightPickerField
 import com.silverbp.android.ui.member.MemberPalette
 import com.silverbp.android.ui.theme.AppSpacing
+import com.silverbp.android.ui.theme.LocalSilverBpColors
+import com.silverbp.android.ui.theme.PillShape
 import com.silverbp.android.ui.theme.MetricAccent
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -415,13 +419,13 @@ private fun WeightValueHero(
             WeightUnit.Lb -> R.string.weight_unit_lb
         },
     )
-    StandardCard(cornerRadius = AppSpacing.heroCorner) {
+    StandardCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
                     .size(46.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(tint.copy(alpha = 0.14f)),
+                    .background(LocalSilverBpColors.current.weightContainer),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -432,54 +436,30 @@ private fun WeightValueHero(
                 )
             }
             Spacer(Modifier.size(AppSpacing.sectionGap))
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = valueText.ifBlank { "—" },
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    unitLabel,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 8.dp),
-                )
-            }
-            // Low-confidence badge — only for a shaky camera/OCR read, prompting the
-            // user to double-check the value before saving (mirrors BP's confidence cue).
-            if (showLowConfidence) {
-                LowConfidenceBadge(confidencePercent)
-            }
+            MetricValue(valueText.ifBlank { "—" }, unitLabel, modifier = Modifier.weight(1f))
+        }
+        if (showLowConfidence) {
+            LowConfidenceBadge(confidencePercent)
         }
     }
 }
 
-/** Compact error-tinted pill flagging a low-confidence OCR read; reuses R.string.confidence. */
 @Composable
 private fun LowConfidenceBadge(confidencePercent: Int) {
+    val colors = LocalSilverBpColors.current
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.errorContainer)
-            .padding(horizontal = AppSpacing.itemGap, vertical = 4.dp),
+            .background(colors.cautionContainer, PillShape)
+            .padding(horizontal = AppSpacing.itemGap, vertical = AppSpacing.tight),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight),
     ) {
+        Icon(Icons.Filled.Warning, contentDescription = null, tint = colors.caution, modifier = Modifier.size(18.dp))
         Text(
-            stringResource(R.string.confidence),
+            "${stringResource(R.string.confidence)} $confidencePercent%",
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onErrorContainer,
-        )
-        Text(
-            "$confidencePercent%",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onErrorContainer,
+            color = colors.caution,
         )
     }
 }

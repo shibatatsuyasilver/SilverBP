@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -101,12 +102,11 @@ fun TodayTaskCard(
                 text = stringResource(R.string.coach_today_task_done_today, task.achievedMinutes),
             )
         } else {
-            // The "x / y 分鐘" label and the "去散步" CTA share a single row, as in
-            // design/mockups/04-coach.html — not a full-width button below the bar.
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 if (task.targetMinutes > 0) {
                     Text(
@@ -146,7 +146,7 @@ private fun HeroBanner(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                color = Color.White.copy(alpha = 0.18f),
+                color = Color.Black.copy(alpha = 0.10f),
                 shape = RoundedCornerShape(AppSpacing.cardCorner),
             )
             .padding(horizontal = 14.dp, vertical = 12.dp),

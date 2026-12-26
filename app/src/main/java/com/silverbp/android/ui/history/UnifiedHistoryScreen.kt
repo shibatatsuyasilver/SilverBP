@@ -7,7 +7,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
@@ -67,15 +67,17 @@ import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.core.WeightReading
 import com.silverbp.android.core.WeightUnit
 import com.silverbp.android.core.search.ReadingType
+import com.silverbp.android.ui.components.ReadingStatus
+import com.silverbp.android.ui.components.ReadingStatusLabel
 import com.silverbp.android.ui.components.categoryLabel
 import com.silverbp.android.ui.components.classify
-import com.silverbp.android.ui.components.colorFor
 import com.silverbp.android.ui.components.formatGlucoseValue
 import com.silverbp.android.ui.components.glucoseCategoryLabel
-import com.silverbp.android.ui.components.glucoseColorFor
 import com.silverbp.android.ui.components.glucoseUnitLabel
 import com.silverbp.android.ui.components.measureContextLabel
+import com.silverbp.android.ui.components.statusFor
 import com.silverbp.android.ui.theme.AppSpacing
+import com.silverbp.android.ui.theme.LocalSilverBpColors
 import com.silverbp.android.ui.theme.MetricAccent
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -113,10 +115,7 @@ fun UnifiedHistoryScreen(
     LazyColumn(
         modifier = modifier.fillMaxSize().imePadding(),
         state = listState,
-        contentPadding = PaddingValues(
-            horizontal = AppSpacing.screenH,
-            vertical = AppSpacing.screenV,
-        ),
+        contentPadding = AppSpacing.tabContentPadding,
         verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
     ) {
         item(key = "search") {
@@ -427,14 +426,33 @@ private fun DaySectionHeader(title: String, count: Int, onOpenDay: () -> Unit) {
     }
 }
 
+/** Wrap the pulse or measurement context below long status labels when space is tight. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun HistoryStatusRow(categoryText: String, status: ReadingStatus, contextText: String?) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.tight),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        ReadingStatusLabel(text = categoryText, status = status, pill = true)
+        if (contextText != null) {
+            Text(
+                text = contextText,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 /**
  * The shared visual chrome for one timeline record, styled as a surface card to
  * match the iOS MergedTimelineRow: a leading tinted type-icon tile, a small type
- * label, the big value + unit, a category dot + label, and a trailing time +
- * chevron. Callers supply the pre-classified colour/label and pre-formatted text;
+ * label, time, value, unit, status badge and chevron. Callers supply the classification, label and formatted text;
  * this composable owns no data or behaviour beyond the click wiring it is handed.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun TimelineRecordRow(
     icon: ImageVector,
@@ -443,7 +461,7 @@ private fun TimelineRecordRow(
     valueText: String,
     unitText: String,
     categoryText: String? = null,
-    categoryColor: Color? = null,
+    status: ReadingStatus? = null,
     contextText: String?,
     timeText: String,
     details: String? = null,
@@ -465,13 +483,12 @@ private fun TimelineRecordRow(
                 .padding(horizontal = 14.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // LEADING: the metric's fixed accent icon tile (never varies by
-            // category) — same idiom and ~20% alpha fill as the Today MetricCard.
+            // The tile identifies the metric independently of the reading status.
             Box(
                 modifier = Modifier
                     .size(46.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(tint.copy(alpha = 0.20f)),
+                    .background(LocalSilverBpColors.current.metricContainer(tint)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -484,14 +501,19 @@ private fun TimelineRecordRow(
 
             Spacer(Modifier.size(AppSpacing.itemGap + AppSpacing.tight))
 
-            // MIDDLE: type label, value + unit, category dot + label.
+            // MIDDLE: type label, value + unit, status badge.
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    typeLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(verticalAlignment = Alignment.Bottom) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(typeLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(timeText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                FlowRow(
+                    itemVerticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.tight),
+                ) {
                     Text(
                         valueText,
                         style = MaterialTheme.typography.titleLarge,
@@ -499,7 +521,6 @@ private fun TimelineRecordRow(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     if (unitText.isNotEmpty()) {
-                        Spacer(Modifier.size(AppSpacing.tight))
                         Text(
                             unitText,
                             style = MaterialTheme.typography.labelMedium,
@@ -508,29 +529,8 @@ private fun TimelineRecordRow(
                         )
                     }
                 }
-                // Category dot + label — omitted for types with no band (weight).
-                if (categoryText != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(categoryColor ?: MaterialTheme.colorScheme.onSurfaceVariant),
-                        )
-                        Spacer(Modifier.size(AppSpacing.tight + 2.dp))
-                        Text(
-                            categoryText,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (contextText != null) {
-                            Text(
-                                " · $contextText",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+                if (categoryText != null && status != null) {
+                    HistoryStatusRow(categoryText, status, contextText)
                 }
                 if (details != null) {
                     Text(details, style = MaterialTheme.typography.bodyMedium)
@@ -547,13 +547,6 @@ private fun TimelineRecordRow(
 
             Spacer(Modifier.size(AppSpacing.itemGap))
 
-            // TRAILING: time then chevron, inline at the row's end (mockup idiom).
-            Text(
-                timeText,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.size(AppSpacing.tight))
             Icon(
                 Icons.AutoMirrored.Filled.NavigateNext,
                 contentDescription = stringResource(R.string.a11y_view_reading_details),
@@ -573,7 +566,6 @@ internal fun BpReadingRow(
     onLongClick: (() -> Unit)? = null,
 ) {
     val cat = classify(reading.systolic, reading.diastolic, guideline)
-    val color = colorFor(cat)
     val fmt = remember {
         DateTimeFormatter.ofPattern("HH:mm", Locale.TAIWAN)
             .withZone(java.time.ZoneId.systemDefault())
@@ -586,7 +578,7 @@ internal fun BpReadingRow(
         valueText = "${reading.systolic} / ${reading.diastolic}",
         unitText = "",
         categoryText = categoryLabel(cat),
-        categoryColor = color,
+        status = statusFor(cat),
         contextText = pulseText,
         details = if (showDetails) {
             listOfNotNull(
@@ -614,7 +606,6 @@ internal fun GlucoseReadingRow(
 ) {
     val classifier = remember { GlucoseClassifier() }
     val cat = classifier.classify(reading.valueMgdl, reading.measureContext)
-    val color = glucoseColorFor(cat)
     val fmt = remember {
         DateTimeFormatter.ofPattern("HH:mm", Locale.TAIWAN)
             .withZone(java.time.ZoneId.systemDefault())
@@ -626,7 +617,7 @@ internal fun GlucoseReadingRow(
         valueText = formatGlucoseValue(reading.valueMgdl, unit),
         unitText = unitLabel,
         categoryText = glucoseCategoryLabel(cat),
-        categoryColor = color,
+        status = statusFor(cat),
         contextText = measureContextLabel(reading.measureContext),
         timeText = fmt.format(reading.timestamp),
         note = if (showNote) reading.note else null,
@@ -656,7 +647,7 @@ internal fun WeightReadingRow(
         valueText = formatWeightValue(reading.valueIn(unit)),
         unitText = unit.label(),
         categoryText = null,
-        categoryColor = null,
+        status = null,
         contextText = null,
         timeText = fmt.format(reading.timestamp),
         note = if (showNote) reading.note else null,
