@@ -89,7 +89,7 @@ class ConfirmReadingViewModel(
      * Idempotent: re-invocations (e.g. LaunchedEffect re-running after rotation)
      * are no-ops so the surviving ViewModel draft is not overwritten.
      */
-    fun initWith(arg: String?) {
+    fun initWith(arg: String?, backfill: MeasurementBackfill? = null) {
         if (initialized) return
         initialized = true
 
@@ -101,16 +101,19 @@ class ConfirmReadingViewModel(
         }
 
         viewModelScope.launch {
-            // New/draft readings default to the currently-selected member; editing
-            // an existing reading keeps its own memberId (carried in fromReading).
-            val selectedMemberId = currentMember.current()
             when {
                 arg == null || arg == "new" -> {
-                    setDraft(BpReadingDraft(timestamp = Instant.now(), memberId = selectedMemberId))
+                    setDraft(
+                        BpReadingDraft(
+                            timestamp = backfill?.timestamp() ?: Instant.now(),
+                            memberId = backfill?.memberId ?: currentMember.current(),
+                        ),
+                    )
                     editingId = null
                     savedState.remove<String>(KEY_EDITING_ID)
                 }
                 arg == "draft" -> {
+                    val selectedMemberId = currentMember.current()
                     val taken = CaptureSessionHolder.take()
                     setDraft(
                         (taken ?: BpReadingDraft(timestamp = Instant.now()))

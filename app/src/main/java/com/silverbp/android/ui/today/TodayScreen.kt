@@ -50,6 +50,7 @@ import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.core.WeightGuideline
 import com.silverbp.android.core.WeightReading
 import com.silverbp.android.core.WeightUnit
+import com.silverbp.android.core.search.ReadingType
 import com.silverbp.android.ui.member.MemberSwitcherChip
 import com.silverbp.android.ui.components.BpReadingValue
 import com.silverbp.android.ui.components.HeroCard
@@ -131,6 +132,7 @@ fun TodayScreen(
     // are no-ops so previews / partial wiring still compile.
     onManageMedications: () -> Unit = {},
     onAddMedication: () -> Unit = {},
+    onOpenCalendar: (ReadingType) -> Unit = {},
     vm: TodayViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -148,7 +150,7 @@ fun TodayScreen(
                     }
                 },
                 actions = {
-                    MemberSwitcherChip(onManageMembers = onManageMembers)
+                    MemberSwitcherChip(currentId = state.memberId, onManageMembers = onManageMembers)
                     // Premium entry — gold crown, stands out against the dark bar.
                     IconButton(onClick = onOpenPremium) {
                         Icon(
@@ -236,6 +238,12 @@ fun TodayScreen(
                             modifier = Modifier.weight(1f),
                         )
                     }
+
+                    MeasurementCoverageCard(
+                        week = state.week,
+                        onOpenCalendar = onOpenCalendar,
+                        modifier = Modifier.padding(horizontal = AppSpacing.screenH),
+                    )
 
                     // Medication module — Apple Health-style "用藥" card. First-run
                     // shows an "add medication" CTA; once set up it lists today's

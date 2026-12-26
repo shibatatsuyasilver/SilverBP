@@ -20,10 +20,10 @@ sealed interface HealthDateRange {
         val start = when (this) {
             Preset.All -> return HealthDateWindow.All
             Preset.Today -> today
-            Preset.ThisWeek -> today.minusDays(today.dayOfWeek.value - 1L)
+            Preset.ThisWeek -> weekToDate(today).start
             Preset.ThisMonth -> today.withDayOfMonth(1)
-            Preset.Last30 -> today.minusDays(29)
-            Preset.Last90 -> today.minusDays(89)
+            Preset.Last30 -> lastDays(today, 30).start
+            Preset.Last90 -> lastDays(today, 90).start
             is Custom -> this.start
         }
         val end = when (this) {
@@ -40,6 +40,13 @@ sealed interface HealthDateRange {
 
     // Preserve the existing DateRange.Today etc. API for history and analysis.
     companion object {
+        fun lastDays(today: LocalDate, count: Int): Custom {
+            require(count > 0)
+            return Custom(today.minusDays(count - 1L), today)
+        }
+
+        fun weekToDate(today: LocalDate): Custom = lastDays(today, today.dayOfWeek.value)
+
         val All: HealthDateRange get() = Preset.All
         val Today: HealthDateRange get() = Preset.Today
         val ThisWeek: HealthDateRange get() = Preset.ThisWeek

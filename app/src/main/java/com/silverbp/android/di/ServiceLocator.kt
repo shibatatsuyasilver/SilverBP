@@ -3,6 +3,7 @@ package com.silverbp.android.di
 import android.content.Context
 import com.silverbp.android.achievements.AchievementStore
 import com.silverbp.android.achievements.StepBaselineStore
+import com.silverbp.android.analytics.MeasurementCoverageRepository
 import com.silverbp.android.chat.ChatRepository
 import com.silverbp.android.coach.BpAnomalyWatcher
 import com.silverbp.android.coach.BpWorkoutAssociationRepository
@@ -194,6 +195,14 @@ object ServiceLocator {
             healthConnect = healthConnectWeightBridge,
             healthConnectEnabled = { userSettings.flow.first().enableHealthConnect },
             localSync = localSyncWriter,
+        )
+    }
+
+    val measurementCoverageRepository: MeasurementCoverageRepository by SilverBpDatabase.generationLazy {
+        MeasurementCoverageRepository(
+            bpRepository::observeRange,
+            glucoseRepository::observeRange,
+            weightRepository::observeRange,
         )
     }
 

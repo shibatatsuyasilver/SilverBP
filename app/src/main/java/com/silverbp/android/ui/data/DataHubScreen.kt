@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
+import com.silverbp.android.core.search.ReadingType
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.ui.components.ExpressiveFilterChip
 import com.silverbp.android.ui.components.SegmentedControl
@@ -43,6 +44,7 @@ import com.silverbp.android.ui.insights.WeightInsightsScreen
 import com.silverbp.android.ui.member.MemberSwitcherChip
 import com.silverbp.android.ui.theme.AppSpacing
 import com.silverbp.android.ui.theme.MetricAccent
+import java.time.LocalDate
 
 /** Segments of the Data (數據) tab, mirroring iOS DataHubView's [紀錄][分析] picker. */
 private enum class DataSection(val labelRes: Int) {
@@ -75,6 +77,7 @@ private enum class MeasureType(val labelRes: Int, val accent: androidx.compose.u
 fun DataHubScreen(
     onEditReading: (String) -> Unit,
     onOpenReport: () -> Unit,
+    onOpenCalendar: (ReadingType, LocalDate?) -> Unit,
     // Default no-op so AppNavHost compiles unchanged until it wires the
     // MEMBER_MANAGE navigation (the chip self-hides for single-member installs).
     onManageMembers: () -> Unit = {},
@@ -167,6 +170,7 @@ fun DataHubScreen(
             when (active) {
                 DataSection.Records -> UnifiedHistoryScreen(
                     onEditBp = onEditReading,
+                    onOpenCalendar = onOpenCalendar,
                     onEditGlucose = onEditGlucose,
                     onEditWeight = onEditWeight,
                     snackbarHostState = snackbarHostState,

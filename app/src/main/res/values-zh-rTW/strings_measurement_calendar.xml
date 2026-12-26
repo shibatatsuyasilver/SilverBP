@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calendar_week_title">本週量測進度</string>
+    <string name="calendar_week_days">%1$d / %2$d 天</string>
+    <string name="calendar_title">量測日曆</string>
+    <string name="calendar_entry">月曆</string>
+    <string name="calendar_open_day">在月曆中查看當日紀錄</string>
+    <string name="calendar_rules">檢查條件</string>
+    <string name="calendar_month_format">yyyy 年 M 月</string>
+    <string name="calendar_previous">上個月</string>
+    <string name="calendar_next">下個月</string>
+    <string name="calendar_recent">最近 %1$d 天</string>
+    <string name="calendar_visible_month">所選月份</string>
+    <string name="calendar_complete">完整</string>
+    <string name="calendar_partial">部分完成</string>
+    <string name="calendar_no_record">尚無符合條件的紀錄</string>
+    <string name="calendar_not_due">尚未到期</string>
+    <string name="calendar_excluded">不列入統計</string>
+    <string name="calendar_day_status">%1$s · %2$s</string>
+    <string name="calendar_today">今天，%1$s</string>
+    <string name="calendar_summary">%1$s紀錄完整度</string>
+    <string name="calendar_exclusions_summary">%1$s · 已排除 %2$d 天</string>
+    <string name="calendar_complete_days">完整日期　%1$d / %2$d 天</string>
+    <string name="calendar_recorded_days">有紀錄日期　%1$d / %2$d 天（%3$s）</string>
+    <string name="calendar_due_slots">時段完成率　%1$d / %2$d（%3$s）</string>
+    <string name="calendar_slots_empty">時段完成率 · %1$s</string>
+    <string name="calendar_no_data">尚無可計算資料</string>
+    <string name="calendar_missing_count">尚缺紀錄的時段　%1$d 個</string>
+    <string name="calendar_view_gaps">查看尚缺紀錄</string>
+    <string name="calendar_explanation">統計天數包含今天，時段完成率只計入已到期的時段。紀錄缺口只表示找不到符合條件的紀錄，不代表沒有量測或健康異常。</string>
+    <string name="calendar_gaps_title">%1$s · %2$s尚缺紀錄</string>
+    <string name="calendar_no_gaps">已到期的時段都沒有缺少紀錄。</string>
+    <string name="calendar_day_title">%1$s · %2$s</string>
+    <string name="calendar_day_check">%1$s · %2$s</string>
+    <string name="calendar_slot_actual">%1$s · %2$d / %3$d 筆 · %4$s</string>
+    <string name="calendar_slot_missing">尚缺紀錄</string>
+    <string name="calendar_add">補登%1$s紀錄</string>
+    <string name="calendar_day_records">當天所有紀錄</string>
+    <string name="calendar_empty_day">當天尚無紀錄</string>
+
+
+    <!-- 量測日曆 · 紀錄檢查條件 -->
+    <string name="coverage_rule_title">%1$s紀錄檢查</string>
+    <string name="coverage_rule_scope">請依個人需求選擇檢查條件。設定僅適用於本次日曆檢查，不代表醫療建議。</string>
+    <string name="coverage_rule_daily">每日一次</string>
+    <string name="coverage_rule_morning_evening">早晚各一次</string>
+    <string name="coverage_rule_custom">自訂時段及筆數</string>
+    <string name="coverage_rule_context_help">可選擇多個量測情境，每天各檢查一筆紀錄。</string>
+    <string name="coverage_rule_weekday_help">可指定星期，只在選取的日子各檢查一筆紀錄。</string>
+    <string name="coverage_rule_all_day">全天</string>
+    <string name="coverage_rule_times">%1$s–%2$s</string>
+    <string name="coverage_rule_exclusions">不納入統計的日期</string>
+    <string name="coverage_rule_exclude">排除日期</string>
+    <string name="coverage_rule_include">將 %1$s 重新納入統計</string>
+    <string name="coverage_rule_slot_count">%1$s · 預期 %2$d 筆</string>
+    <string name="coverage_rule_remove_slot">移除 %1$s 時段</string>
+    <string name="coverage_rule_add_slot">新增時段</string>
+    <string name="coverage_rule_slot">量測時段</string>
+    <string name="coverage_rule_start">開始時間</string>
+    <string name="coverage_rule_end">結束時間</string>
+    <string name="coverage_rule_midnight">時段不含結束時間。若要到當天結束，請將結束時間設為 00:00。</string>
+    <string name="coverage_rule_count">預期筆數</string>
+    <string name="coverage_rule_invalid">請選擇當天內不重疊的時段，並輸入至少為 1 的整數筆數。</string>
+</resources>

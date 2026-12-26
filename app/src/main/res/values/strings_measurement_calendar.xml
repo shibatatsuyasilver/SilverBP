@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calendar_week_title">This week’s measurement progress</string>
+    <string name="calendar_week_days">%1$d / %2$d days</string>
+    <string name="calendar_title">Measurement calendar</string>
+    <string name="calendar_entry">Calendar</string>
+    <string name="calendar_open_day">Open day in calendar</string>
+    <string name="calendar_rules">Check settings</string>
+    <string name="calendar_month_format">MMMM yyyy</string>
+    <string name="calendar_previous">Previous month</string>
+    <string name="calendar_next">Next month</string>
+    <string name="calendar_recent">Last %1$d days</string>
+    <string name="calendar_visible_month">Selected month</string>
+    <string name="calendar_complete">Complete</string>
+    <string name="calendar_partial">Partial</string>
+    <string name="calendar_no_record">No matching records</string>
+    <string name="calendar_not_due">Not due yet</string>
+    <string name="calendar_excluded">Excluded</string>
+    <string name="calendar_day_status">%1$s · %2$s</string>
+    <string name="calendar_today">Today, %1$s</string>
+    <string name="calendar_summary">Record coverage · %1$s</string>
+    <string name="calendar_exclusions_summary">%1$s · Excluded dates %2$d</string>
+    <string name="calendar_complete_days">Complete days  %1$d / %2$d</string>
+    <string name="calendar_recorded_days">Days with records  %1$d / %2$d (%3$s)</string>
+    <string name="calendar_due_slots">Completed slots  %1$d / %2$d (%3$s)</string>
+    <string name="calendar_slots_empty">Slot completion · %1$s</string>
+    <string name="calendar_no_data">No data to calculate yet</string>
+    <string name="calendar_missing_count">Slots missing records  %1$d</string>
+    <string name="calendar_view_gaps">View missing records</string>
+    <string name="calendar_explanation">Day counts include today. Only slots that have ended count toward slot completion. A gap means no matching record was found. It does not indicate a missed measurement or a health problem.</string>
+    <string name="calendar_gaps_title">Missing records · %1$s · %2$s</string>
+    <string name="calendar_no_gaps">No records missing from slots that have ended.</string>
+    <string name="calendar_day_title">%1$s · %2$s</string>
+    <string name="calendar_day_check">%1$s · %2$s</string>
+    <string name="calendar_slot_actual">%1$s · %2$d / %3$d records · %4$s</string>
+    <string name="calendar_slot_missing">Missing records</string>
+    <string name="calendar_add">Add record · %1$s</string>
+    <string name="calendar_day_records">All records on this day</string>
+    <string name="calendar_empty_day">No records on this day</string>
+
+
+    <!-- Measurement calendar · coverage rules -->
+    <string name="coverage_rule_title">Check settings · %1$s</string>
+    <string name="coverage_rule_scope">Choose how to check your records. These preferences apply only to this calendar and provide no medical guidance.</string>
+    <string name="coverage_rule_daily">Once a day</string>
+    <string name="coverage_rule_morning_evening">Morning and evening</string>
+    <string name="coverage_rule_custom">Custom times and counts</string>
+    <string name="coverage_rule_context_help">For each context you select, the calendar checks for one record per day.</string>
+    <string name="coverage_rule_weekday_help">Choose the days of the week to check for one record each.</string>
+    <string name="coverage_rule_all_day">All day</string>
+    <string name="coverage_rule_times">%1$s–%2$s</string>
+    <string name="coverage_rule_exclusions">Dates excluded from the check</string>
+    <string name="coverage_rule_exclude">Exclude a date</string>
+    <string name="coverage_rule_include">Include %1$s again</string>
+    <string name="coverage_rule_slot_count">%1$s · %2$d required</string>
+    <string name="coverage_rule_remove_slot">Remove %1$s</string>
+    <string name="coverage_rule_add_slot">Add time slot</string>
+    <string name="coverage_rule_slot">Time slot</string>
+    <string name="coverage_rule_start">Start time</string>
+    <string name="coverage_rule_end">End time</string>
+    <string name="coverage_rule_midnight">The end time is excluded. Use 00:00 to end at midnight.</string>
+    <string name="coverage_rule_count">Required records</string>
+    <string name="coverage_rule_invalid">Choose a time slot within one day that does not overlap another slot. Enter a whole number of at least 1.</string>
+</resources>

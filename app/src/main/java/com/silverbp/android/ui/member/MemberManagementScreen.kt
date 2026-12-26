@@ -412,10 +412,3 @@ private fun MemberAvatar(member: Member, dimmed: Boolean = false) {
         )
     }
 }
-
-/** Owner with an empty name shows the localized "Me"; a blank non-owner shows a neutral label. */
-@Composable
-private fun displayNameOrFallback(member: Member): String =
-    member.displayName.ifBlank {
-        stringResource(if (member.isOwner) R.string.member_me else R.string.member_unnamed)
-    }

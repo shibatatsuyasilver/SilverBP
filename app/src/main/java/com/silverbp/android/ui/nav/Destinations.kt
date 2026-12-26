@@ -8,6 +8,8 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.silverbp.android.R
+import com.silverbp.android.core.search.ReadingType
+import java.time.LocalDate
 
 sealed class TabDestination(val route: String, val labelRes: Int, val icon: ImageVector) {
     data object Today    : TabDestination("today",    R.string.tab_today,    Icons.Filled.Home)
@@ -29,6 +31,15 @@ sealed class TabDestination(val route: String, val labelRes: Int, val icon: Imag
 
 object Routes {
     const val HOME = "home"
+
+    const val ARG_CALENDAR_TYPE = "type"
+    const val ARG_CALENDAR_WEEK = "week"
+    const val ARG_CALENDAR_DAY = "day"
+    const val MEASUREMENT_CALENDAR = "calendar/{type}?week={week}&day={day}"
+    fun measurementCalendar(type: ReadingType, thisWeek: Boolean = false) =
+        "calendar/${type.name}?week=$thisWeek"
+    fun measurementDay(type: ReadingType, date: LocalDate) = "calendar/${type.name}?day=$date"
+
     const val CAPTURE = "capture"
     const val CONFIRM = "confirm"           // confirm/{readingId?}
     const val CONFIRM_NEW = "confirm/new"   // brand-new manual entry
@@ -58,6 +69,23 @@ object Routes {
     const val WEIGHT_CONFIRM_DRAFT = "weight/confirm/draft" // consume staged draft
     fun weightConfirmEdit(id: String) = "weight/confirm/$id"
     const val ARG_WEIGHT_ID = "weightId"
+
+    const val ARG_BACKFILL_DATE = "backfillDate"
+    const val ARG_BACKFILL_MEMBER = "backfillMember"
+
+    fun confirmationPattern(base: String, idArg: String) =
+        "$base/{$idArg}?$ARG_BACKFILL_DATE={$ARG_BACKFILL_DATE}&$ARG_BACKFILL_MEMBER={$ARG_BACKFILL_MEMBER}"
+
+    /** Carry the member shown in the sheet, even if the global selection changes in transit. */
+    fun measurementBackfill(type: ReadingType, date: LocalDate, memberId: String): String {
+        require(memberId.isNotBlank())
+        val route = when (type) {
+            ReadingType.Bp -> CONFIRM_NEW
+            ReadingType.Glucose -> GLUCOSE_CONFIRM_NEW
+            ReadingType.Weight -> WEIGHT_CONFIRM_NEW
+        }
+        return "$route?$ARG_BACKFILL_DATE=$date&$ARG_BACKFILL_MEMBER=$memberId"
+    }
 
     const val EXERCISE_SESSION = "exercise/session"
     const val EXERCISE_SUMMARY = "exercise/summary"

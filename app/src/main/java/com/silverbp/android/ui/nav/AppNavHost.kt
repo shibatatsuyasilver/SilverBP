@@ -33,6 +33,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -46,10 +47,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.silverbp.android.R
+import com.silverbp.android.core.search.ReadingType
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.exercise.RunState
 import com.silverbp.android.legal.CURRENT_PRIVACY_POLICY_VERSION
 import com.silverbp.android.ui.achievements.MedalsScreen
+import com.silverbp.android.ui.calendar.MeasurementCalendarScreen
 import com.silverbp.android.ui.capture.CaptureScreen
 import com.silverbp.android.ui.capture.GlucoseCaptureScreen
 import com.silverbp.android.ui.capture.WeightCaptureScreen
@@ -65,6 +68,7 @@ import com.silverbp.android.ui.coach.MedicationManageScreen
 import com.silverbp.android.ui.confirm.ConfirmGlucoseScreen
 import com.silverbp.android.ui.confirm.ConfirmReadingScreen
 import com.silverbp.android.ui.confirm.ConfirmWeightScreen
+import com.silverbp.android.ui.confirm.MeasurementBackfill
 import com.silverbp.android.ui.data.DataHubScreen
 import com.silverbp.android.ui.exercise.ExerciseDetailScreen
 import com.silverbp.android.ui.exercise.ExerciseHistoryScreen
@@ -86,6 +90,28 @@ import com.silverbp.android.ui.settings.SettingsScreen
 import com.silverbp.android.ui.strength.WorkoutSessionScreen
 import com.silverbp.android.ui.strength.WorkoutSummaryScreen
 import com.silverbp.android.ui.today.TodayScreen
+import java.time.LocalDate
+
+private fun confirmationArguments(idArg: String) = listOf(
+    navArgument(idArg) { type = NavType.StringType },
+    navArgument(Routes.ARG_BACKFILL_DATE) { type = NavType.StringType; nullable = true },
+    navArgument(Routes.ARG_BACKFILL_MEMBER) { type = NavType.StringType; nullable = true },
+)
+
+private fun NavBackStackEntry.backfill(id: String?) = MeasurementBackfill.fromArgs(
+    id,
+    arguments?.getString(Routes.ARG_BACKFILL_DATE),
+    arguments?.getString(Routes.ARG_BACKFILL_MEMBER),
+)
+
+/** Keep an open calendar day on the stack after adding, editing or deleting a reading. */
+private fun NavHostController.finishMeasurement() {
+    if (previousBackStackEntry?.destination?.route == Routes.MEASUREMENT_CALENDAR) {
+        popBackStack()
+    } else {
+        popBackStack(Routes.HOME, inclusive = false)
+    }
+}
 
 @Composable
 fun AppNavHost() {
@@ -216,6 +242,35 @@ fun AppNavHost() {
 
     NavHost(navController = rootNav, startDestination = Routes.HOME) {
         composable(Routes.HOME) { HomeWithTabs(rootNav, gatePending) }
+        composable(
+            Routes.MEASUREMENT_CALENDAR,
+            arguments = listOf(
+                navArgument(Routes.ARG_CALENDAR_TYPE) { type = NavType.StringType },
+                navArgument(Routes.ARG_CALENDAR_WEEK) { type = NavType.BoolType; defaultValue = false },
+                navArgument(Routes.ARG_CALENDAR_DAY) { type = NavType.StringType; nullable = true },
+            ),
+        ) { entry ->
+            val args = requireNotNull(entry.arguments)
+            MeasurementCalendarScreen(
+                initialType = ReadingType.valueOf(requireNotNull(args.getString(Routes.ARG_CALENDAR_TYPE))),
+                initialDate = args.getString(Routes.ARG_CALENDAR_DAY)?.let { LocalDate.parse(it) },
+                thisWeek = args.getBoolean(Routes.ARG_CALENDAR_WEEK),
+                onBack = { rootNav.popBackStack() },
+                onManageMembers = { rootNav.navigate(Routes.MEMBER_MANAGE) },
+                onAdd = { type, date, member ->
+                    rootNav.navigate(Routes.measurementBackfill(type, date, member))
+                },
+                onEdit = { type, id ->
+                    rootNav.navigate(
+                        when (type) {
+                            ReadingType.Bp -> Routes.confirmEdit(id)
+                            ReadingType.Glucose -> Routes.glucoseConfirmEdit(id)
+                            ReadingType.Weight -> Routes.weightConfirmEdit(id)
+                        },
+                    )
+                },
+            )
+        }
         composable(Routes.ONBOARDING) {
             OnboardingNicknameScreen(
                 onCompleted = {
@@ -254,15 +309,14 @@ fun AppNavHost() {
             )
         }
         composable(
-            "${Routes.CONFIRM}/{${Routes.ARG_READING_ID}}",
-            arguments = listOf(navArgument(Routes.ARG_READING_ID) { type = NavType.StringType }),
+            Routes.confirmationPattern(Routes.CONFIRM, Routes.ARG_READING_ID),
+            arguments = confirmationArguments(Routes.ARG_READING_ID),
         ) { entry ->
             val id = entry.arguments?.getString(Routes.ARG_READING_ID)
             ConfirmReadingScreen(
                 readingIdArg = id,
-                onSaved = {
-                    rootNav.popBackStack(Routes.HOME, inclusive = false)
-                },
+                backfill = entry.backfill(id),
+                onSaved = rootNav::finishMeasurement,
                 onCancel = { rootNav.popBackStack() }
             )
         }
@@ -280,13 +334,14 @@ fun AppNavHost() {
             )
         }
         composable(
-            "${Routes.GLUCOSE_CONFIRM}/{${Routes.ARG_GLUCOSE_ID}}",
-            arguments = listOf(navArgument(Routes.ARG_GLUCOSE_ID) { type = NavType.StringType }),
+            Routes.confirmationPattern(Routes.GLUCOSE_CONFIRM, Routes.ARG_GLUCOSE_ID),
+            arguments = confirmationArguments(Routes.ARG_GLUCOSE_ID),
         ) { entry ->
             val id = entry.arguments?.getString(Routes.ARG_GLUCOSE_ID)
             ConfirmGlucoseScreen(
                 readingIdArg = id,
-                onSaved = { rootNav.popBackStack(Routes.HOME, inclusive = false) },
+                backfill = entry.backfill(id),
+                onSaved = rootNav::finishMeasurement,
                 onCancel = { rootNav.popBackStack() },
             )
         }
@@ -310,13 +365,14 @@ fun AppNavHost() {
         // (staged camera read), and an existing-id edit — the {weightId} arg captures
         // "new"/"draft"/<uuid> and the VM's initWith routes them.
         composable(
-            "${Routes.WEIGHT_CONFIRM}/{${Routes.ARG_WEIGHT_ID}}",
-            arguments = listOf(navArgument(Routes.ARG_WEIGHT_ID) { type = NavType.StringType }),
+            Routes.confirmationPattern(Routes.WEIGHT_CONFIRM, Routes.ARG_WEIGHT_ID),
+            arguments = confirmationArguments(Routes.ARG_WEIGHT_ID),
         ) { entry ->
             val id = entry.arguments?.getString(Routes.ARG_WEIGHT_ID)
             ConfirmWeightScreen(
                 readingIdArg = id,
-                onSaved = { rootNav.popBackStack(Routes.HOME, inclusive = false) },
+                backfill = entry.backfill(id),
+                onSaved = rootNav::finishMeasurement,
                 onCancel = { rootNav.popBackStack() },
             )
         }
@@ -660,6 +716,7 @@ private fun NavGraphBuilder.tabsGraph(rootNav: NavHostController, tabsNav: NavHo
             onEditWeight = { id -> rootNav.navigate(Routes.weightConfirmEdit(id)) },
             // The weight card's "查看全部" opens the member-scoped weight history.
             onViewWeightHistory = openHistory,
+            onOpenCalendar = { type -> rootNav.navigate(Routes.measurementCalendar(type, thisWeek = true)) },
             // Both "今天 N 筆" affordances open the unified Data-tab history.
             onViewBpHistory = openHistory,
             onViewGlucoseHistory = openHistory,
@@ -699,6 +756,11 @@ private fun NavGraphBuilder.tabsGraph(rootNav: NavHostController, tabsNav: NavHo
     }
     composable(TabDestination.Data.route) {
         DataHubScreen(
+            onOpenCalendar = { type, day ->
+                rootNav.navigate(
+                    if (day == null) Routes.measurementCalendar(type) else Routes.measurementDay(type, day),
+                )
+            },
             onEditReading = { id -> rootNav.navigate(Routes.confirmEdit(id)) },
             onOpenReport = { rootNav.navigate(Routes.REPORT) },
             onManageMembers = { rootNav.navigate(Routes.MEMBER_MANAGE) },

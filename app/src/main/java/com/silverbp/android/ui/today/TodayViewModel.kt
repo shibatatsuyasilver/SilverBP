@@ -2,46 +2,53 @@ package com.silverbp.android.ui.today
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.silverbp.android.analytics.CoverageSummary
+import com.silverbp.android.analytics.MeasurementCoverageEngine
+import com.silverbp.android.analytics.MeasurementCoverageRepository
+import com.silverbp.android.analytics.MeasurementCoverageRule
+import com.silverbp.android.analytics.MeasurementReadings
 import com.silverbp.android.coach.CoachRepository
 import com.silverbp.android.coach.DayOfWeekMask
 import com.silverbp.android.coach.MedicationActionReceiver
 import com.silverbp.android.coach.MedicationRepository
 import com.silverbp.android.core.BpReading
-import com.silverbp.android.core.BpRepository
 import com.silverbp.android.core.GlucoseReading
-import com.silverbp.android.core.GlucoseRepository
 import com.silverbp.android.core.GlucoseUnit
 import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.core.WeightGuideline
 import com.silverbp.android.core.WeightReading
-import com.silverbp.android.core.WeightRepository
 import com.silverbp.android.core.db.MedicationDoseEntity
 import com.silverbp.android.core.db.MedicationEntity
 import com.silverbp.android.core.db.MedicationScheduleEntity
 import com.silverbp.android.core.member.CurrentMemberStore
 import com.silverbp.android.core.member.MemberRepository
+import com.silverbp.android.core.search.ReadingType
+import com.silverbp.android.core.time.HealthDateRange
+import com.silverbp.android.core.time.calendarTicks
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.recognition.ModelLoadPhase
 import com.silverbp.android.recognition.ModelLoadStatus
 import com.silverbp.android.settings.UserSettingsRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.time.Duration
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.UUID
 
 /**
  * Today's combined daily record (owner decision §1/§2): the unified card shows
@@ -55,6 +62,8 @@ import java.util.UUID
  * list size for the "N readings today" affordance.
  */
 data class TodayUiState(
+    val memberId: String = "",
+    val week: Map<ReadingType, CoverageSummary> = emptyMap(),
     /** The selected member's BP readings taken today, timestamp-ASC. */
     val todayBp: List<BpReading> = emptyList(),
     /** The selected member's glucose readings taken today, timestamp-ASC. */
@@ -104,12 +113,6 @@ data class TodayUiState(
     val error: Boolean = false,
 )
 
-private data class WeightSummary(
-    val latest: WeightReading?,
-    val bmi: Double?,
-    val count: Int,
-)
-
 /**
  * One scheduled dose for today's medication card: a flattened
  * (medication × schedule × day) row carrying everything the card needs to draw
@@ -129,14 +132,6 @@ data class TodayMedDose(
     /** [MedicationKind] string discriminator ("medication" / "supplement"). */
     val kind: String,
     val taken: Boolean,
-)
-
-/** Member+day-scoped Today sources folded together to keep the state combine at five typed args. */
-private data class SecondaryToday(
-    val glucoseReadings: List<GlucoseReading>,
-    val glucoseUnit: GlucoseUnit,
-    val todayMeds: List<TodayMedDose>,
-    val hasMedications: Boolean,
 )
 
 /**
@@ -179,168 +174,105 @@ internal fun deriveTodayDoses(
         .toList()
 }
 
+internal data class TodayMeasurements(
+    val today: MeasurementReadings,
+    val week: Map<ReadingType, CoverageSummary>,
+)
+
+/** One range subscription per type supplies both the daily cards and Monday-to-today progress. */
+internal data class TodayWindow(val memberId: String, val date: LocalDate, val zone: ZoneId) {
+    val start: Instant = date.atStartOfDay(zone).toInstant()
+    private val week = HealthDateRange.weekToDate(date)
+
+    fun measurements(repository: MeasurementCoverageRepository, clocks: Flow<Clock>): Flow<TodayMeasurements> =
+        combine(
+            repository.observe(memberId, week, zone),
+            clocks.filter { it.zone == zone && LocalDate.now(it) == date },
+        ) { readings, clock ->
+            // Re-read the clock on a Room emission, even between minute ticks. A fixed SQL
+            // upper bound of "now" would hide entries made after opening the screen.
+            val now = clock.instant()
+            val snapshot = Clock.fixed(now, zone)
+            fun today(owner: String, timestamp: Instant) = owner == memberId && timestamp >= start && timestamp <= now
+            TodayMeasurements(
+                today = MeasurementReadings(
+                    bp = readings.bp.filter { today(it.memberId, it.timestamp) },
+                    glucose = readings.glucose.filter { today(it.memberId, it.timestamp) },
+                    weight = readings.weight.filter { today(it.memberId, it.timestamp) },
+                ),
+                week = ReadingType.entries.associateWith { type ->
+                    val rule = MeasurementCoverageRule(memberId, type, week)
+                    val matching = when (type) {
+                        ReadingType.Bp -> MeasurementReadings(bp = readings.bp)
+                        ReadingType.Glucose -> MeasurementReadings(glucose = readings.glucose)
+                        ReadingType.Weight -> MeasurementReadings(weight = readings.weight)
+                    }
+                    MeasurementCoverageEngine.evaluate(rule, matching, snapshot).summary
+                },
+            )
+        }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class TodayViewModel(
-    private val repo: BpRepository = ServiceLocator.bpRepository,
-    private val currentMember: CurrentMemberStore = ServiceLocator.currentMemberStore,
+    private val coverage: MeasurementCoverageRepository = ServiceLocator.measurementCoverageRepository,
+    currentMember: CurrentMemberStore = ServiceLocator.currentMemberStore,
     private val modelStatus: ModelLoadStatus = ServiceLocator.modelLoadStatus,
     private val members: MemberRepository = ServiceLocator.memberRepository,
     private val settings: UserSettingsRepository = ServiceLocator.userSettings,
-    private val glucose: GlucoseRepository = ServiceLocator.glucoseRepository,
-    private val weight: WeightRepository = ServiceLocator.weightRepository,
     private val medications: MedicationRepository = ServiceLocator.medicationRepository,
     private val coach: CoachRepository = ServiceLocator.coachRepository,
-    private val zone: ZoneId = ZoneId.systemDefault(),
+    clocks: Flow<Clock> = calendarTicks(),
 ) : ViewModel() {
+    private val whileVisible = SharingStarted.WhileSubscribed(replayExpirationMillis = 0)
+    private val ticks = clocks.shareIn(viewModelScope, whileVisible, replay = 1)
 
-    // The selected member's own guideline (roadmap §3-1); falls back to the
-    // owner's settings guideline if the member row can't be resolved.
-    private val guidelineFlow = currentMember.flow.flatMapLatest { id ->
-        settings.flow.map { user ->
-            runCatching { members.findById(UUID.fromString(id)) }.getOrNull()?.guideline
-                ?: user.guideline
+    // Switch the entire collection together. No card for the new member can be
+    // combined with a previous member's readings, medication rows or guideline.
+    val state: StateFlow<TodayUiState> = combine(currentMember.flow, ticks) { id, clock ->
+        TodayWindow(id, LocalDate.now(clock), clock.zone)
+    }.distinctUntilChanged().flatMapLatest { window ->
+        val memberId = window.memberId
+        val dayStartMs = window.start.toEpochMilli()
+        val doses = combine(
+            medications.observeForMember(memberId),
+            medications.observeSchedulesForMember(memberId),
+            coach.observeDosesForDay(dayStartMs),
+        ) { meds, schedules, recorded ->
+            deriveTodayDoses(meds, schedules, recorded, window.date, dayStartMs) to meds.isNotEmpty()
         }
-    }
-
-    // Wall-clock day ticker (round-1 fix #1). Room's observeRange re-emits on
-    // table changes but with the *fixed* from/to args it was first called with —
-    // it does NOT re-evaluate the calendar boundary. So when the Today screen
-    // stays continuously subscribed across midnight, a window pinned to member
-    // emissions would freeze on yesterday (stale title; a 00:30 reading falls
-    // outside the frozen `to=now` and vanishes). Driving the window off this tick
-    // — which re-emits whenever the system-tz day rolls over (and, defensively,
-    // at least once a minute) — makes `today`, `todayStart`, and `to=now`
-    // re-derive on the day change while subscribed, without changing the
-    // member-scoped / today-scoped semantics. distinctUntilChanged collapses the
-    // sub-minute polls so we only restart the downstream queries on an actual
-    // date change.
-    private val dayTicker: Flow<LocalDate> = flow {
-        while (true) {
-            val today = LocalDate.now(zone)
-            emit(today)
-            // Sleep until the next system-tz midnight, capped at one minute so a
-            // device clock/time-zone jump is picked up promptly too.
-            val nextMidnight = today.plusDays(1).atStartOfDay(zone).toInstant()
-            val untilMidnightMs = Duration.between(Instant.now(), nextMidnight).toMillis()
-            delay(untilMidnightMs.coerceIn(1L, 60_000L))
+        val loading = TodayUiState(memberId = memberId, today = window.date)
+        combine(
+            window.measurements(coverage, ticks).flowOn(Dispatchers.Default),
+            modelStatus.phase,
+            members.observeActive(),
+            settings.flow,
+            doses,
+        ) { measurements, phase, active, user, (todayMeds, hasMedications) ->
+            val member = active.firstOrNull { it.id.toString() == memberId } ?: return@combine loading
+            val rows = measurements.today
+            val latestWeight = rows.weight.lastOrNull()
+            loading.copy(
+                week = measurements.week,
+                todayBp = rows.bp,
+                todayGlucose = rows.glucose,
+                todayMeds = todayMeds,
+                hasMedications = hasMedications,
+                latestWeight = latestWeight,
+                weightCount = rows.weight.size,
+                weightBmi = latestWeight?.let { WeightGuideline.bmi(it.valueKg, member.heightCm) },
+                modelPhase = phase,
+                guideline = member.guideline,
+                glucoseUnit = GlucoseUnit.fromRaw(user.glucoseUnit),
+                userName = user.userNickname,
+                isLoading = false,
+            )
         }
-    }.distinctUntilChanged()
-
-    // System-tz start-of-day for the given calendar date (the BETWEEN lower bound).
-    private fun dayStart(date: LocalDate): Instant = date.atStartOfDay(zone).toInstant()
-
-    // Selected member's BP readings for today (member-scoped via flatMapLatest,
-    // exactly like the old card). The day ticker re-keys the inner observeRange so
-    // the window follows the calendar day even while subscribed across midnight.
-    // observeRange returns timestamp-ASC.
-    private val todayBpFlow = combine(currentMember.flow, dayTicker) { id, date -> id to date }
-        .flatMapLatest { (id, date) ->
-            repo.observeRange(id, dayStart(date), Instant.now())
-        }
-
-    // Selected member's glucose readings for today, paired with the user's unit
-    // preference so the card renders mg/dL or mmol/L without a separate combine
-    // source. Follows the same member selection (and day ticker) as the BP section.
-    private val todayGlucoseFlow = combine(
-        combine(currentMember.flow, dayTicker) { id, date -> id to date }
-            .flatMapLatest { (id, date) ->
-                glucose.observeRange(id, dayStart(date), Instant.now())
-            },
-        settings.flow.map { GlucoseUnit.fromRaw(it.glucoseUnit) },
-    ) { readings, unit -> readings to unit }
-
-    // Today's weight: latest weigh-in of the current day, today's count, and BMI
-    // from the member profile height. The Today/home card is today-scoped like BP
-    // and glucose (owner: home shows only today's data — older weigh-ins live in
-    // 數據 → 紀錄), so this uses the same member × dayTicker → observeRange idiom as
-    // todayBpFlow/todayGlucoseFlow. `latest` = today's most-recent weigh-in (null
-    // when none today → empty card); `count` = today's weigh-ins (drives "今天 N 筆").
-    private val latestWeightFlow =
-        combine(currentMember.flow, dayTicker) { id, date -> id to date }
-            .flatMapLatest { (id, date) ->
-                weight.observeRange(id, dayStart(date), Instant.now()).map { readings ->
-                    val reading = readings.maxByOrNull { it.timestamp }
-                    val heightCm = runCatching { members.findById(UUID.fromString(id)) }
-                        .getOrNull()?.heightCm
-                    val bmi = reading?.let { WeightGuideline.bmi(it.valueKg, heightCm) }
-                    WeightSummary(
-                        latest = reading,
-                        bmi = bmi,
-                        count = readings.size,
-                    )
-                }
-            }
-
-    // Selected member's medications for today: meds + schedules + recorded doses,
-    // flattened to the list of doses planned for today's day-of-week (each tagged
-    // taken/not). Follows member selection + the day ticker like the BP/glucose
-    // sections so it re-derives across midnight. Pairs the derived list with a
-    // "has any medication at all" flag so the card can tell the first-run empty
-    // state apart from "nothing due today".
-    private val todayMedsFlow: Flow<Pair<List<TodayMedDose>, Boolean>> =
-        combine(currentMember.flow, dayTicker) { id, date -> id to date }
-            .flatMapLatest { (id, date) ->
-                val dayStartMs = dayStart(date).toEpochMilli()
-                combine(
-                    medications.observeForMember(id),
-                    medications.observeSchedulesForMember(id),
-                    coach.observeDosesForDay(dayStartMs),
-                ) { meds, schedules, doses ->
-                    deriveTodayDoses(meds, schedules, doses, date, dayStartMs) to meds.isNotEmpty()
-                }
-            }
-
-    // The user's preferred form of address for the greeting ("早安, <暱稱>"); blank
-    // = no name (greeting stays "早安"). distinctUntilChanged so unrelated settings
-    // edits don't restart the downstream combine.
-    private val nicknameFlow = settings.flow.map { it.userNickname }.distinctUntilChanged()
-
-    // The guideline, weight summary, and greeting nickname are all profile-derived;
-    // folding them into one source keeps the outer state combine at five typed args
-    // (Kotlin's combine only has typed overloads up to arity five — a sixth flow
-    // would force the type-erased vararg form).
-    private val profileFlow = combine(
-        guidelineFlow,
-        latestWeightFlow,
-        nicknameFlow,
-    ) { guideline, weight, nickname -> Triple(guideline, weight, nickname) }
-
-    // The glucose and medication sections are both member+day-scoped; folding
-    // them into one source keeps the outer state combine at five typed args
-    // (Kotlin's combine only has typed overloads up to arity five — a sixth flow
-    // would force the type-erased vararg form). Mirrors the profileFlow fold.
-    private val secondaryFlow = combine(
-        todayGlucoseFlow,
-        todayMedsFlow,
-    ) { (glucoseReadings, glucoseUnit), (todayMeds, hasMedications) ->
-        SecondaryToday(glucoseReadings, glucoseUnit, todayMeds, hasMedications)
-    }
-
-    val state: StateFlow<TodayUiState> = combine(
-        todayBpFlow,
-        modelStatus.phase,
-        profileFlow,
-        secondaryFlow,
-        dayTicker,
-    ) { bp, phase, (guideline, weight, userName), secondary, today ->
-        TodayUiState(
-            todayBp = bp,
-            todayGlucose = secondary.glucoseReadings,
-            todayMeds = secondary.todayMeds,
-            hasMedications = secondary.hasMedications,
-            latestWeight = weight.latest,
-            weightCount = weight.count,
-            weightBmi = weight.bmi,
-            today = today,
-            modelPhase = phase,
-            guideline = guideline,
-            glucoseUnit = secondary.glucoseUnit,
-            userName = userName,
-            isLoading = false,
-        )
-    }
+            .onStart { emit(loading) }
+            .catch { emit(loading.copy(isLoading = false, error = true)) }
+    }.buffer(0)
         .catch { emit(TodayUiState(isLoading = false, error = true)) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayUiState())
+        .stateIn(viewModelScope, whileVisible, TodayUiState())
 
     /**
      * Mark today's [dose] as taken / not-taken from the Today card. Writes the

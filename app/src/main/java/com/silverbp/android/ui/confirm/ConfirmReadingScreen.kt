@@ -24,8 +24,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,7 +37,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,6 +62,7 @@ import com.silverbp.android.core.Member
 import com.silverbp.android.core.PartOfDay
 import com.silverbp.android.core.Posture
 import com.silverbp.android.core.Source
+import com.silverbp.android.ui.components.CalendarDatePicker
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.HeroCard
 import com.silverbp.android.ui.components.HeroForeground
@@ -92,8 +90,9 @@ fun ConfirmReadingScreen(
     onSaved: () -> Unit,
     onCancel: () -> Unit,
     vm: ConfirmReadingViewModel = viewModel(),
+    backfill: MeasurementBackfill? = null,
 ) {
-    LaunchedEffect(readingIdArg) { vm.initWith(readingIdArg) }
+    LaunchedEffect(readingIdArg, backfill) { vm.initWith(readingIdArg, backfill) }
     val draft by vm.draft.collectAsStateWithLifecycle()
     val saving by vm.saving.collectAsStateWithLifecycle()
     val saveError by vm.saveError.collectAsStateWithLifecycle()
@@ -474,28 +473,10 @@ private fun TimestampRow(
     }
 
     if (showDate) {
-        val state = rememberDatePickerState(
-            initialSelectedDateMillis = timestamp.toEpochMilli(),
-        )
-        DatePickerDialog(
-            onDismissRequest = { showDate = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    val ms = state.selectedDateMillis
-                    if (ms != null) {
-                        pendingDate = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
-                        showDate = false
-                        showTime = true
-                    } else {
-                        showDate = false
-                    }
-                }) { Text(stringResource(R.string.confirm)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDate = false }) { Text(stringResource(R.string.cancel)) }
-            },
-        ) {
-            DatePicker(state = state)
+        CalendarDatePicker(timestamp.atZone(zone).toLocalDate(), onDismiss = { showDate = false }) {
+            pendingDate = it
+            showDate = false
+            showTime = true
         }
     }
 

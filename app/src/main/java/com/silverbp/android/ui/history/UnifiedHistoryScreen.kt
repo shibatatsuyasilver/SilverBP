@@ -2,6 +2,7 @@ package com.silverbp.android.ui.history
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.MonitorWeight
@@ -64,6 +66,7 @@ import com.silverbp.android.core.GlucoseUnit
 import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.core.WeightReading
 import com.silverbp.android.core.WeightUnit
+import com.silverbp.android.core.search.ReadingType
 import com.silverbp.android.ui.components.categoryLabel
 import com.silverbp.android.ui.components.classify
 import com.silverbp.android.ui.components.colorFor
@@ -87,6 +90,7 @@ fun UnifiedHistoryScreen(
     onEditWeight: (String) -> Unit,
     snackbarHostState: SnackbarHostState,
     selectedMemberId: String,
+    onOpenCalendar: (ReadingType, LocalDate?) -> Unit,
     modifier: Modifier = Modifier,
     vm: UnifiedHistoryViewModel = viewModel(),
     listState: LazyListState = rememberLazyListState(),
@@ -116,7 +120,9 @@ fun UnifiedHistoryScreen(
         verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
     ) {
         item(key = "search") {
-            ReadingSearchBar(state, keyword, vm.search, focusSearch, onSearchFocused)
+            ReadingSearchBar(state, keyword, vm.search, focusSearch, onSearchFocused) {
+                onOpenCalendar(state.criteria.types.singleOrNull() ?: ReadingType.Bp, null)
+            }
         }
         when {
             state.isLoading -> item {
@@ -153,6 +159,14 @@ fun UnifiedHistoryScreen(
                 val group = state.grouped[groupIdx]
                 CombinedDaySectionCard(
                     group = group,
+                    onOpenDay = {
+                        val type = when {
+                            group.bpReadings.isNotEmpty() -> ReadingType.Bp
+                            group.glucoseReadings.isNotEmpty() -> ReadingType.Glucose
+                            else -> ReadingType.Weight
+                        }
+                        onOpenCalendar(type, group.date)
+                    },
                     guideline = state.guideline,
                     glucoseUnit = state.glucoseUnit,
                     weightFilterUnit = weightFilterUnit,
@@ -319,6 +333,7 @@ fun UnifiedHistoryFilterAction(vm: UnifiedHistoryViewModel) {
 @Composable
 private fun CombinedDaySectionCard(
     group: CombinedDayGroup,
+    onOpenDay: () -> Unit,
     guideline: HypertensionGuideline,
     glucoseUnit: GlucoseUnit,
     weightFilterUnit: WeightUnit?,
@@ -345,7 +360,7 @@ private fun CombinedDaySectionCard(
     val unitLabel = glucoseUnitLabel(glucoseUnit)
 
     Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
-        DaySectionHeader(title = dateLabel, count = totalCount)
+        DaySectionHeader(title = dateLabel, count = totalCount, onOpenDay = onOpenDay)
 
         // Blood-pressure rows (each its own surface card, matching iOS).
         group.bpReadings.forEach { reading ->
@@ -386,10 +401,13 @@ private fun CombinedDaySectionCard(
 
 /** Day-group header: relative/absolute day title on the left, "N 筆" count on the right. */
 @Composable
-private fun DaySectionHeader(title: String, count: Int) {
+private fun DaySectionHeader(title: String, count: Int, onOpenDay: () -> Unit) {
+    val action = stringResource(R.string.calendar_open_day)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = AppSpacing.touchTarget)
+            .clickable(role = Role.Button, onClickLabel = action, onClick = onOpenDay)
             .padding(start = AppSpacing.tight, top = AppSpacing.tight, bottom = AppSpacing.tight),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -404,6 +422,8 @@ private fun DaySectionHeader(title: String, count: Int) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Spacer(Modifier.size(AppSpacing.itemGap))
+        Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -429,7 +449,7 @@ private fun TimelineRecordRow(
     details: String? = null,
     note: String? = null,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -544,13 +564,13 @@ private fun TimelineRecordRow(
 }
 
 @Composable
-private fun BpReadingRow(
+internal fun BpReadingRow(
     reading: BpReading,
     showDetails: Boolean,
     showNote: Boolean,
     guideline: HypertensionGuideline,
     onClick: () -> Unit,
-    onLongClick: () -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
 ) {
     val cat = classify(reading.systolic, reading.diastolic, guideline)
     val color = colorFor(cat)
@@ -584,13 +604,13 @@ private fun BpReadingRow(
 }
 
 @Composable
-private fun GlucoseReadingRow(
+internal fun GlucoseReadingRow(
     reading: GlucoseReading,
     showNote: Boolean,
     unit: GlucoseUnit,
     unitLabel: String,
     onClick: () -> Unit,
-    onLongClick: () -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
 ) {
     val classifier = remember { GlucoseClassifier() }
     val cat = classifier.classify(reading.valueMgdl, reading.measureContext)
@@ -616,12 +636,12 @@ private fun GlucoseReadingRow(
 }
 
 @Composable
-private fun WeightReadingRow(
+internal fun WeightReadingRow(
     reading: WeightReading,
     unit: WeightUnit,
     showNote: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
 ) {
     // Weight rows show no BMI band (owner decision): BMI needs the member's height
     // and the standalone weight history never showed it either — just value + time.

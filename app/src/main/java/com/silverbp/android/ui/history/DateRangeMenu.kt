@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -17,7 +15,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,10 +27,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import com.silverbp.android.R
 import com.silverbp.android.core.time.HealthDateRange
+import com.silverbp.android.ui.components.CalendarDatePicker
 import com.silverbp.android.ui.theme.AppSpacing
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
@@ -147,7 +143,7 @@ internal fun HistoryFilterMenu(
 }
 
 @Composable
-private fun CustomDateRangeDialog(
+internal fun CustomDateRangeDialog(
     current: HealthDateRange.Custom?,
     onDismiss: () -> Unit,
     onApply: (HealthDateRange.Custom) -> Unit,
@@ -183,31 +179,12 @@ private fun CustomDateRangeDialog(
     )
 
     editingStart?.let { isStart ->
-        // Material encodes a selected calendar date as UTC midnight, regardless of
-        // device zone. Conversion to local query bounds happens only in window().
-        val initial = if (isStart) start else end
-        val picker = rememberDatePickerState(
-            initialSelectedDateMillis = initial.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-        )
-        DatePickerDialog(
-            onDismissRequest = { editingStart = null },
-            confirmButton = {
-                TextButton(
-                    enabled = picker.selectedDateMillis != null,
-                    onClick = {
-                        picker.selectedDateMillis?.let {
-                            val picked = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
-                            if (isStart) start = picked else end = picked
-                            editingStart = null
-                        }
-                    },
-                ) { Text(stringResource(R.string.confirm)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingStart = null }) { Text(stringResource(R.string.cancel)) }
-            },
-        ) {
-            DatePicker(state = picker, modifier = Modifier.verticalScroll(rememberScrollState()))
+        CalendarDatePicker(
+            initial = if (isStart) start else end,
+            onDismiss = { editingStart = null },
+        ) { picked ->
+            if (isStart) start = picked else end = picked
+            editingStart = null
         }
     }
 }

@@ -69,6 +69,7 @@ internal fun ReadingSearchBar(
     search: UnifiedHistorySearch,
     focusRequested: Boolean,
     onFocused: () -> Unit,
+    onCalendar: () -> Unit,
 ) {
     val focus = LocalFocusManager.current
     val requester = remember { FocusRequester() }
@@ -156,6 +157,10 @@ internal fun ReadingSearchBar(
                     )
                 }
             }
+            TextButton(
+                modifier = Modifier.heightIn(min = AppSpacing.touchTarget),
+                onClick = onCalendar,
+            ) { Text(stringResource(R.string.calendar_entry)) }
             if (filters > 0) {
                 TextButton(
                     modifier = Modifier.heightIn(min = AppSpacing.touchTarget),

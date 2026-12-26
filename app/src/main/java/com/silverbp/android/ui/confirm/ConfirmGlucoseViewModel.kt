@@ -155,7 +155,7 @@ class ConfirmGlucoseViewModel(
      * Idempotent and M5-aware: if the handle already holds a surviving draft (the
      * process was recreated), restore that instead of re-reading the nav arg.
      */
-    fun initWith(arg: String?) {
+    fun initWith(arg: String?, backfill: MeasurementBackfill? = null) {
         if (initialized) return
         initialized = true
 
@@ -167,14 +167,19 @@ class ConfirmGlucoseViewModel(
         }
 
         viewModelScope.launch {
-            val selectedMemberId = currentMember.current()
             when {
                 arg == null || arg == "new" -> {
-                    setDraft(GlucoseDraft(timestamp = Instant.now(), memberId = selectedMemberId))
+                    setDraft(
+                        GlucoseDraft(
+                            timestamp = backfill?.timestamp() ?: Instant.now(),
+                            memberId = backfill?.memberId ?: currentMember.current(),
+                        ),
+                    )
                     editingId = null
                     savedState.remove<String>(KEY_EDITING_ID)
                 }
                 arg == "draft" -> {
+                    val selectedMemberId = currentMember.current()
                     val taken = GlucoseCaptureSessionHolder.take()
                     val base = taken ?: GlucoseDraft(timestamp = Instant.now(), source = GlucoseSource.Camera)
                     setDraft(if (base.memberId.isBlank()) base.copy(memberId = selectedMemberId) else base)

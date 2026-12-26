@@ -3,6 +3,7 @@ package com.silverbp.android.core.time
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -25,5 +26,14 @@ fun localDayFlow(): Flow<LocalDate> = flow {
         emit(today)
         val tomorrow = today.plusDays(1).atStartOfDay(zone).toInstant()
         delay((tomorrow.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(1L))
+    }
+}
+
+/** Follow slot deadlines, midnight and zone changes while the calendar is visible. */
+internal fun calendarTicks() = flow {
+    while (true) {
+        val clock = Clock.systemDefaultZone()
+        emit(clock)
+        delay(60_000L - Math.floorMod(clock.millis(), 60_000L))
     }
 }

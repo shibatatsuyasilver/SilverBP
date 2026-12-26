@@ -24,8 +24,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -37,7 +35,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +61,7 @@ import com.silverbp.android.core.WeightSource
 import com.silverbp.android.core.WeightUnit
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.ui.components.AppTopBar
+import com.silverbp.android.ui.components.CalendarDatePicker
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.SegmentedControl
 import com.silverbp.android.ui.components.StandardCard
@@ -101,6 +99,7 @@ fun ConfirmWeightScreen(
     readingIdArg: String?,
     onSaved: () -> Unit,
     onCancel: () -> Unit,
+    backfill: MeasurementBackfill? = null,
 ) {
     val repo = remember { ServiceLocator.weightRepository }
     val scope = rememberCoroutineScope()
@@ -125,9 +124,8 @@ fun ConfirmWeightScreen(
     // Initialise: edit an existing row, else a blank draft for the current member
     // with the user's preferred display unit. Guarded so recomposition doesn't
     // re-load over edits in flight.
-    LaunchedEffect(readingIdArg) {
+    LaunchedEffect(readingIdArg, backfill) {
         if (loaded) return@LaunchedEffect
-        loaded = true
         val preferredUnit = WeightUnit.fromRaw(ServiceLocator.userSettings.flow.first().weightUnit)
         // Camera/OCR hand-off: consume the staged scale-photo draft (value + unit
         // + photo) instead of opening blank. Falls back to a blank manual draft if
@@ -154,6 +152,7 @@ fun ConfirmWeightScreen(
                 )
             }
             editingId = null
+            loaded = true
             return@LaunchedEffect
         }
         val id = readingIdArg?.let { runCatching { UUID.fromString(it) }.getOrNull() }
@@ -168,12 +167,13 @@ fun ConfirmWeightScreen(
         } else {
             loadNotFound = false
             draft = WeightDraftUi(
-                timestamp = Instant.now(),
+                timestamp = backfill?.timestamp() ?: Instant.now(),
                 displayUnit = preferredUnit,
-                memberId = ServiceLocator.currentMemberStore.current(),
+                memberId = backfill?.memberId ?: ServiceLocator.currentMemberStore.current(),
             )
             editingId = null
         }
+        loaded = true
     }
 
     if (loadNotFound) {
@@ -654,26 +654,10 @@ private fun TimestampRow(
     }
 
     if (showDate) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = timestamp.toEpochMilli())
-        DatePickerDialog(
-            onDismissRequest = { showDate = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    val ms = state.selectedDateMillis
-                    if (ms != null) {
-                        pendingDate = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
-                        showDate = false
-                        showTime = true
-                    } else {
-                        showDate = false
-                    }
-                }) { Text(stringResource(R.string.confirm)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDate = false }) { Text(stringResource(R.string.cancel)) }
-            },
-        ) {
-            DatePicker(state = state)
+        CalendarDatePicker(timestamp.atZone(zone).toLocalDate(), onDismiss = { showDate = false }) {
+            pendingDate = it
+            showDate = false
+            showTime = true
         }
     }
 
