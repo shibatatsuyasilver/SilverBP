@@ -2,11 +2,13 @@ package com.silverbp.android.coach
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import com.silverbp.android.training.AdjustmentKind
+import com.silverbp.android.training.TrainingSafety
 
 /**
  * Phase progression for non-first weeks, via the pure companion seams
  * [CoachEngine.exerciseAdherenceRatio] + [CoachEngine.phaseFor] that
- * `derivePhase` delegates to (same approach as [CoachEngineGoalProfileTest]).
+ * [CoachEngine.generateWeeklyPlan] consumes the deterministic decision.
  *
  * Regression context: Diet/Sleep/Medication `coach_task` rows never get
  * `completedAt` set (their rings derive from logged rows), so computing
@@ -49,40 +51,19 @@ class CoachEnginePhaseTest {
         assertEquals(0f, CoachEngine.exerciseAdherenceRatio(rows), delta)
     }
 
-    // --- phaseFor thresholds (<0.5 DeRamp, <0.8 Hold, ≥0.8 + 2 plans Ramp) ---
-
-    @Test
-    fun `fully adherent week ramps after two plans`() {
-        val ratio = CoachEngine.exerciseAdherenceRatio(weekRows(exerciseDone = 5))
-        assertEquals(Phase.Ramp, CoachEngine.phaseFor(ratio, priorPlanCount = 2, mostRecentPhase = Phase.Baseline))
+    @Test fun `ramping requires policy evidence a baseline and no restrictions`() {
+        assertEquals(Phase.Ramp, CoachEngine.phaseFor(AdjustmentKind.PROGRESS, TrainingSafety.Allow, true))
+        assertEquals(Phase.Baseline, CoachEngine.phaseFor(AdjustmentKind.PROGRESS, TrainingSafety.Allow, false))
+        for (safety in TrainingSafety.entries - TrainingSafety.Allow) {
+            assertEquals(Phase.Hold, CoachEngine.phaseFor(AdjustmentKind.PROGRESS, safety, true))
+        }
     }
 
-    @Test
-    fun `fully adherent first week holds (needs two plans to ramp)`() {
-        val ratio = CoachEngine.exerciseAdherenceRatio(weekRows(exerciseDone = 5))
-        assertEquals(Phase.Hold, CoachEngine.phaseFor(ratio, priorPlanCount = 1, mostRecentPhase = Phase.Baseline))
-    }
-
-    @Test
-    fun `fully adherent week stays Hold when the last phase was Hold`() {
-        assertEquals(Phase.Hold, CoachEngine.phaseFor(1f, priorPlanCount = 2, mostRecentPhase = Phase.Hold))
-    }
-
-    @Test
-    fun `partial adherence holds`() {
-        val ratio = CoachEngine.exerciseAdherenceRatio(weekRows(exerciseDone = 3))
-        assertEquals(Phase.Hold, CoachEngine.phaseFor(ratio, priorPlanCount = 2, mostRecentPhase = Phase.Baseline))
-    }
-
-    @Test
-    fun `low adherence de-ramps`() {
-        val ratio = CoachEngine.exerciseAdherenceRatio(weekRows(exerciseDone = 2))
-        assertEquals(Phase.DeRamp, CoachEngine.phaseFor(ratio, priorPlanCount = 2, mostRecentPhase = Phase.Baseline))
-    }
-
-    @Test
-    fun `threshold boundaries - exactly half holds, exactly point-eight ramps`() {
-        assertEquals(Phase.Hold, CoachEngine.phaseFor(0.5f, priorPlanCount = 2, mostRecentPhase = Phase.Baseline))
-        assertEquals(Phase.Ramp, CoachEngine.phaseFor(0.8f, priorPlanCount = 2, mostRecentPhase = Phase.Baseline))
+    @Test fun `only the deterministic policy can authorize volume changes`() {
+        assertEquals(Phase.Hold, CoachEngine.phaseFor(null, TrainingSafety.Allow, true))
+        assertEquals(Phase.Hold, CoachEngine.phaseFor(AdjustmentKind.MAINTAIN, TrainingSafety.Allow, true))
+        for (decision in listOf(AdjustmentKind.DELOAD, AdjustmentKind.RESTART)) {
+            assertEquals(Phase.DeRamp, CoachEngine.phaseFor(decision, TrainingSafety.Allow, true))
+        }
     }
 }

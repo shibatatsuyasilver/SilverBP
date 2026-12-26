@@ -67,9 +67,7 @@ object ExerciseNotification {
     // Distinct request codes so FLAG_UPDATE_CURRENT updates the right slot.
     private const val RC_OPEN = 1
     private const val RC_PAUSE = 2
-    private const val RC_RESUME = 3
     private const val RC_STOP = 4
-    private const val RC_IDLE_CONTINUE = 5
     private const val RC_IDLE_STOP_REVIEW = 6
 
     private const val BIG_PICTURE_MAX_WIDTH_PX = 1024
@@ -129,8 +127,7 @@ object ExerciseNotification {
      * Lives on its own channel + id so it co-exists with the ongoing
      * foreground notification (which keeps showing live stats). Two actions:
      *
-     *  - "Keep going" → broadcasts [LocationTrackingService.ACTION_IDLE_CONTINUE],
-     *    which restarts the idle countdown without changing runState.
+     *  - "Check before resuming" opens the paused session for a fresh safety check.
      *  - "Finish & save" → routes through [stopAndReviewPendingIntent] → the
      *    same MainActivity deep-link as the foreground Stop action.
      */
@@ -170,8 +167,8 @@ object ExerciseNotification {
             .setContentIntent(openSessionPendingIntent(ctx))
             .addAction(
                 android.R.drawable.ic_media_play,
-                ctx.getString(R.string.exercise_notification_idle_action_continue),
-                servicePi(ctx, LocationTrackingService.ACTION_IDLE_CONTINUE, RC_IDLE_CONTINUE),
+                ctx.getString(R.string.training_resume_check),
+                openSessionPendingIntent(ctx),
             )
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
@@ -472,8 +469,8 @@ object ExerciseNotification {
         // structure stays stable across runState transitions — flipping a
         // button in/out makes OEM Live-Update surfaces (OriginOS Atomic
         // Island, etc.) treat the notification as a major restructure and
-        // drop it from the island. Tapping the "wrong" one is a no-op
-        // because LiveStore's pause()/resume() only fire on matching state.
+        // drop it from the island. Resume opens the foreground session where
+        // the user must pass the same live safety check as a manual resume.
         if (live == null) return
         builder.addAction(
             android.R.drawable.ic_media_pause,
@@ -482,8 +479,8 @@ object ExerciseNotification {
         )
         builder.addAction(
             android.R.drawable.ic_media_play,
-            ctx.getString(R.string.exercise_notification_action_resume),
-            servicePi(ctx, LocationTrackingService.ACTION_RESUME, RC_RESUME),
+            ctx.getString(R.string.training_resume_check),
+            openSessionPendingIntent(ctx),
         )
     }
 

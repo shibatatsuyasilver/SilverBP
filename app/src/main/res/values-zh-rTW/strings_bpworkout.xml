@@ -5,7 +5,6 @@
     <string name="bpworkout_gate_caution_title">運動前提醒</string>
     <string name="bpworkout_gate_measure">先量血壓</string>
     <string name="bpworkout_gate_start">開始</string>
-    <string name="bpworkout_gate_start_anyway">仍要開始</string>
     <string name="bpworkout_gate_cancel">取消</string>
 
     <!-- Workout capture, summaries and pairing sheet -->

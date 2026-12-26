@@ -48,6 +48,12 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         GlucoseReadingEntity::class,
         WeightLogEntity::class,
         CareGrantEntity::class,
+        TrainingProfileEntity::class,
+        TrainingFeedbackEntity::class,
+        TrainingWeekEntity::class,
+        TrainingTaskDetailEntity::class,
+        TrainingTaskSessionEntity::class,
+        TrainingCheckinEntity::class,
     ],
     version = SilverBpDatabase.VERSION,
     exportSchema = true,
@@ -87,9 +93,10 @@ abstract class SilverBpDatabase : RoomDatabase() {
     abstract fun glucoseDao(): GlucoseDao
     abstract fun weightDao(): WeightDao
     abstract fun careGrantDao(): CareGrantDao
+    abstract fun trainingDao(): TrainingDao
 
     companion object {
-        const val VERSION = 27
+        const val VERSION = 28
         const val DB_NAME = "silverbp.db"
         private const val TAG = "SilverBpDatabase"
 
@@ -1309,5 +1316,5 @@ internal val ALL_MIGRATIONS = arrayOf(
     MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17,
     MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21,
     MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26,
-    MIGRATION_26_27,
+    MIGRATION_26_27, MIGRATION_27_28,
 )

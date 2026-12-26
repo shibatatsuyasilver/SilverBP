@@ -48,11 +48,13 @@ import com.silverbp.android.exercise.ActivityKind
 import com.silverbp.android.exercise.ExerciseMath
 import com.silverbp.android.exercise.ExerciseSession
 import com.silverbp.android.exercise.RoutePoint
+import com.silverbp.android.exercise.trainingMillis
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.exercise.components.StatsCard
 import com.silverbp.android.ui.theme.AppSpacing
 import com.silverbp.android.ui.theme.PillShape
+import com.silverbp.android.ui.training.FeedbackCard
 
 @Composable
 fun ExerciseSummaryScreen(
@@ -62,6 +64,7 @@ fun ExerciseSummaryScreen(
     vm: ExerciseSummaryViewModel = viewModel(),
 ) {
     val saving by vm.saving.collectAsStateWithLifecycle()
+    val saveFailed by vm.saveFailed.collectAsStateWithLifecycle()
     BackHandler(enabled = saving) { /* Finish the workout and its pairings together. */ }
     val session = vm.session
     val points = vm.points
@@ -104,7 +107,7 @@ fun ExerciseSummaryScreen(
         StatsCard(
             distance = ExerciseMath.formatDistance(session.distanceMeters),
             distanceLabel = stringResource(R.string.exercise_distance),
-            duration = ExerciseMath.formatDuration(session.activeDurationMillis),
+            duration = ExerciseMath.formatDuration(session.trainingMillis),
             durationLabel = stringResource(R.string.exercise_duration),
             pace = ExerciseMath.formatPace(session.averagePaceSecPerKm),
             paceLabel = stringResource(R.string.exercise_avg_pace),
@@ -122,6 +125,9 @@ fun ExerciseSummaryScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+
+        FeedbackCard(vm.feedback, saving)
+        if (saveFailed) Text(stringResource(R.string.training_save_error), color = MaterialTheme.colorScheme.error)
 
         vm.pairing?.let { WorkoutBpSummaryCard(it, onMeasureBp, saving) }
 

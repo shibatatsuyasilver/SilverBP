@@ -36,17 +36,19 @@ import com.silverbp.android.exercise.ActivityKind
 import com.silverbp.android.ui.coach.components.ModuleCard
 import com.silverbp.android.ui.coach.components.NarrationBlock
 import com.silverbp.android.ui.coach.components.TodayTaskCard
-import com.silverbp.android.ui.coach.components.WeeklyProgressCard
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressiveSecondaryButton
 import com.silverbp.android.ui.components.StandardCard
+import com.silverbp.android.training.TrainingSafety
 import com.silverbp.android.ui.exercise.WorkoutBpGateDialog
+import com.silverbp.android.ui.exercise.WorkoutSafetyBanner
 import com.silverbp.android.ui.exercise.rememberExercisePermissionState
 import com.silverbp.android.ui.theme.AppSpacing
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CoachScreen(
+    onTraining: () -> Unit = {},
     onOpenWeeklyReport: () -> Unit = {},
     onOpenWeeklyPlan: () -> Unit = {},
     onOpenLogDiet: () -> Unit = {},
@@ -57,17 +59,17 @@ fun CoachScreen(
     vm: CoachViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val safety by vm.safety.collectAsStateWithLifecycle()
 
     val (_, requestPerm) = rememberExercisePermissionState()
     var showGate by rememberSaveable { mutableStateOf(false) }
     if (showGate) {
         WorkoutBpGateDialog(
-            onProceed = { preId ->
+            activity = ActivityKind.Walking,
+            onProceed = { clearance, preId ->
                 showGate = false
-                requestPerm {
-                    ServiceLocator.exerciseController.start(ActivityKind.Walking, preId)
-                    onStartExercise()
-                }
+                ServiceLocator.exerciseController.start(clearance, preId)
+                onStartExercise()
             },
             onMeasure = onMeasureBp,
             onDismiss = { showGate = false },
@@ -99,6 +101,8 @@ fun CoachScreen(
             }
             is CoachUiState.Ready -> ReadyContent(
                 state = s,
+                safety = safety,
+                onMeasureBp = onMeasureBp,
                 feedback = {
                     NarrationBlock(
                         controller = vm.feedback,
@@ -106,7 +110,8 @@ fun CoachScreen(
                         canGenerate = !s.todayTask.safetyHold,
                     )
                 },
-                onStartExercise = { showGate = true },
+                onStartExercise = { requestPerm { showGate = true } },
+                onTraining = onTraining,
                 onOpenWeeklyReport = onOpenWeeklyReport,
                 onOpenWeeklyPlan = onOpenWeeklyPlan,
                 onOpenLogDiet = onOpenLogDiet,
@@ -123,8 +128,11 @@ fun CoachScreen(
 @Composable
 private fun ReadyContent(
     state: CoachUiState.Ready,
+    safety: TrainingSafety,
+    onMeasureBp: () -> Unit,
     feedback: @Composable () -> Unit,
     onStartExercise: () -> Unit,
+    onTraining: () -> Unit,
     onOpenWeeklyReport: () -> Unit,
     onOpenWeeklyPlan: () -> Unit,
     onOpenLogDiet: () -> Unit,
@@ -139,8 +147,20 @@ private fun ReadyContent(
         verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
     ) {
         // Today's primary task / safety-hold alert lives at the top of the tab.
-        TodayTaskCard(task = state.todayTask, onStartExercise = onStartExercise)
-        feedback()
+        WorkoutSafetyBanner(safety, onMeasureBp)
+        if (safety == TrainingSafety.Allow) {
+            TodayTaskCard(task = state.todayTask, onStartExercise = onStartExercise)
+        } else if (safety.canStart(ActivityKind.Walking) && !state.todayTask.safetyHold &&
+            !state.todayTask.completed && !state.todayTask.isRestDay
+        ) {
+            ExpressiveSecondaryButton(
+                text = stringResource(R.string.training_gate_light),
+                onClick = onStartExercise,
+                fillWidth = true,
+            )
+        }
+        com.silverbp.android.ui.training.TrainingLink(onTraining)
+        if (safety == TrainingSafety.Allow && !state.todayTask.safetyHold) feedback()
 
         // Switch to one column before scaled labels would crowd the goal rings.
         val config = LocalConfiguration.current
@@ -175,8 +195,6 @@ private fun ReadyContent(
                 }
             }
         }
-
-        WeeklyProgressCard(state = state.weeklyProgress)
 
         // 本週計畫 / 報告 grouped into one card-surface action block so the two
         // weekly entry points read as a cohesive unit with generous touch targets.

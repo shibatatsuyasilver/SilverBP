@@ -46,6 +46,7 @@ import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ReadingStatus
 import com.silverbp.android.ui.components.ReadingStatusLabel
 import com.silverbp.android.ui.components.StandardCard
+import com.silverbp.android.ui.exercise.WorkoutSafetyBanner
 import com.silverbp.android.ui.exercise.colorForModule
 import com.silverbp.android.ui.theme.AppSpacing
 import com.silverbp.android.ui.theme.PillShape
@@ -59,6 +60,7 @@ fun CoachWeeklyPlanScreen(
     vm: CoachViewModel = viewModel(),
 ) {
     val plan by vm.weeklyPlan.collectAsStateWithLifecycle()
+    val safety by vm.safety.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -93,9 +95,14 @@ fun CoachWeeklyPlanScreen(
                 .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
+            WorkoutSafetyBanner(safety)
             p.days.forEach { day ->
+                // Never surface cached, actionable prescriptions after a new flag.
+                val visible = day.tasks.filter {
+                    safety.canProgress || it.moduleKey != ModuleKey.Exercise || it.completed || it.skipped
+                }
                 DayCard(
-                    day = day,
+                    day = day.copy(tasks = visible),
                     isToday = p.todayIndex == day.dayOffset,
                     onMove = { taskId, target -> vm.moveTask(taskId, target) },
                     onSkip = { taskId, skipped -> vm.setSkipped(taskId, skipped) },

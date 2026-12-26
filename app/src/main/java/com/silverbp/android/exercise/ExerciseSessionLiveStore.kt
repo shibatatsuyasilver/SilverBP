@@ -55,6 +55,12 @@ data class SessionLive(
     val endedAt: Instant? = null,
 )
 
+/** Long or ambiguous pauses must resume through the visible safety gate. */
+internal fun SessionLive.needsManualResume(now: Long): Boolean {
+    val since = pausedSinceMillis ?: return true
+    return now < since || now - since >= ExerciseSessionLiveStore.IDLE_REMINDER_THRESHOLD_MS
+}
+
 /**
  * A hard failure that aborted an in-progress session. Sealed so the UI can
  * map each case to a specific, localized message.
@@ -197,6 +203,10 @@ class ExerciseSessionLiveStore(
         val moving = speed != null && speed >= MOVING_SPEED_MPS
         val nextLastMovement = if (moving) nowMs else cur.lastMovementAtMillis
 
+        if (cur.runState == RunState.AutoPaused && moving && cur.needsManualResume(wallClockNowMs)) {
+            _flow.value = cur.copy(runState = RunState.Paused)
+            return
+        }
         val nextRunState = when {
             cur.runState == RunState.AutoPaused && moving -> RunState.Running
             cur.runState == RunState.Running &&

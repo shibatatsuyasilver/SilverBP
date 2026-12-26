@@ -69,12 +69,15 @@ fun StrengthLibrarySection(
     val exerciseId = pendingStart ?: return
     if (live == null) {
         WorkoutBpGateDialog(
-            onProceed = { preId ->
+            onProceed = { _, preId ->
                 pendingStart = null
                 scope.launch {
                     val item = ServiceLocator.exerciseLibraryRepository.observeAll().first()
                         .firstOrNull { it.id == exerciseId } ?: return@launch
-                    if (store.start(item, preBpReadingId = preId)) onStartStrengthSession()
+                    // Catalog loading may suspend long enough for a new measurement.
+                    if (!ServiceLocator.workoutStartCoordinator.current().canStart(null)) {
+                        pendingStart = exerciseId
+                    } else if (store.start(item, preBpReadingId = preId)) onStartStrengthSession()
                 }
             },
             onMeasure = onMeasureBp,

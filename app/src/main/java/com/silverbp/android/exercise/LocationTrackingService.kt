@@ -21,10 +21,10 @@ import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.silverbp.android.di.ServiceLocator
+import com.silverbp.android.training.TrainingSafety
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.time.Instant
 
 /**
  * Foreground service that keeps GPS + step counter active while the app is
@@ -41,7 +41,26 @@ class LocationTrackingService : LifecycleService() {
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
             val loc = result.lastLocation ?: return
-            liveStore.appendPoint(loc)
+            val session = liveStore.flow.value ?: return
+            if (session.runState != RunState.AutoPaused || !loc.hasSpeed() ||
+                loc.speed < ExerciseSessionLiveStore.MOVING_SPEED_MPS
+            ) {
+                liveStore.appendPoint(loc)
+                return
+            }
+            // GPS movement is also a resume. A long pause requires explicit
+            // confirmation. Short automatic pauses still need a fresh BP check.
+            lifecycleScope.launch {
+                val safety = ServiceLocator.workoutStartCoordinator.current()
+                val current = liveStore.flow.value ?: return@launch
+                if (current.id != session.id || current.runState != RunState.AutoPaused) return@launch
+                if (safety != TrainingSafety.Allow || current.needsManualResume(System.currentTimeMillis())) {
+                    liveStore.pause()
+                    liveStore.persist()
+                } else {
+                    liveStore.appendPoint(loc)
+                }
+            }
         }
     }
 
@@ -62,8 +81,7 @@ class LocationTrackingService : LifecycleService() {
      * One-shot guard so we don't keep re-posting the heads-up reminder on
      * every 1 s tick once the user has crossed the idle threshold. Cleared
      * when runState transitions out of Paused/AutoPaused (the loop's else
-     * branch) or when the user explicitly taps "Keep going"
-     * ([ACTION_IDLE_CONTINUE]).
+     * branch) or when acknowledging an old, pre-F12 notification.
      */
     @Volatile private var idleReminderShown = false
 
@@ -78,43 +96,25 @@ class LocationTrackingService : LifecycleService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         when (intent?.action) {
-            ACTION_START -> {
-                val kindRaw = intent.getStringExtra(EXTRA_KIND) ?: ActivityKind.Walking.raw
-                val kind = ActivityKind.fromRaw(kindRaw)
-                if (!trackingStarted) {
-                    liveStore.start(
-                        kind, Instant.now(), stepBaseline = null,
-                        preBpReadingId = intent.getStringExtra(EXTRA_PRE_BP),
-                    )
-                    beginTracking()
-                }
-            }
-            ACTION_RESTORE -> {
-                // liveStore already holds the checkpoint-recovered (Paused)
-                // session; re-attach GPS/steps without creating a new session.
-                // Finished 檢查點(只等摘要頁儲存)不會由 Controller 啟動本服務;
-                // 萬一仍收到,無事可追蹤(也不得要求位置權限),直接停止。
+            ACTION_ATTACH -> {
+                // This service never creates a session from Intent extras. Old
+                // notifications and process restarts cannot manufacture clearance.
                 val live = liveStore.flow.value
-                if (!trackingStarted && live != null) {
-                    when {
-                        live.runState == RunState.Finished -> stopSelf()
-                        hasFineLocation() -> {
-                            beginTracking()
-                            liveStore.persist()
-                        }
-                        else -> {
-                            // 位置權限在背景被撤銷:對齊 ACTION_START 的處理,surface
-                            // 錯誤讓 session 畫面顯示原因(而非靜默 stopSelf 留下空白
-                            // 地圖/彈回首頁)。setError 也會清掉半還原的 live 狀態。
-                            liveStore.setError(LiveError.LocationPermissionRevoked)
-                            stopSelf()
-                        }
+                if (live == null || live.runState == RunState.Finished) {
+                    stopSelf()
+                } else if (!trackingStarted) {
+                    if (hasFineLocation()) {
+                        if (beginTracking()) liveStore.persist()
+                    } else {
+                        liveStore.setError(LiveError.LocationPermissionRevoked)
+                        stopSelf()
                     }
                 }
             }
             ACTION_PAUSE -> { liveStore.pause(); liveStore.persist() }
-            ACTION_RESUME -> { liveStore.resume(); liveStore.persist() }
             ACTION_IDLE_CONTINUE -> {
+                // Acknowledging the reminder must never re-enable automatic resume.
+                if (liveStore.flow.value?.runState == RunState.AutoPaused) liveStore.pause()
                 liveStore.acknowledgeIdleReminder()
                 runCatching {
                     NotificationManagerCompat.from(this)
@@ -301,20 +301,15 @@ class LocationTrackingService : LifecycleService() {
     }
 
     companion object {
-        const val ACTION_START = "com.silverbp.android.exercise.START"
-        /** Re-attach tracking to a session already restored into the LiveStore. */
-        const val ACTION_RESTORE = "com.silverbp.android.exercise.RESTORE"
+        const val ACTION_ATTACH = "com.silverbp.android.exercise.ATTACH"
         const val ACTION_PAUSE = "com.silverbp.android.exercise.PAUSE"
-        const val ACTION_RESUME = "com.silverbp.android.exercise.RESUME"
         const val ACTION_STOP = "com.silverbp.android.exercise.STOP"
         /**
-         * User tapped "Keep going" on the idle-reminder heads-up notification:
+         * Backward compatibility for pre-F12 pending idle-reminder notifications:
          * restart the 10 min countdown without changing runState. Session
          * stays Paused/AutoPaused; the next reminder won't fire for another
          * [ExerciseSessionLiveStore.IDLE_REMINDER_THRESHOLD_MS].
          */
         const val ACTION_IDLE_CONTINUE = "com.silverbp.android.exercise.IDLE_CONTINUE"
-        const val EXTRA_KIND = "extra_kind"
-        const val EXTRA_PRE_BP = "extra_pre_bp"
     }
 }

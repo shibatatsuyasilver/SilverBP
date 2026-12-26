@@ -164,7 +164,7 @@ fun TemplateListScreen(
 
     if (startId != null || repeat) {
         WorkoutBpGateDialog(
-            onProceed = { preId ->
+            onProceed = { _, preId ->
                 val id = startId
                 startId = null
                 repeat = false

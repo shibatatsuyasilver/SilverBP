@@ -40,7 +40,7 @@ class Migration26To27Test {
             db.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
         }
         val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), SilverBpDatabase::class.java, name)
-            .build()
+            .addMigrations(*ALL_MIGRATIONS).build()
         try {
             val templates = db.workoutTemplateDao()
             val workouts = db.strengthWorkoutDao()

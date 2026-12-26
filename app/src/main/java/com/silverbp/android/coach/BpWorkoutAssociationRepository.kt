@@ -24,6 +24,11 @@ class BpWorkoutAssociationRepository(
     /** All links with a local workout, including legacy rows the user may need to unlink. */
     fun observeForExistingWorkouts(): Flow<List<BpWorkoutAssociationEntity>> = dao.observeForExistingWorkouts()
 
+    /** Keep the safety read bounded to the selected history and below SQLite's bind limit. */
+    suspend fun postReadingIds(ids: List<String>): Set<String> =
+        ids.chunked(500).flatMap { dao.forReadingsWithWorkout(it) }
+            .filter { it.contextType == "post" }.mapTo(mutableSetOf()) { it.bpReadingId }
+
     fun observeForSession(sessionId: String): Flow<List<BpWorkoutAssociationEntity>> =
         dao.observeForSession(sessionId)
 

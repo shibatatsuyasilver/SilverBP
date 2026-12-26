@@ -110,3 +110,15 @@ data class RoutePoint(
     val altitude: Double? = null,
     val speedMps: Float? = null,
 )
+
+/** Only the tracker's running time (or console time) counts. Never infer it from elapsed time. */
+val ExerciseSession.trainingMillis: Long
+    get() = activeDurationMillis.takeIf {
+        it > 0 && it <= endedAt.toEpochMilli() - startedAt.toEpochMilli()
+    } ?: 0L
+
+/** Shared by task credit and volume analysis. An imported workout may have multiple local revisions. */
+internal fun List<ExerciseSession>.uniqueTrainingSessions(): List<ExerciseSession> =
+    sortedWith(compareByDescending<ExerciseSession> { it.updatedAt }.thenBy { it.id })
+        .distinctBy { it.id }
+        .distinctBy { it.hcRecordId?.takeIf(String::isNotBlank) ?: it.id }

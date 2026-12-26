@@ -2,14 +2,10 @@ package com.silverbp.android.coach
 
 import com.silverbp.android.R
 import com.silverbp.android.chat.chatOptional
-import com.silverbp.android.core.BpReading
-import com.silverbp.android.core.BpRepository
+import com.silverbp.android.training.TrainingSafety
 import com.silverbp.android.di.ServiceLocator
-import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import java.time.Clock
-import java.time.temporal.ChronoUnit
 
 /**
  * Live, per-page generator for the Coach tab's "今日任務" headline.
@@ -26,8 +22,7 @@ import java.time.temporal.ChronoUnit
  */
 class TodayExerciseTaskGenerator(
     private val narrator: CoachNarrator,
-    private val bp: BpRepository? = null,
-    private val clock: Clock = Clock.systemDefaultZone(),
+    private val safety: suspend () -> TrainingSafety,
     // Lazy so the seam stays Context-free in tests: only the BP-gate path
     // resolves it, and only at runtime (when ServiceLocator is initialised).
     private val measureHint: () -> String = {
@@ -36,18 +31,9 @@ class TodayExerciseTaskGenerator(
 ) {
 
     suspend fun generate(baseTask: CoachTask): TodayTaskOverlay {
-        // BP-aware "measure first" hint, shown whenever recent BP does not clear
-        // the workout gate (not ALLOW). Takes precedence over the LLM subtitle so
-        // the safety nudge is never paraphrased away. Null = no hint.
-        val bpHint = bpGateHint()
-
-        if (baseTask.safetyHold || baseTask.module != LifestyleModule.Exercise) {
-            return TodayTaskOverlay(
-                title = baseTask.title,
-                subtitle = bpHint,
-                isLlmGenerated = false,
-            )
-        }
+        val gate = chatOptional { safety() } ?: TrainingSafety.MeasureFirst
+        if (gate != TrainingSafety.Allow) return fallback(baseTask, measureHint())
+        if (baseTask.safetyHold || baseTask.module != LifestyleModule.Exercise) return fallback(baseTask)
 
         // The title is automatic and has no approval UI. The narrator only
         // permits its exercise-only preview when per-send review is off.
@@ -55,32 +41,16 @@ class TodayExerciseTaskGenerator(
             val sb = StringBuilder()
             narrator.dailyTask(baseTask, titleOnly = true).narrate().collect { sb.append(it) }
             sb.toString()
-        } ?: return fallback(baseTask, bpHint)
+        } ?: return fallback(baseTask)
 
-        val parsed = parseJson(raw) ?: return fallback(baseTask, bpHint)
-        val title = parsed.title.trim().takeIf { it.isNotEmpty() } ?: return fallback(baseTask, bpHint)
-        val subtitle = bpHint ?: parsed.subtitle?.trim()?.takeIf { it.isNotEmpty() }
+        val parsed = parseJson(raw) ?: return fallback(baseTask)
+        val title = parsed.title.trim().takeIf { it.isNotEmpty() } ?: return fallback(baseTask)
+        val subtitle = parsed.subtitle?.trim()?.takeIf { it.isNotEmpty() }
         return TodayTaskOverlay(
             title = title,
             subtitle = subtitle,
             isLlmGenerated = true,
         )
-    }
-
-    /**
-     * "先量血壓再開始" when the last 24 h of BP do not clear the workout gate
-     * (any verdict other than [WorkoutBpGate.Allow], which includes missing
-     * data). Returns null when BP is unavailable or the gate is ALLOW.
-     */
-    private suspend fun bpGateHint(): String? {
-        val repo = bp ?: return null
-        val now = clock.instant()
-        // Workout gate is owner-only in Phase 1 (exercise isn't member-scoped).
-        val recent: List<BpReading> = chatOptional {
-            repo.observeRange(repo.ownerId(), now.minus(24, ChronoUnit.HOURS), now).first()
-        } ?: return null
-        return if (CoachEngine.shouldAllowWorkout(recent, now) is WorkoutBpGate.Allow) null
-        else measureHint()
     }
 
     private fun fallback(baseTask: CoachTask, bpHint: String? = null): TodayTaskOverlay = TodayTaskOverlay(

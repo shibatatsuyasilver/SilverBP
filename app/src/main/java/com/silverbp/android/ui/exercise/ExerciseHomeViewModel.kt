@@ -4,7 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.silverbp.android.coach.CoachRepository
 import com.silverbp.android.coach.CoachTask
-import com.silverbp.android.coach.LifestyleModule
+import com.silverbp.android.coach.cardioCredits
+import com.silverbp.android.coach.exerciseForDay
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.exercise.ActivityKind
 import com.silverbp.android.exercise.ExerciseController
@@ -12,6 +13,8 @@ import com.silverbp.android.exercise.ExerciseRepository
 import com.silverbp.android.exercise.ExerciseSession
 import com.silverbp.android.exercise.HealthConnectExerciseBridge
 import com.silverbp.android.exercise.SessionLive
+import com.silverbp.android.exercise.trainingMillis
+import com.silverbp.android.exercise.uniqueTrainingSessions
 import com.silverbp.android.strength.StrengthWorkoutRepository
 import com.silverbp.android.strength.StrengthWorkoutSession
 import kotlinx.coroutines.Dispatchers
@@ -88,7 +91,8 @@ class ExerciseHomeViewModel(
         val (plan, strengthSessions) = hubExtras
         val now = Instant.now()
         val cutoff = range.days?.let { now.minus(it, ChronoUnit.DAYS) }
-        val filtered = if (cutoff == null) all else all.filter { it.startedAt.isAfter(cutoff) }
+        val filtered = (if (cutoff == null) all else all.filter { it.startedAt.isAfter(cutoff) })
+            .uniqueTrainingSessions()
 
         val zone = ZoneId.systemDefault()
         val rangeStartDate = if (range.days != null) {
@@ -124,22 +128,17 @@ class ExerciseHomeViewModel(
         val kindCounts = filtered.groupBy { it.kind }.mapValues { it.value.size }
 
         val totalDistance = filtered.sumOf { it.distanceMeters }
-        val totalDuration = filtered.sumOf { it.activeDurationMillis }
+        val totalDuration = filtered.sumOf { it.trainingMillis }
 
         val weekSteps = hcWeekSteps ?: run {
             val weekCutoff = now.minus(7, ChronoUnit.DAYS)
             all.filter { it.startedAt.isAfter(weekCutoff) }.sumOf { it.stepCount ?: 0 }
         }
 
-        // Today's exercise task: the Exercise-module task whose dayOffset matches
-        // today relative to the plan's local-zone week start. Null on rest days.
-        val todayTask = plan?.let { p ->
-            val weekStart = Instant.ofEpochMilli(p.weekStartMillis).atZone(zone).toLocalDate()
-            val todayOffset = (LocalDate.now(zone).toEpochDay() - weekStart.toEpochDay())
-                .toInt().coerceIn(0, 6)
-            p.tasks.firstOrNull {
-                it.module == LifestyleModule.Exercise && it.dayOffset == todayOffset
-            }
+        val todayTask = plan?.let {
+            val today = now.atZone(zone).toLocalDate()
+            val sessions = all.filter { it.startedAt.atZone(zone).toLocalDate() == today }
+            it.exerciseForDay(today, zone, it.cardioCredits(sessions, today, zone))
         }
 
         ExerciseHomeUiState(

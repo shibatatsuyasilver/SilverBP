@@ -83,7 +83,7 @@ class Migration24To25Test {
         assertEquals(encrypted, DbCipherMigration.looksEncrypted(context.getDatabasePath(name)))
 
         val db = Room.databaseBuilder(context, SilverBpDatabase::class.java, name)
-            .openHelperFactory(factory).addMigrations(MIGRATION_25_26, MIGRATION_26_27).build()
+            .openHelperFactory(factory).addMigrations(*ALL_MIGRATIONS).build()
         try {
             val dao = db.bpDao()
             for (id in ids) {

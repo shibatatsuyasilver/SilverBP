@@ -4,6 +4,10 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.silverbp.android.coach.CoachGoal
+import com.silverbp.android.coach.CoachRepository
+import com.silverbp.android.coach.CoachTask
+import com.silverbp.android.coach.LifestyleModule
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -67,6 +71,33 @@ class CoachPlanDaoTest {
     @Test fun plan_is_not_current_before_its_week_starts() = runBlocking {
         dao.insertPlan(plan("p1", weekStartMillis))
         assertNull(dao.currentPlan(weekStartMillis - 1))
+    }
+
+    @Test fun deferred_exercise_rows_preserve_lifestyle_tasks_and_update_goal_once() = runBlocking {
+        val repo = CoachRepository(
+            dao, db.sleepDao(), db.dietDao(), db.medicationDoseDao(),
+            db.medicationScheduleDao(), db.medicationDao(),
+        )
+        val existing = CoachTask(
+            planId = "plan", dayOffset = 1, module = LifestyleModule.Diet,
+            title = "Diet", movedDayOffset = 2, skipped = true,
+        )
+        val held = plan("plan", weekStartMillis).toDomain(emptyList()).copy(
+            goals = listOf(CoachGoal(LifestyleModule.Exercise, 0.0, "min", "walk")),
+            tasks = listOf(existing),
+        )
+        repo.savePlan(held)
+        val deferred = listOf(3, 5).map {
+            CoachTask(
+                planId = "plan", dayOffset = it, module = LifestyleModule.Exercise,
+                title = "Walk", targetValue = 10.0, targetUnit = "min",
+            )
+        }
+        repo.appendExerciseTasks(held, deferred)
+        repo.appendExerciseTasks(held, deferred.map { it.copy(id = "second-" + it.id, targetValue = 30.0) })
+        val saved = requireNotNull(repo.currentPlan(weekStartMillis))
+        assertEquals(20.0, saved.goals.single().targetValue, 0.0)
+        assertEquals(listOf(existing) + deferred, saved.tasks)
     }
 
     @Test fun current_week_plan_wins_over_last_weeks() = runBlocking {

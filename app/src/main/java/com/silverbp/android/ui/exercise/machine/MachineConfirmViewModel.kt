@@ -10,6 +10,7 @@ import com.silverbp.android.exercise.ExerciseSession
 import com.silverbp.android.exercise.ExerciseSource
 import com.silverbp.android.recognition.ExtractedMachineWorkout
 import com.silverbp.android.recognition.MachineMetric
+import com.silverbp.android.ui.training.FeedbackDraft
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -93,12 +94,17 @@ class MachineConfirmViewModel(
     private val _state = MutableStateFlow(MachineConfirmUiState())
     val state: StateFlow<MachineConfirmUiState> = _state.asStateFlow()
 
+    val feedback = FeedbackDraft("cardio")
+    private val _saveFailed = MutableStateFlow(false)
+    val saveFailed = _saveFailed.asStateFlow()
     private val _saving = MutableStateFlow(false)
     val saving: StateFlow<Boolean> = _saving.asStateFlow()
 
     /** Raw OCR JSON kept verbatim for the saved row (transparency / future use). */
     private var rawMetricsJson: String? = null
     private var initialized = false
+    private val sessionId = java.util.UUID.randomUUID()
+    private val endedAt = Instant.now()
 
     fun init() {
         if (initialized) return
@@ -125,10 +131,20 @@ class MachineConfirmViewModel(
         if (!s.isValid) return
         _saving.value = true
         viewModelScope.launch {
-            repo.upsert(s.toSession(rawMetricsJson), points = emptyList())
-            // exercise_session has no photo column — the JPEG serves no purpose post-save.
-            s.photoFilename?.let { MachinePhotoStore.delete(appContext, it) }
-            _saving.value = false
+            _saveFailed.value = false
+            try {
+                repo.upsert(s.toSession(rawMetricsJson), points = emptyList())
+                feedback.saveFor(sessionId.toString())
+                // exercise_session has no photo column — the JPEG serves no purpose post-save.
+                s.photoFilename?.let { MachinePhotoStore.delete(appContext, it) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _saveFailed.value = true
+                return@launch
+            } finally {
+                _saving.value = false
+            }
             onSaved()
         }
     }
@@ -177,11 +193,11 @@ class MachineConfirmViewModel(
         } else {
             null
         }
-        val now = Instant.now()
         return ExerciseSession(
+            id = sessionId,
             kind = kind,
-            startedAt = now.minusMillis(durationMs),
-            endedAt = now,
+            startedAt = endedAt.minusMillis(durationMs),
+            endedAt = endedAt,
             activeDurationMillis = durationMs,
             distanceMeters = distanceMeters,
             stepCount = stepsVal,

@@ -11,6 +11,8 @@ import com.silverbp.android.coach.BpWorkoutAssociationRepository
 import com.silverbp.android.coach.CoachEngine
 import com.silverbp.android.coach.CoachNarrator
 import com.silverbp.android.coach.CoachRepository
+import com.silverbp.android.training.TrainingRepository
+import com.silverbp.android.training.TrainingAnalytics
 import com.silverbp.android.coach.MedicationHistoryRepository
 import com.silverbp.android.coach.MedicationReminderScheduler
 import com.silverbp.android.coach.MedicationRepository
@@ -382,6 +384,14 @@ object ServiceLocator {
         )
     }
 
+    val trainingRepository: TrainingRepository by SilverBpDatabase.generationLazy {
+        TrainingRepository(database, { memberRepository.ownerId() }, { userSettings.flow.first() })
+    }
+
+    val trainingAnalytics: TrainingAnalytics by SilverBpDatabase.generationLazy {
+        TrainingAnalytics(trainingRepository, workoutStartCoordinator)
+    }
+
     val coachRepository: CoachRepository by SilverBpDatabase.generationLazy {
         CoachRepository(
             plans = database.coachPlanDao(),
@@ -436,6 +446,12 @@ object ServiceLocator {
         )
     }
 
+    val workoutStartCoordinator by SilverBpDatabase.generationLazy {
+        com.silverbp.android.training.WorkoutStartCoordinator(
+            bpRepository, bpWorkoutAssociationRepository, trainingRepository,
+        )
+    }
+
     val coachEngine: CoachEngine by SilverBpDatabase.generationLazy {
         CoachEngine(
             bp = bpRepository,
@@ -450,7 +466,7 @@ object ServiceLocator {
     val todayExerciseTaskGenerator: TodayExerciseTaskGenerator by SilverBpDatabase.generationLazy {
         TodayExerciseTaskGenerator(
             narrator = coachNarrator,
-            bp = bpRepository,
+            safety = workoutStartCoordinator::current,
         )
     }
 

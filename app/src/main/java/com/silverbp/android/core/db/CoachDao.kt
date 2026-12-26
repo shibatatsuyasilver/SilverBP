@@ -63,36 +63,52 @@ interface CoachPlanDao {
         insertTasks(tasks)
     }
 
+    /**
+     * A safety hold may leave the plan without exercise rows. A concurrent sync
+     * or worker may have filled them in since the initial check. Recheck inside
+     * the transaction and upsert the header to preserve existing lifestyle rows.
+     */
+    @Transaction
+    suspend fun appendExerciseTasks(updated: CoachPlanEntity, tasks: List<CoachTaskEntity>): Boolean {
+        val current = findPlanById(updated.id) ?: return false
+        if (current.generatedAt != updated.generatedAt || current.weekStart != updated.weekStart) return false
+        if (tasksForPlan(updated.id).any { it.moduleRaw == "ex" }) return false
+        require(tasks.isNotEmpty() && tasks.all { it.planId == updated.id && it.moduleRaw == "ex" })
+        mergePlan(current.copy(goalsJson = updated.goalsJson, hlcUpdatedAt = updated.hlcUpdatedAt))
+        insertTasks(tasks)
+        return true
+    }
+
     @Query(
         "SELECT * FROM coach_plan " +
             "WHERE weekStart <= :nowMillis AND :nowMillis < weekStart + $PLAN_WEEK_MILLIS " +
-            "ORDER BY weekStart DESC LIMIT 1"
+            "ORDER BY weekStart DESC, generatedAt DESC, id DESC LIMIT 1"
     )
     fun observeCurrentPlan(nowMillis: Long): Flow<CoachPlanEntity?>
 
     @Query(
         "SELECT * FROM coach_plan " +
             "WHERE weekStart <= :nowMillis AND :nowMillis < weekStart + $PLAN_WEEK_MILLIS " +
-            "ORDER BY weekStart DESC LIMIT 1"
+            "ORDER BY weekStart DESC, generatedAt DESC, id DESC LIMIT 1"
     )
     suspend fun currentPlan(nowMillis: Long): CoachPlanEntity?
 
-    @Query("SELECT * FROM coach_plan ORDER BY weekStart DESC LIMIT :limit")
+    @Query("SELECT * FROM coach_plan ORDER BY weekStart DESC, generatedAt DESC, id DESC LIMIT :limit")
     suspend fun recentPlans(limit: Int): List<CoachPlanEntity>
 
-    @Query("SELECT * FROM coach_task WHERE planId = :planId ORDER BY dayOffset ASC")
+    @Query("SELECT * FROM coach_task WHERE planId = :planId ORDER BY COALESCE(movedDayOffset, dayOffset), dayOffset, id")
     fun observeTasksForPlan(planId: String): Flow<List<CoachTaskEntity>>
 
-    @Query("SELECT * FROM coach_task WHERE planId = :planId ORDER BY dayOffset ASC")
+    @Query("SELECT * FROM coach_task WHERE planId = :planId ORDER BY COALESCE(movedDayOffset, dayOffset), dayOffset, id")
     suspend fun tasksForPlan(planId: String): List<CoachTaskEntity>
 
     @Query("UPDATE coach_task SET completedAt = :ts WHERE id = :id")
     suspend fun setCompleted(id: String, ts: Long?)
 
-    @Query("UPDATE coach_task SET movedDayOffset = :newDay WHERE id = :id")
+    @Query("UPDATE coach_task SET movedDayOffset = :newDay, completedAt = NULL WHERE id = :id")
     suspend fun moveTask(id: String, newDay: Int?)
 
-    @Query("UPDATE coach_task SET skipped = :skipped WHERE id = :id")
+    @Query("UPDATE coach_task SET skipped = :skipped, completedAt = NULL WHERE id = :id")
     suspend fun markSkipped(id: String, skipped: Boolean)
 
     @Query(
@@ -101,7 +117,8 @@ interface CoachPlanDao {
                COUNT(*) AS total,
                SUM(CASE WHEN completedAt IS NOT NULL THEN 1 ELSE 0 END) AS done
           FROM coach_task
-         WHERE planId = :planId
+         WHERE planId = :planId AND skipped = 0 AND safetyHold = 0
+           AND COALESCE(movedDayOffset, dayOffset) BETWEEN 0 AND 6
          GROUP BY moduleRaw
         """
     )

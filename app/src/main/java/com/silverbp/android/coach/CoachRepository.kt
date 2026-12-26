@@ -65,6 +65,23 @@ class CoachRepository(
         plans.insertPlanWithTasks(planEntity, taskEntities)
     }
 
+    internal suspend fun appendExerciseTasks(plan: CoachPlan, tasks: List<CoachTask>): CoachPlan {
+        if (tasks.isEmpty()) return plan
+        val minutes = tasks.sumOf { it.targetValue ?: 0.0 }
+        val updated = plan.copy(
+            goals = plan.goals.map {
+                if (it.module == LifestyleModule.Exercise) it.copy(targetValue = minutes) else it
+            },
+            tasks = plan.tasks + tasks,
+        )
+        val hlc = localSync?.nextHlc() ?: "0"
+        val applied = plans.appendExerciseTasks(
+            updated.toPlanEntity().copy(hlcUpdatedAt = hlc),
+            tasks.map { it.toTaskEntity().copy(hlcUpdatedAt = hlc) },
+        )
+        return if (applied) updated else plan
+    }
+
     suspend fun currentPlan(nowMillis: Long): CoachPlan? {
         val plan = plans.currentPlan(nowMillis) ?: return null
         val tasks = plans.tasksForPlan(plan.id)
@@ -99,11 +116,12 @@ class CoachRepository(
 
     /** Move a task to a different day-of-week. Pass null to clear the override. */
     suspend fun moveTask(taskId: String, newDayOffset: Int?) {
+        require(newDayOffset == null || newDayOffset in 0..6)
         plans.moveTask(taskId, newDayOffset)
         localSync?.stamp(SyncEntityType.COACH_TASK, taskId)
     }
 
-    /** Mark a task skipped/un-skipped. Skipped tasks stay in the adherence denominator. */
+    /** Mark a task skipped/un-skipped. Skipped tasks are excluded from the adherence denominator. */
     suspend fun markSkipped(taskId: String, skipped: Boolean) {
         plans.markSkipped(taskId, skipped)
         localSync?.stamp(SyncEntityType.COACH_TASK, taskId)

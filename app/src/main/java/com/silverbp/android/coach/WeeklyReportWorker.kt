@@ -28,8 +28,7 @@ class WeeklyReportWorker(
         return runCatching {
             // Generate and persist next week's plan so Coach screen has data
             // when the user taps the notification.
-            val plan = ServiceLocator.coachEngine.generateWeeklyPlan()
-            ServiceLocator.coachRepository.savePlan(plan)
+            ServiceLocator.coachEngine.ensureCurrentPlan()
             CoachNotifier.postWeeklyReport(applicationContext)
             Result.success()
         }.getOrElse { t ->

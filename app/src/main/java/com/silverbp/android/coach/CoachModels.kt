@@ -38,9 +38,9 @@ enum class TaskIntensity(val raw: String) {
  * Phase the coaching engine is in for a given week. Drives volume modulation
  * across consecutive plans:
  *  - Baseline: first plan ever (cap weekly volume, keep intensity Light)
- *  - Ramp: bump volume +10–15%
+ *  - Ramp: bounded increase from the training policy
  *  - Hold: same volume as last week
- *  - DeRamp: drop volume −30% after a low-adherence week
+ *  - DeRamp: ease back after fatigue or a break
  */
 enum class Phase(val raw: String) {
     Baseline("baseline"),

@@ -13,6 +13,7 @@ import com.silverbp.android.strength.StrengthWorkoutRepository
 import com.silverbp.android.strength.TemplateAdherenceCalculator
 import com.silverbp.android.ui.exercise.WorkoutBpDraft
 import com.silverbp.android.ui.exercise.observeWorkoutBpEngine
+import com.silverbp.android.ui.training.FeedbackDraft
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +35,7 @@ class WorkoutSummaryViewModel(
     /** Finished live workout snapshot, or null if nothing to summarise. */
     val live: StrengthWorkoutLive? = liveStore.flow.value?.takeIf { it.endedAtMillis != null }
 
+    val feedback = FeedbackDraft("strength", live?.difficulty)
     private val finished = live?.finishedSession()
     val adherence = finished?.let(TemplateAdherenceCalculator::calculate)
 
@@ -52,11 +54,11 @@ class WorkoutSummaryViewModel(
         )
     }
 
-    fun selectDifficulty(difficulty: DifficultyFeedback) {
+    fun selectDifficulty(difficulty: DifficultyFeedback?) {
         if (!_saving.value && live?.id == liveStore.flow.value?.id) liveStore.setDifficulty(difficulty)
     }
 
-    fun save(difficulty: DifficultyFeedback, onDone: () -> Unit) {
+    fun save(difficulty: DifficultyFeedback?, onDone: () -> Unit) {
         val draft = finished ?: return onDone()
         if (draft.id != liveStore.flow.value?.id || !_saving.compareAndSet(false, true)) return
         _saveFailed.value = false
@@ -64,6 +66,7 @@ class WorkoutSummaryViewModel(
         viewModelScope.launch {
             try {
                 repo.upsert(draft.copy(difficulty = difficulty))
+                feedback.saveFor(draft.id)
                 pairing?.persist(assocRepo)
                 liveStore.clear()
             } catch (e: CancellationException) {

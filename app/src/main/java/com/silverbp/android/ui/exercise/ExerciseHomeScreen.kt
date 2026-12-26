@@ -111,6 +111,7 @@ fun ExerciseHomeScreen(
     onOpenSummary: () -> Unit,
     onMeasureBp: () -> Unit = {},
     onOpenBpInsights: () -> Unit = {},
+    onTraining: () -> Unit = {},
     vm: ExerciseHomeViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -176,6 +177,7 @@ fun ExerciseHomeScreen(
 
                 when (HubSection.entries[section]) {
                     HubSection.Plan -> PlanSection(
+                        onTraining = onTraining,
                         state = state,
                         vm = vm,
                         onStartSession = onStartSession,
@@ -258,6 +260,7 @@ private fun RecoverSessionCard(
 
 @Composable
 private fun PlanSection(
+    onTraining: () -> Unit,
     state: ExerciseHomeUiState,
     vm: ExerciseHomeViewModel,
     onOpenTemplates: () -> Unit,
@@ -269,6 +272,7 @@ private fun PlanSection(
     onOpenBpInsights: () -> Unit,
 ) {
     val (perm, requestPerm) = rememberExercisePermissionState()
+    val safety = rememberTrainingSafety()
     val achievementState by ServiceLocator.achievementStore.state.collectAsStateWithLifecycle()
     val settings by ServiceLocator.userSettings.flow
         .collectAsStateWithLifecycle(initialValue = UserSettings())
@@ -276,12 +280,11 @@ private fun PlanSection(
     var showGate by rememberSaveable { mutableStateOf(false) }
     if (showGate) {
         WorkoutBpGateDialog(
-            onProceed = { preId ->
+            activity = selectedKind,
+            onProceed = { clearance, preId ->
                 showGate = false
-                requestPerm {
-                    ServiceLocator.exerciseController.start(selectedKind, preId)
-                    onStartSession()
-                }
+                ServiceLocator.exerciseController.start(clearance, preId)
+                onStartSession()
             },
             onMeasure = onMeasureBp,
             onDismiss = { showGate = false },
@@ -295,6 +298,7 @@ private fun PlanSection(
             .padding(AppSpacing.tabContentPadding),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
     ) {
+        WorkoutSafetyBanner(safety, onMeasureBp)
         StrengthEntry(onOpenTemplates, onStartStrengthSession, onMeasureBp)
         StandardCard(
             title = stringResource(R.string.hub_start_exercise),
@@ -306,15 +310,17 @@ private fun PlanSection(
                 text = stringResource(R.string.hub_start_exercise),
                 icon = Icons.Filled.PlayArrow,
                 fillWidth = true,
-                onClick = { showGate = true },
+                enabled = safety.canStart(selectedKind),
+                onClick = { requestPerm { showGate = true } },
             )
         }
 
         // Log a finished gym-machine workout by photographing its console (OCR).
         MachineCaptureCard(onClick = onCaptureMachine)
+        com.silverbp.android.ui.training.TrainingLink(onTraining)
         BpInsightsButton(onOpenBpInsights)
 
-        TodayTaskCard(state = state)
+        if (safety.canProgress) TodayTaskCard(state = state)
 
         if (perm.locationDenied || !perm.hasFineLocation) {
             PermissionHint(

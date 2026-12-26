@@ -95,6 +95,7 @@ object Routes {
         return "$route?$ARG_BACKFILL_DATE=$date&$ARG_BACKFILL_MEMBER=$memberId"
     }
 
+    const val TRAINING_ANALYSIS = "training/analysis"
     const val EXERCISE_SESSION = "exercise/session"
     const val EXERCISE_SUMMARY = "exercise/summary"
     const val WORKOUT_BP_INSIGHTS = "exercise/bp/insights"

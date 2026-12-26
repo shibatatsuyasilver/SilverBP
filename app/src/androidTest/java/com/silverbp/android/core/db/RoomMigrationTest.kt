@@ -66,6 +66,7 @@ class RoomMigrationTest {
         MigrationEdge(24, 25, arrayOf(MIGRATION_24_25)),
         MigrationEdge(25, 26, arrayOf(MIGRATION_25_26)),
         MigrationEdge(26, 27, arrayOf(MIGRATION_26_27)),
+        MigrationEdge(27, 28, arrayOf(MIGRATION_27_28)),
     )
 
     @get:Rule

@@ -168,6 +168,20 @@ class ExerciseSessionLiveStoreTest {
     }
 
     @Test
+    fun `movement after a long automatic pause requires an explicit checked resume`() {
+        val store = newStore()
+        val pauseAt = BASE_MS + 10_000
+        store.appendSample(sample(pauseAt, speedMps = 0f), pauseAt)
+        val before = store.flow.value!!
+        assertEquals(RunState.AutoPaused, before.runState)
+        val later = pauseAt + ExerciseSessionLiveStore.IDLE_REMINDER_THRESHOLD_MS
+        store.appendSample(sample(later), later)
+        assertEquals(RunState.Paused, store.flow.value!!.runState)
+        assertEquals(before.activeDurationMillis, store.flow.value!!.activeDurationMillis)
+        assertEquals(before.routePoints.size, store.flow.value!!.routePoints.size)
+    }
+
+    @Test
     fun `manual pause is sticky and drops moving samples`() {
         val store = newStore()
         store.appendSample(sample(BASE_MS + 1_000, TAIPEI_LAT, TAIPEI_LON, speedMps = 3.0f), BASE_MS + 1_000)

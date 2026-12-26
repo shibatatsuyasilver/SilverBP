@@ -9,6 +9,7 @@ import com.silverbp.android.exercise.LiveError
 import com.silverbp.android.exercise.RunState
 import com.silverbp.android.exercise.SessionLive
 import com.silverbp.android.settings.UserSettingsRepository
+import com.silverbp.android.training.WorkoutStartCoordinator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -73,7 +74,8 @@ class ExerciseSessionViewModel(
     }
 
     fun pause() = controller.pause()
-    fun resume() = controller.resume()
+    fun resume(clearance: WorkoutStartCoordinator.Clearance, session: SessionLive) =
+        controller.resume(clearance, session.id)
 
     /** Trigger service stop and return the snapshot for the summary screen to consume. */
     fun stop(): Boolean {

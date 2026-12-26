@@ -11,6 +11,7 @@ import com.silverbp.android.exercise.ExerciseSession
 import com.silverbp.android.exercise.ExerciseSessionLiveStore
 import com.silverbp.android.exercise.RoutePoint
 import com.silverbp.android.exercise.RunState
+import com.silverbp.android.ui.training.FeedbackDraft
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,6 +57,9 @@ class ExerciseSummaryViewModel(
         }
     }
 
+    val feedback = FeedbackDraft("cardio")
+    private val _saveFailed = MutableStateFlow(false)
+    val saveFailed = _saveFailed.asStateFlow()
     private val _saving = MutableStateFlow(false)
     val saving: StateFlow<Boolean> = _saving.asStateFlow()
 
@@ -70,10 +74,20 @@ class ExerciseSummaryViewModel(
         if (_saving.value) return
         _saving.value = true
         viewModelScope.launch {
-            repo.upsert(s.copy(note = note), points)
-            pairing?.persist(assocRepo)
-            liveStore.clear()
-            _saving.value = false
+            _saveFailed.value = false
+            try {
+                repo.upsert(s.copy(note = note), points)
+                feedback.saveFor(s.id.toString())
+                pairing?.persist(assocRepo)
+                liveStore.clear()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _saveFailed.value = true
+                return@launch
+            } finally {
+                _saving.value = false
+            }
             onDone()
         }
     }

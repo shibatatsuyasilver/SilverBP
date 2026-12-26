@@ -3,6 +3,7 @@ package com.silverbp.android.exercise
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
+import com.silverbp.android.training.WorkoutStartCoordinator
 import java.time.Instant
 
 /**
@@ -14,17 +15,26 @@ class ExerciseController(
     private val context: Context,
     private val liveStore: ExerciseSessionLiveStore,
 ) {
-    fun start(kind: ActivityKind, preBpReadingId: String? = null) {
-        val intent = Intent(context, LocationTrackingService::class.java).apply {
-            action = LocationTrackingService.ACTION_START
-            putExtra(LocationTrackingService.EXTRA_KIND, kind.raw)
-            putExtra(LocationTrackingService.EXTRA_PRE_BP, preBpReadingId)
-        }
-        ContextCompat.startForegroundService(context, intent)
+    /** Only the foreground confirmation UI can authorize a transition to Running. */
+    fun start(clearance: WorkoutStartCoordinator.Clearance, preBpReadingId: String?) {
+        val kind = requireNotNull(clearance.activity)
+        if (liveStore.flow.value != null) return
+        liveStore.start(kind, Instant.now(), stepBaseline = null, preBpReadingId = preBpReadingId)
+        sendAction(LocationTrackingService.ACTION_ATTACH)
     }
 
-    fun pause() = sendAction(LocationTrackingService.ACTION_PAUSE)
-    fun resume() = sendAction(LocationTrackingService.ACTION_RESUME)
+    fun pause() {
+        liveStore.pause()
+        liveStore.persist()
+    }
+
+    fun resume(clearance: WorkoutStartCoordinator.Clearance, sessionId: java.util.UUID) {
+        val live = liveStore.flow.value ?: return
+        if (live.id != sessionId || live.kind != clearance.activity) return
+        liveStore.resume()
+        liveStore.persist()
+        sendAction(LocationTrackingService.ACTION_ATTACH)
+    }
 
     /**
      * Stops the underlying service and returns a snapshot of the session at
@@ -58,10 +68,7 @@ class ExerciseController(
     fun restore(live: SessionLive) {
         liveStore.restore(live)
         if (live.runState == RunState.Finished) return
-        val intent = Intent(context, LocationTrackingService::class.java).apply {
-            action = LocationTrackingService.ACTION_RESTORE
-        }
-        ContextCompat.startForegroundService(context, intent)
+        sendAction(LocationTrackingService.ACTION_ATTACH)
     }
 
     /** Drop an orphaned checkpoint the user chose not to resume. */

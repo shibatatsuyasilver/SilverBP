@@ -67,9 +67,9 @@ fun StrengthRecoveryCard(
         WorkoutBpGateDialog(
             resumeStartedAtMillis = workout.startedAtMillis,
             previousPreId = workout.preBpReadingId,
-            onProceed = {
+            onProceed = { _, preId ->
                 gate = false
-                store.resume(it)
+                store.resume(preId)
                 onStartStrengthSession()
             },
             onMeasure = onMeasureBp,

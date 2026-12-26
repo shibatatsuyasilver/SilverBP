@@ -15,7 +15,10 @@ import com.silverbp.android.core.db.toEntity
 import com.silverbp.android.core.member.MemberRepository
 import com.silverbp.android.recognition.chat.ChatRecognizer
 import com.silverbp.android.settings.UserSettings
+import com.silverbp.android.training.TrainingSafety
+import com.silverbp.android.training.TrainingSafetyPolicy
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -84,8 +87,13 @@ class TodayExerciseTaskGeneratorTest {
             recognizer = { _, _ -> chatFactory() },
             label = { _, args -> "Walk ${args.first()} min" },
         ),
-        bp = bp,
-        clock = clock,
+        safety = {
+            if (bp == null) TrainingSafety.Allow else {
+                val now = clock.instant()
+                val recent = bp.observeRange(bp.ownerId(), now.minusSeconds(7 * 86400), now).first()
+                TrainingSafetyPolicy.evaluate(recent, now)
+            }
+        },
         measureHint = measureHint,
     )
 
@@ -251,18 +259,19 @@ class TodayExerciseTaskGeneratorTest {
     private val fixedClock = Clock.fixed(fixedNow, ZoneId.of("UTC"))
 
     @Test
-    fun `high recent BP forces measure-first hint and overrides LLM subtitle`() = runTest {
-        // A crisis-level reading in the last 24h → gate BLOCK → hint shown.
+    fun `high recent BP stops title generation and forces a fixed hint`() = runTest {
+        val capture = CapturingRecognizer("""{"title":"unexpected"}""")
         val gen = generator(
-            chatFactory = { fakeRecognizer("""{"title":"今天先 18 分鐘","subtitle":"從家門口開始"}""") },
+            chatFactory = { capture },
             bp = fakeBpRepo(listOf(reading(systolic = 190, diastolic = 120, at = fixedNow))),
             clock = fixedClock,
             measureHint = { "先量血壓再開始" },
         )
         val result = gen.generate(baseTask)
-        assertEquals("今天先 18 分鐘", result.title)
+        assertEquals(baseTask.title, result.title)
         assertEquals("先量血壓再開始", result.subtitle)
-        assertTrue(result.isLlmGenerated)
+        assertFalse(result.isLlmGenerated)
+        assertTrue(capture.lastMessages.isEmpty())
     }
 
     @Test

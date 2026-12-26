@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.silverbp.android.R
 import com.silverbp.android.di.ServiceLocator
+import com.silverbp.android.training.TrainingSafety
 import com.silverbp.android.strength.ExerciseCatalogItem
 import com.silverbp.android.strength.StrengthWorkoutLiveStore
 import com.silverbp.android.strength.TemplateHistory
@@ -36,6 +37,7 @@ data class TemplateListUiState(
 class TemplateListViewModel(
     private val repo: WorkoutTemplateRepository = ServiceLocator.workoutTemplateRepository,
     internal val liveStore: StrengthWorkoutLiveStore = ServiceLocator.strengthWorkoutLiveStore,
+    private val safety: suspend () -> TrainingSafety = { ServiceLocator.workoutStartCoordinator.current() },
     private val loadCatalog: suspend () -> List<ExerciseCatalogItem> = ::loadStrengthCatalog,
 ) : ViewModel() {
     val state = combine(repo.observeAll(), repo.observeHistory()) { templates, history ->
@@ -85,6 +87,11 @@ class TemplateListViewModel(
                 return false
             }
             val catalog = loadCatalog()
+            val gate = safety()
+            if (!gate.canStart(null)) {
+                _notice.value = gate.reasonRes
+                return false
+            }
             val started = if (templateId == null) {
                 liveStore.startPlanned(
                     plan.orderedExercises, catalog, plan.defaultRestSeconds, preBpReadingId = preBpReadingId,

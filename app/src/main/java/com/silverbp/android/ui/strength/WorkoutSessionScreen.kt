@@ -172,6 +172,7 @@ fun WorkoutSessionScreen(
             }
         }
 
+        Text(stringResource(R.string.training_breathe), style = MaterialTheme.typography.bodyLarge)
         Text(current.exercise.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         current.plan?.let { plan ->
             Text(

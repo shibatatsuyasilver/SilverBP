@@ -1,6 +1,7 @@
 package com.silverbp.android.ui.strength
 
 import com.silverbp.android.R
+import com.silverbp.android.training.TrainingSafety
 import com.silverbp.android.core.db.toEntity
 import com.silverbp.android.strength.FakeWorkoutTemplateDao
 import com.silverbp.android.strength.StrengthSeed
@@ -59,7 +60,8 @@ internal class TemplateViewModelFixture {
 class TemplateListViewModelTest {
     private val data = TemplateViewModelFixture()
     private val live = StrengthWorkoutLiveStore()
-    private fun model() = TemplateListViewModel(data.repo, live) { data.catalog }
+    private fun model(gate: TrainingSafety = TrainingSafety.Allow) =
+        TemplateListViewModel(data.repo, live, safety = { gate }) { data.catalog }
 
     @Before fun setup() = Dispatchers.setMain(StandardTestDispatcher())
     @After fun tearDown() = Dispatchers.resetMain()
@@ -79,6 +81,17 @@ class TemplateListViewModelTest {
         runCurrent()
         assertEquals("Copy", data.repo.observeAll().first().single().name)
         assertEquals(1, data.repo.history(data.saved.id).sessions.size)
+    }
+
+    @Test fun newSafetyRestrictionsApplyToTemplatesAndRepeatAfterCatalogLoads() = runTest {
+        data.seedHistory()
+        for (safety in TrainingSafety.entries.filter { it != TrainingSafety.Allow }) {
+            val vm = model(safety)
+            assertFalse(vm.start(data.saved.id, null))
+            assertFalse(vm.start(null, null))
+            assertNull(live.flow.value)
+            assertEquals(safety.reasonRes, vm.notice.value)
+        }
     }
 
     @Test fun templateStartForwardsBpAndWillNotOverwriteAnotherWorkout() = runTest {

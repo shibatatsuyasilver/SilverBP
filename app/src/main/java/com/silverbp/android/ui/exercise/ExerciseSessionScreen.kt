@@ -63,6 +63,7 @@ fun ExerciseSessionScreen(
     onFinished: () -> Unit,
     onClose: () -> Unit,
     vm: ExerciseSessionViewModel = viewModel(),
+    onMeasureBp: () -> Unit = {},
 ) {
     val live by vm.state.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
@@ -94,6 +95,20 @@ fun ExerciseSessionScreen(
     }
 
     val current = live!!
+    var confirmResume by rememberSaveable(current.id) { mutableStateOf(false) }
+    if (confirmResume) {
+        WorkoutBpGateDialog(
+            activity = current.kind,
+            resumeStartedAtMillis = current.startedAt.toEpochMilli(),
+            previousPreId = current.preBpReadingId,
+            onProceed = { clearance, _ ->
+                confirmResume = false
+                vm.resume(clearance, current)
+            },
+            onMeasure = onMeasureBp,
+            onDismiss = { confirmResume = false },
+        )
+    }
     val background = if (useCanvas) Modifier.routeGrid() else Modifier.background(MaterialTheme.colorScheme.background)
     BoxWithConstraints(Modifier.fillMaxSize().then(background).safeDrawingPadding()) {
         val statsLimit = maxHeight * 0.45f
@@ -133,7 +148,11 @@ fun ExerciseSessionScreen(
             SessionControls(
                 isPaused = current.runState != RunState.Running,
                 onPause = vm::pause,
-                onResume = vm::resume,
+                onResume = {
+                    // Freeze AutoPaused while confirming so motion cannot bypass the dialog.
+                    if (current.runState == RunState.AutoPaused) vm.pause()
+                    confirmResume = true
+                },
                 onStop = { if (vm.stop()) onFinished() },
                 modifier = Modifier.padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
             )

@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -37,6 +38,9 @@ import com.silverbp.android.ui.coach.components.NarrationBlock
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.StandardCard
+import com.silverbp.android.training.TrainingSafety
+import com.silverbp.android.ui.exercise.WorkoutSafetyBanner
+import com.silverbp.android.ui.exercise.rememberTrainingSafety
 import com.silverbp.android.ui.paywall.GateReason
 import com.silverbp.android.ui.paywall.LocalPaywallController
 import com.silverbp.android.ui.theme.AppSpacing
@@ -48,6 +52,10 @@ fun CoachWeeklyReportScreen(
     vm: CoachWeeklyReportViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val safety = rememberTrainingSafety()
+    LaunchedEffect(safety) {
+        if (safety != TrainingSafety.Allow) vm.feedback.reset()
+    }
     // Premium gate (Phase 3): the app-wide hoisted paywall (PaywallHost). The
     // narration upsell CTA opens it with the AiCoach reason.
     val paywall = LocalPaywallController.current
@@ -89,7 +97,9 @@ fun CoachWeeklyReportScreen(
             // the AI-written narrative is gated. Free tier shows an upsell card in
             // place of the prose. Premium users can review and request feedback.
             // With PREMIUM_ENFORCED=false narrationPremium is always true → no change.
-            if (!state.narrationPremium) {
+            if (safety != TrainingSafety.Allow) {
+                WorkoutSafetyBanner(safety)
+            } else if (!state.narrationPremium) {
                 StandardCard {
                     CoachSectionHeader(
                         icon = Icons.Filled.AutoAwesome,

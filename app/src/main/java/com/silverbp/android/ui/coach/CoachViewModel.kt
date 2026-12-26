@@ -11,32 +11,36 @@ import com.silverbp.android.coach.CoachRepository
 import com.silverbp.android.coach.CoachTask
 import com.silverbp.android.coach.LifestyleModule
 import com.silverbp.android.coach.TodayExerciseTaskGenerator
-import com.silverbp.android.coach.WeeklyLifestyleLogs
 import com.silverbp.android.coach.TodayTaskOverlay
+import com.silverbp.android.coach.WeeklyLifestyleLogs
+import com.silverbp.android.coach.cardioCredits
+import com.silverbp.android.coach.effectiveDayOffset
+import com.silverbp.android.coach.exerciseForDay
 import com.silverbp.android.core.db.DietCheckEntity
 import com.silverbp.android.core.db.SleepLogEntity
 import com.silverbp.android.core.member.CurrentMemberStore
 import com.silverbp.android.di.ServiceLocator
-import com.silverbp.android.health.classifySodium
-import com.silverbp.android.exercise.ActivityKind
 import com.silverbp.android.exercise.ExerciseRepository
 import com.silverbp.android.exercise.ExerciseSession
+import com.silverbp.android.exercise.trainingMillis
+import com.silverbp.android.health.classifySodium
 import com.silverbp.android.settings.UserSettingsRepository
+import com.silverbp.android.training.TrainingSafety
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.DayOfWeek
-import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -115,16 +119,12 @@ class CoachViewModel(
     private var overlayJob: Job? = null
     private var lastOverlayKey: String? = null
 
-    init {
-        // Generate the current week's plan if missing. Idempotent: subsequent
-        // calls in the same session see a non-null plan and skip generation.
-        viewModelScope.launch {
-            if (coachRepo.currentPlan(nowMillis) == null) {
-                val plan = engine.generateWeeklyPlan(weekStart = currentWeekStart())
-                coachRepo.savePlan(plan)
-            }
-        }
-    }
+    // Re-evaluate pending exercise tasks on BP edits, including while the
+    // current plan was initially deferred for a missing measurement.
+    val safety = ServiceLocator.workoutStartCoordinator.observe()
+        .onEach { engine.ensureCurrentPlan() }
+        .catch { emit(TrainingSafety.MeasureFirst) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0, 0), TrainingSafety.MeasureFirst)
 
     /**
      * Re-pull Health Connect sleep/nutrition whenever the Coach screen resumes —
@@ -142,7 +142,6 @@ class CoachViewModel(
     fun refreshHealthConnectBackfills() {
         viewModelScope.launch {
             val s = runCatching { userSettings.flow.first() }.getOrNull() ?: return@launch
-            Log.i(TAG_SYNC, "Health sync starting")
             if (!s.enableCoach) return@launch
             val bridge = ServiceLocator.healthConnectBridge
             val today = LocalDate.now(zone)
@@ -152,9 +151,7 @@ class CoachViewModel(
                 runCatching {
                     val perm = bridge.hasSleepReadPermission()
                     val rows = bridge.querySleep(from, today, zone)
-                    Log.i(TAG_SYNC, "Sleep query completed")
                     rows?.forEach { e ->
-                        Log.i(TAG_SYNC, "Sleep record synchronized")
                         coachRepo.upsertSleep(
                             SleepLogEntity(
                                 dayStart = e.dayStartMillis,
@@ -202,15 +199,17 @@ class CoachViewModel(
 
     val state: StateFlow<CoachUiState> = combine(
         coachRepo.observeCurrentPlan(nowMillis),
-        exerciseRepo.observeRange(weekStart(), weekEnd()),
+        exerciseRepo.observeRange(weekStart(), weekEnd().minusMillis(1)),
         lifestyleLogsFlow,
         _overlay,
-    ) { plan, weekSessions, lifestyleLogs, overlay ->
+        safety,
+    ) { plan, weekSessions, lifestyleLogs, overlay, gate ->
         if (plan == null) {
             CoachUiState.Loading
         } else {
-            val ready = buildReadyState(plan, weekSessions, lifestyleLogs, overlay)
-            val key = ready.task?.let { overlayKey(plan.id, it.id) }
+            val unrestricted = gate == TrainingSafety.Allow
+            val ready = buildReadyState(plan, weekSessions, lifestyleLogs, overlay.takeIf { unrestricted })
+            val key = ready.task?.takeIf { unrestricted && !it.safetyHold }?.let { overlayKey(plan.id, it.id) }
             if (key != lastOverlayKey) {
                 lastOverlayKey = key
                 feedback.reset()
@@ -229,25 +228,29 @@ class CoachViewModel(
      * plan exists; drives the weekly-plan screen.
      */
     val weeklyPlan: StateFlow<WeeklyPlanUi?> =
-        coachRepo.observeCurrentPlan(nowMillis)
-            .map { plan -> plan?.let { buildWeeklyPlan(it) } }
+        combine(
+            coachRepo.observeCurrentPlan(nowMillis),
+            exerciseRepo.observeRange(weekStart(), weekEnd().minusMillis(1)),
+        ) { plan, sessions -> plan?.let { buildWeeklyPlan(it, sessions) } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    private fun buildWeeklyPlan(plan: CoachPlan): WeeklyPlanUi {
-        val byDay = plan.tasks.groupBy { it.movedDayOffset ?: it.dayOffset }
+    private fun buildWeeklyPlan(plan: CoachPlan, sessions: List<ExerciseSession>): WeeklyPlanUi {
+        val today = LocalDate.now(clock.withZone(zone))
+        val credits = plan.cardioCredits(sessions, today, zone).associate { it.task.id to it.completed }
+        val byDay = plan.tasks.distinctBy { it.id }.groupBy { it.effectiveDayOffset }
         val days = (0..6).map { offset ->
             WeekDayUi(
                 dayOffset = offset,
-                tasks = byDay[offset].orEmpty().map { it.toWeekTaskUi() },
+                tasks = byDay[offset].orEmpty().map { it.toWeekTaskUi(credits[it.id]) },
             )
         }
         val weekStart = Instant.ofEpochMilli(plan.weekStartMillis).atZone(zone).toLocalDate()
-        val rawOffset = (LocalDate.now(clock).toEpochDay() - weekStart.toEpochDay()).toInt()
+        val rawOffset = (today.toEpochDay() - weekStart.toEpochDay()).toInt()
         val todayIndex = rawOffset.takeIf { it in 0..6 }
         return WeeklyPlanUi(days = days, todayIndex = todayIndex)
     }
 
-    private fun CoachTask.toWeekTaskUi(): WeekTaskUi = WeekTaskUi(
+    private fun CoachTask.toWeekTaskUi(credit: Boolean?): WeekTaskUi = WeekTaskUi(
         id = id,
         title = title,
         moduleKey = when (module) {
@@ -256,7 +259,7 @@ class CoachViewModel(
             LifestyleModule.Sleep -> ModuleKey.Sleep
             LifestyleModule.Medication -> ModuleKey.Medication
         },
-        completed = completedAtMillis != null,
+        completed = !skipped && !safetyHold && (credit ?: (completedAtMillis != null)),
         skipped = skipped,
     )
 
@@ -265,7 +268,7 @@ class CoachViewModel(
         viewModelScope.launch { coachRepo.moveTask(taskId, newDayOffset) }
     }
 
-    /** Toggle the skipped flag. Skipped tasks stay in the adherence denominator. */
+    /** Toggle the skipped flag. Skipped tasks are excluded from the adherence denominator. */
     fun setSkipped(taskId: String, skipped: Boolean) {
         viewModelScope.launch { coachRepo.markSkipped(taskId, skipped) }
     }
@@ -283,38 +286,19 @@ class CoachViewModel(
         lifestyleLogs: WeeklyLifestyleLogs,
         overlay: KeyedOverlay?,
     ): CoachUiState.Ready {
-        val today = todayDayOffset(plan)
-        val tasksByDay = plan.tasks.filter { it.dayOffset == today }
-        val todayExercise = tasksByDay.firstOrNull { it.module == LifestyleModule.Exercise }
-        // Strictly Exercise — never fall back to Diet/Sleep, otherwise their
-        // targetValue (e.g. sodium 2000 mg) leaks into the exercise UI.
-        val priorityToday = todayExercise
-        val isRestDay = priorityToday == null
-        // All four module rings are now derived from live logged data, not from
-        // `coach_task.completedAtMillis`: Exercise from distinct session-days,
-        // Medication from doses, Diet/Sleep from their own week's log rows
-        // (see baseModules below). The Exercise task's completion flag is still
-        // mirrored back to Room for the weekly-report adherence aggregate.
-
-        val todayDate = LocalDate.now(clock.withZone(zone))
-        val todaySessions = weekSessions.filter {
-            it.startedAt.atZone(zone).toLocalDate() == todayDate
-        }
-        val targetMin = priorityToday?.targetValue?.toInt() ?: 0
-        val achievedMin = computeAchievedMinutes(todaySessions, targetMin)
-        val derivedCompleted = targetMin > 0 && achievedMin >= (targetMin * 0.8).toInt()
-
-        // Mirror the derived flag back to Room so weekly adherence
-        // (`coachRepo.adherenceForPlan`) stays accurate. Idempotent.
-        if (priorityToday != null && !priorityToday.safetyHold) {
-            val dbCompleted = priorityToday.completedAtMillis != null
-            if (derivedCompleted != dbCompleted) {
-                coachRepo.setTaskCompleted(
-                    priorityToday.id,
-                    if (derivedCompleted) clock.millis() else null,
-                )
+        val today = LocalDate.now(clock.withZone(zone))
+        val credits = plan.cardioCredits(weekSessions, today, zone)
+        for (credit in credits) {
+            if (credit.completed != (credit.task.completedAtMillis != null)) {
+                coachRepo.setTaskCompleted(credit.task.id, if (credit.completed) clock.millis() else null)
             }
         }
+        val priorityToday = plan.exerciseForDay(today, zone, credits)
+        val credit = credits.firstOrNull { it.task == priorityToday }
+        val isRestDay = priorityToday == null
+        val targetMin = priorityToday?.targetValue?.toInt() ?: 0
+        val achievedMin = credit?.achievedMinutes ?: 0
+        val derivedCompleted = credit?.completed == true
 
         // Diet: a day counts when sodium is not "high" — the same threshold the
         // weekly report uses for `sodiumDaysOver` (CoachEngine). Sleep: a day
@@ -332,7 +316,7 @@ class CoachViewModel(
             ModuleRowUi(
                 moduleKey = ModuleKey.Exercise,
                 displayName = "Exercise",
-                completed = countDistinctExerciseDays(weekSessions, zone),
+                completed = countDistinctExerciseDays(weekSessions.filter { it.trainingMillis > 0 }, zone),
                 target = 7,
             ),
             ModuleRowUi(
@@ -389,22 +373,6 @@ class CoachViewModel(
         )
     }
 
-    private fun computeAchievedMinutes(sessions: List<ExerciseSession>, targetMin: Int): Int {
-        if (sessions.isEmpty()) return 0
-        val cap = if (targetMin > 0) targetMin.toLong() * 2 else Long.MAX_VALUE
-        return sessions
-            .filter {
-                it.kind == ActivityKind.Walking || it.kind == ActivityKind.Running ||
-                    it.kind == ActivityKind.BriskWalking || it.kind == ActivityKind.Cycling
-            }
-            .sumOf { s ->
-                Duration.between(s.startedAt, s.endedAt).toMinutes()
-                    .coerceAtLeast(0)
-                    .coerceAtMost(cap)
-                    .toInt()
-            }
-    }
-
     private fun formatTarget(value: Double): String =
         if (value % 1.0 == 0.0) value.toInt().toString() else "%.1f".format(value)
 
@@ -414,15 +382,6 @@ class CoachViewModel(
     private fun currentWeekStart(): LocalDate {
         val today = LocalDate.now(clock)
         return today.minusDays((today.dayOfWeek.value - DayOfWeek.MONDAY.value).toLong())
-    }
-
-    private fun todayDayOffset(plan: CoachPlan): Int {
-        val today = LocalDate.now(clock)
-        // weekStartMillis is the local-zone Monday 00:00 instant. Decoding via
-        // `millis / 86_400_000` would give a UTC epoch day, which is off by one
-        // for any zone east of UTC (Asia/Taipei = +08:00 → off by -1).
-        val weekStart = Instant.ofEpochMilli(plan.weekStartMillis).atZone(zone).toLocalDate()
-        return ((today.toEpochDay() - weekStart.toEpochDay()).toInt()).coerceIn(0, 6)
     }
 
     private fun weekStart(): Instant =

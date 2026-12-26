@@ -67,7 +67,6 @@
     <string name="strength_discard_confirm">Discard this workout?</string>
     <string name="strength_discard_explanation">All sets and notes from this workout will be lost.</string>
     <string name="strength_resume_bp_hint">You can pair a reading taken within %1$d minutes before the original start. A reading taken now can help you decide whether to resume.</string>
-    <string name="strength_resume_anyway">Resume anyway</string>
     <string name="strength_summary_adherence">%1$d of %2$d planned sets · %3$d%%</string>
     <string name="strength_summary_exercises">%1$d of %2$d exercises completed</string>
     <string name="strength_summary_volume">Total volume %1$,.1f kg</string>

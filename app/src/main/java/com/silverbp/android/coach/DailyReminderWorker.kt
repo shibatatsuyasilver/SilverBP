@@ -6,8 +6,6 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.silverbp.android.di.ServiceLocator
 import kotlinx.coroutines.flow.first
-import java.time.Clock
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -37,21 +35,17 @@ class DailyReminderWorker(
         if (!DayOfWeekMask.contains(s.reminderDaysMask, todayDow)) return Result.success()
 
         return runCatching {
-            val now = Clock.systemDefaultZone().millis()
-            val plan = ServiceLocator.coachRepository.currentPlan(now)
-                ?: ServiceLocator.coachEngine.generateWeeklyPlan().also {
-                    ServiceLocator.coachRepository.savePlan(it)
-                }
+            val plan = ServiceLocator.coachEngine.ensureCurrentPlan()
             val today = todayTaskOf(plan) ?: run {
                 CoachNotifier.postDailyReminder(applicationContext, body = null)
                 return@runCatching Result.success()
             }
-            val body = if (today.safetyHold) {
-                applicationContext.getString(
-                    com.silverbp.android.R.string.coach_safety_hold_body,
-                )
-            } else {
-                today.title
+            val safety = ServiceLocator.workoutStartCoordinator.current()
+            val body = when {
+                today.safetyHold -> applicationContext.getString(com.silverbp.android.R.string.coach_safety_hold_body)
+                today.module == LifestyleModule.Exercise && safety.reasonRes != null ->
+                    applicationContext.getString(safety.reasonRes)
+                else -> today.title
             }
             CoachNotifier.postDailyReminder(applicationContext, body = body)
             Result.success()
@@ -61,16 +55,15 @@ class DailyReminderWorker(
         }
     }
 
-    private fun todayTaskOf(plan: CoachPlan): CoachTask? {
+    private suspend fun todayTaskOf(plan: CoachPlan): CoachTask? {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
-        // Decode weekStart via the same zone it was written in — see
-        // CoachViewModel.todayDayOffset for the timezone-rationale.
-        val planStart = Instant.ofEpochMilli(plan.weekStartMillis).atZone(zone).toLocalDate()
-        val offset = (today.toEpochDay() - planStart.toEpochDay()).toInt().coerceIn(0, 6)
-        val sameDay = plan.tasks.filter { it.dayOffset == offset }
-        // Prefer Exercise (the actionable card) when present, otherwise the first scheduled task.
-        return sameDay.firstOrNull { it.module == LifestyleModule.Exercise } ?: sameDay.firstOrNull()
+        val sameDay = plan.tasksOn(today, zone)
+        if (sameDay.none { it.module == LifestyleModule.Exercise }) return sameDay.firstOrNull()
+        val sessions = ServiceLocator.exerciseRepository.observeRange(
+            today.atStartOfDay(zone).toInstant(), today.plusDays(1).atStartOfDay(zone).toInstant().minusMillis(1),
+        ).first()
+        return plan.exerciseForDay(today, zone, plan.cardioCredits(sessions, today, zone))
     }
 
     private companion object { const val TAG = "CoachDailyWorker" }

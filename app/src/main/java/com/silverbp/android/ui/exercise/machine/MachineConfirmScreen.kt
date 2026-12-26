@@ -39,6 +39,7 @@ import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.theme.AppSpacing
 import com.silverbp.android.ui.theme.LocalSilverBpColors
+import com.silverbp.android.ui.training.FeedbackCard
 
 /**
  * Editable confirm form for an OCR'd gym-machine workout. Pre-filled from the
@@ -57,6 +58,7 @@ fun MachineConfirmScreen(
     LaunchedEffect(Unit) { vm.init() }
     val s by vm.state.collectAsStateWithLifecycle()
     val saving by vm.saving.collectAsStateWithLifecycle()
+    val saveFailed by vm.saveFailed.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -190,6 +192,9 @@ fun MachineConfirmScreen(
             }
 
             // Note
+            FeedbackCard(vm.feedback, saving)
+            if (saveFailed) Text(stringResource(R.string.training_save_error), color = MaterialTheme.colorScheme.error)
+
             StandardCard(title = stringResource(R.string.machine_field_note)) {
                 OutlinedTextField(
                     value = s.note,

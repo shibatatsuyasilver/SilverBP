@@ -67,7 +67,6 @@
     <string name="strength_discard_confirm">要捨棄這次訓練嗎？</string>
     <string name="strength_discard_explanation">這次訓練的所有組數紀錄及備註都將刪除。</string>
     <string name="strength_resume_bp_hint">可配對訓練開始前 %1$d 分鐘內的血壓紀錄。現在量血壓可協助您判斷是否繼續訓練。</string>
-    <string name="strength_resume_anyway">仍要繼續</string>
     <string name="strength_summary_adherence">達成 %1$d / %2$d 組計畫目標 · %3$d%%</string>
     <string name="strength_summary_exercises">完成 %1$d / %2$d 個動作</string>
     <string name="strength_summary_volume">總訓練量 %1$,.1f 公斤</string>

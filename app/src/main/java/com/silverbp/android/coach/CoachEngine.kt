@@ -6,12 +6,22 @@ import com.silverbp.android.core.BpReading
 import com.silverbp.android.core.BpRepository
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.exercise.ExerciseRepository
-import com.silverbp.android.exercise.ExerciseSession
+import com.silverbp.android.exercise.trainingMillis
+import com.silverbp.android.exercise.uniqueTrainingSessions
 import com.silverbp.android.settings.ExperienceLevel
 import com.silverbp.android.settings.TrainingStyle
 import com.silverbp.android.settings.UserSettings
 import com.silverbp.android.settings.UserSettingsRepository
+import com.silverbp.android.training.AdjustmentKind
+import com.silverbp.android.training.TrainingSafety
+import com.silverbp.android.training.TrainingSafetyPolicy
+import com.silverbp.android.training.TrainingSafetyPolicy.blocks
+import com.silverbp.android.training.TrainingSafetyPolicy.needsReview
+import com.silverbp.android.training.TrainingSnapshot
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.Instant
@@ -29,10 +39,7 @@ import java.util.UUID
  *  - WHO 2020 physical activity guidelines: 150 min/week moderate aerobic.
  *  - AHA: dietary sodium target <2000 mg/day.
  *  - National Sleep Foundation: 7–8 h/night for adults.
- *  - ACC/AHA 2017 + Taiwan 2022: hypertensive crisis ≥180/120; we use the more
- *    conservative ≥180/110 from JNC8 as our exercise-stop threshold.
- *  - 7-day SBP mean ≥160 → cap intensity at Light (clinical-judgement
- *    heuristic from systematic-review meta-analyses on home BP coaching).
+ *  - Exercise limits are product rules, defined in [TrainingSafetyPolicy].
  */
 class CoachEngine(
     private val bp: BpRepository,
@@ -64,8 +71,8 @@ class CoachEngine(
         // First time we see three in a row over the threshold → fire.
         for (i in 0..readings.size - ANOMALY_MIN_CONSECUTIVE) {
             val window = readings.subList(i, i + ANOMALY_MIN_CONSECUTIVE)
-            if (window.all { it.isElevated() }) {
-                val critical = window.any { it.isCritical() }
+            if (window.all { it.needsReview() }) {
+                val critical = window.any { it.blocks() }
                 val latest = window.last()
                 return CoachEvent.Anomaly(
                     severity = if (critical) Severity.Critical else Severity.Caution,
@@ -97,10 +104,6 @@ class CoachEngine(
         Companion.computeWorkoutIntensity(recentBp, lastWorkoutPostBp, phase, clock.instant())
 
     /**
-     * Build the plan for the week containing [weekStart] (Monday). Pure
-     * function over the data already in the database — no LLM, no narrative.
-     */
-    /**
      * Snapshot used by [CoachNarrator.narrateWeeklyReport]. Derived from the
      * past 7 days of records — pure read, no writes.
      *
@@ -122,9 +125,7 @@ class CoachEngine(
             else sbpMean - priorBp.map { it.systolic.toDouble() }.average()
 
         val recentExercise = exercise.observeRange(sevenDaysAgo, now).first()
-        val aerobicMin = recentExercise.sumOf {
-            (it.activeDurationMillis / 60_000L).toInt()
-        }
+        val aerobicMin = (recentExercise.uniqueTrainingSessions().sumOf { it.trainingMillis } / 60_000L).toInt()
 
         val sleepRows = coachRepo.sleepRange(sevenDaysAgo.toEpochMilli(), now.toEpochMilli())
         val sleepMeanH = if (sleepRows.isEmpty()) 0.0
@@ -149,33 +150,48 @@ class CoachEngine(
         )
     }
 
+    private val planLock = Mutex()
+
+    /**
+     * Keep lifestyle tasks usable during a hold. When clearance returns, add only
+     * future exercise tasks, preserving all existing ids, moves and completions.
+     */
+    suspend fun ensureCurrentPlan(): CoachPlan = planLock.withLock {
+        val plan = coachRepo.currentPlan(clock.millis())
+            ?: return@withLock generateWeeklyPlan().also { coachRepo.savePlan(it) }
+        if (plan.ruleVersion != RULE_VERSION || plan.tasks.any { it.module == LifestyleModule.Exercise }) {
+            return@withLock plan
+        }
+        val snapshot = trainingSnapshot() ?: return@withLock plan
+        if (!snapshot.safety.canSchedule) return@withLock plan
+        val today = LocalDate.now(clock.withZone(zone))
+        val offset = ChronoUnit.DAYS.between(plan.startDate(zone), today)
+        val deferred = buildTasks(
+            plan.id, Phase.Baseline, TaskIntensity.Light, snapshot, settings.flow.first(),
+        ).filter { it.module == LifestyleModule.Exercise && it.dayOffset >= offset }
+        coachRepo.appendExerciseTasks(plan, deferred)
+    }
+
     suspend fun generateWeeklyPlan(weekStart: LocalDate = currentWeekStart()): CoachPlan {
         val weekStartInstant = weekStart.atStartOfDay(zone).toInstant()
         val weekStartMillis = weekStartInstant.toEpochMilli()
         val now = clock.instant()
-        val sevenDaysAgo = now.minus(7, ChronoUnit.DAYS)
-
-        val ownerId = ServiceLocator.memberRepository.ownerId()
-        val recentBp = bp.observeRange(ownerId, sevenDaysAgo, now).first().sortedBy { it.timestamp }
-        val recentExercise = exercise.observeRange(sevenDaysAgo, now).first()
-        val priorPlans = coachRepo.recentPlans(2)
         val s = settings.flow.first()
-
-        val recovery = needsRecoveryDay(recentBp)
-        val intensityCap = intensityCapFor(recentBp)
-        val phase = derivePhase(priorPlans, s)
+        val snapshot = trainingSnapshot()
+        val safety = snapshot?.safety ?: TrainingSafety.MeasureFirst
+        val phase = phaseFor(snapshot?.report?.cardio?.adjustment?.kind, safety,
+            hasBaseline = snapshot?.report?.weeks?.dropLast(1)?.any { it.cardioMinutes > 0 } == true)
 
         val planId = UUID.randomUUID().toString()
         val tasks = buildTasks(
             planId = planId,
             phase = phase,
-            intensityCap = intensityCap,
-            recoveryDay = recovery,
-            recentExercise = recentExercise,
+            intensityCap = safety.intensityCap,
+            snapshot = snapshot,
             settings = s,
         )
 
-        val goals = buildGoals(s, phase)
+        val goals = buildGoals(s, tasks.filter { it.module == LifestyleModule.Exercise }.sumOf { it.targetValue ?: 0.0 })
 
         return CoachPlan(
             id = planId,
@@ -188,68 +204,44 @@ class CoachEngine(
         )
     }
 
-    /**
-     * Phase progression based on last week's adherence:
-     *  - first plan ever → [startingPhaseFor] (experience-aware: beginners ease
-     *    in at Baseline; advanced users skip the easing cap and start at Hold)
-     *  - lastAdherence < 0.5 → DeRamp (reduce volume 30%)
-     *  - lastAdherence < 0.8 → Hold (same volume)
-     *  - lastAdherence ≥ 0.8 for 2 weeks AND not Hold → Ramp (+10–15%)
-     *
-     * Adherence is computed across [priorPlans]; we look at the most recent
-     * fully-elapsed plan only, and over its Exercise tasks only (see
-     * [exerciseAdherenceRatio]).
-     */
-    private suspend fun derivePhase(priorPlans: List<CoachPlan>, settings: UserSettings): Phase {
-        if (priorPlans.isEmpty()) return startingPhaseFor(settings)
-        val mostRecent = priorPlans.first()
-        val priorAdherence = exerciseAdherenceRatio(coachRepo.adherenceForPlan(mostRecent.id))
-        return phaseFor(priorAdherence, priorPlans.size, mostRecent.phase)
+    // A history or profile failure must not generate exercise targets. Lifestyle tasks still work.
+    private suspend fun trainingSnapshot(): TrainingSnapshot? = try {
+        ServiceLocator.trainingAnalytics.load()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
     }
-
-    private fun needsRecoveryDay(recent: List<BpReading>): Boolean {
-        // Any reading in the last 48h ≥180/110 → today is a recovery day. Wider
-        // window than [shouldAllowWorkout]'s 24h Block by design (post-crisis
-        // recovery banner persists an extra day), so kept separate but using the
-        // same [isCritical] threshold for one source of truth.
-        val cutoff = clock.instant().minus(48, ChronoUnit.HOURS).toEpochMilli()
-        return recent.any { it.timestamp.toEpochMilli() >= cutoff && it.isCritical() }
-    }
-
-    private fun intensityCapFor(recent: List<BpReading>): TaskIntensity =
-        // Delegate to the single source of truth. Hold's Moderate baseline keeps
-        // the historical cap; BP only ever pulls it down (at least as safe).
-        computeWorkoutIntensity(recent, lastWorkoutPostBp = null, phase = Phase.Hold)
 
     private fun buildTasks(
         planId: String,
         phase: Phase,
         intensityCap: TaskIntensity,
-        recoveryDay: Boolean,
-        recentExercise: List<ExerciseSession>,
+        snapshot: TrainingSnapshot?,
         settings: UserSettings,
     ): List<CoachTask> {
         val out = mutableListOf<CoachTask>()
-        val perSessionMin = perSessionMinutes(phase, settings)
-
-        // Aerobic schedule — number of days derives from the user's onboarding
-        // availability (falls back to 5 days when unset).
-        val aerobicDays = aerobicDaysFor(settings.weeklyAvailabilityDays)
-        val intensity = if (recoveryDay) TaskIntensity.Rest else intensityCap
+        val profile = snapshot?.profile?.takeIf { it.assessmentVersion > 0 }
+        val aerobicDays = when {
+            snapshot?.safety?.canSchedule != true -> emptySet()
+            profile == null -> aerobicDaysFor(settings.weeklyAvailabilityDays)
+            else -> (0..6).filter { profile.availableDaysMask and (1 shl it) != 0 }.take(6).toSet()
+        }
+        val perSessionMin = if (snapshot == null || aerobicDays.isEmpty()) 0
+            else perSessionMinutes(phase, settings, snapshot, aerobicDays.size)
+        val intensity = if (profile?.gentleMode == true) TaskIntensity.Light
+            else capDown(phaseBaselineIntensity(phase), intensityCap)
 
         for (offset in 0..6) {
-            val safety = recoveryDay && offset == 0
-            // Exercise — only on aerobic days (or rest banner on offset 0 if recovery)
-            if (offset in aerobicDays || safety) {
+            if (perSessionMin > 0 && offset in aerobicDays) {
                 out += CoachTask(
                     planId = planId,
                     dayOffset = offset,
                     module = LifestyleModule.Exercise,
-                    title = if (safety) ServiceLocator.context.getString(R.string.coach_task_rest_contact_doctor) else ServiceLocator.context.getString(R.string.coach_task_walk_minutes, perSessionMin),
-                    targetValue = if (safety) null else perSessionMin.toDouble(),
-                    targetUnit = if (safety) null else "min",
+                    title = ServiceLocator.context.getString(R.string.coach_task_walk_minutes, perSessionMin),
+                    targetValue = perSessionMin.toDouble(),
+                    targetUnit = "min",
                     intensity = intensity,
-                    safetyHold = safety,
                 )
             }
             // Diet — daily reminder; user logs sodium level via the diet sub-route.
@@ -286,31 +278,36 @@ class CoachEngine(
         return out
     }
 
-    private fun perSessionMinutes(phase: Phase, settings: UserSettings): Int {
-        // Split the (style-weighted) weekly target across the scheduled days,
-        // then phase-modulate.
-        val sessions = aerobicDaysFor(settings.weeklyAvailabilityDays).size
-        val perWeek = (settings.weeklyAerobicMinTarget * aerobicEmphasis(settings.trainingStyle)).toInt()
-        val perDay = (perWeek / sessions).coerceAtLeast(15)
-        return when (phase) {
-            Phase.Baseline -> minOf(perDay, 18)   // first week — cap to ease people in
-            Phase.DeRamp   -> (perDay * 0.7).toInt().coerceAtLeast(15)
-            Phase.Hold     -> perDay
-            Phase.Ramp     -> (perDay * 1.1).toInt()
+    private fun perSessionMinutes(
+        phase: Phase,
+        settings: UserSettings,
+        snapshot: TrainingSnapshot,
+        days: Int,
+    ): Int {
+        val profile = snapshot.profile.takeIf { it.assessmentVersion > 0 }
+        val cardio = snapshot.report.cardio
+        val weeklyTarget = settings.weeklyAerobicMinTarget * aerobicEmphasis(profile?.trainingStyleRaw ?: settings.trainingStyle)
+        val previous = snapshot.report.weeks.dropLast(1).lastOrNull { it.cardioMinutes > 0 }?.cardioMinutes
+        // An old high target is not evidence of completed volume. Never round an increase up.
+        val base = previous?.coerceAtMost(weeklyTarget) ?: minOf(weeklyTarget, 15.0 * days)
+        val change = when (phase) {
+            Phase.Ramp -> cardio.adjustment.percent.coerceIn(0.0, 8.0)
+            Phase.DeRamp -> cardio.adjustment.percent.coerceAtMost(0.0)
+            else -> 0.0
         }
+        val cap = when {
+            profile?.gentleMode == true || !snapshot.safety.canProgress -> 10
+            phase == Phase.Baseline || cardio.adjustment.kind == AdjustmentKind.RESTART -> 15
+            else -> cardio.segmentMinutes ?: 18
+        }
+        return minOf((base * (1 + change / 100) / days).toInt(), cap, profile?.availableMinutes ?: 18)
     }
 
-    private fun buildGoals(settings: UserSettings, phase: Phase): List<CoachGoal> {
-        val volumeFactor = when (phase) {
-            Phase.Baseline -> 0.6
-            Phase.DeRamp -> 0.7
-            Phase.Hold -> 1.0
-            Phase.Ramp -> 1.1
-        }
+    private fun buildGoals(settings: UserSettings, scheduledMinutes: Double): List<CoachGoal> {
         return listOf(
             CoachGoal(
                 module = LifestyleModule.Exercise,
-                targetValue = (settings.weeklyAerobicMinTarget * volumeFactor * aerobicEmphasis(settings.trainingStyle)),
+                targetValue = scheduledMinutes,
                 targetUnit = "min",
                 rationaleKey = "coach_rationale_aerobic_who",
             ),
@@ -341,83 +338,29 @@ class CoachEngine(
     }
 
     companion object {
-        const val RULE_VERSION = 1
+        const val RULE_VERSION = 2
         private const val ANOMALY_MIN_CONSECUTIVE = 3
 
-        // BP safety thresholds — single source of truth (see class KDoc for sources).
-        private const val CRISIS_SBP = 180   // hypertensive crisis (exercise-stop)
-        private const val CRISIS_DBP = 110
-        private const val STAGE2_SBP = 160   // ≥3-consecutive "elevated" floor
-        private const val STAGE2_DBP = 100
-        private const val STAGE1_SBP = 140   // latest-reading caution floor
-        private const val STAGE1_DBP = 90
-        private const val SBP_MEAN_CAP = 160.0          // 7-day SBP mean caution cap
-        private const val POST_EXERCISE_SPIKE_SBP = 200 // post-session spike → Light
-
-        private fun BpReading.isElevated(): Boolean = systolic >= STAGE2_SBP || diastolic >= STAGE2_DBP
-        private fun BpReading.isCritical(): Boolean = systolic >= CRISIS_SBP || diastolic >= CRISIS_DBP
-
-        /**
-         * BP-aware workout gate — the single safety entry point the UI calls
-         * before starting a session. Conservative by construction: missing data
-         * yields [WorkoutBpGate.Caution] (measure first), never a silent allow.
-         * Reasons are Traditional-Chinese, user-facing strings (the only Chinese
-         * the engine emits, intentionally — a safety message, not a target).
-         *
-         * Thresholds reuse the same [CRISIS_SBP]/[STAGE2_SBP] constants as
-         * [detectAnomaly] / [intensityCapFor] so there is one source of truth.
-         */
-        fun shouldAllowWorkout(recentBp: List<BpReading>, now: Instant): WorkoutBpGate {
-            if (recentBp.isEmpty()) {
-                return WorkoutBpGate.Caution(R.string.coach_gate_measure_first)
-            }
-            val last24h = recentBp
-                .filter { it.timestamp >= now.minus(24, ChronoUnit.HOURS) }
-                .sortedBy { it.timestamp }
-
-            // BLOCK — hypertensive crisis in the last 24h.
-            if (last24h.any { it.isCritical() }) {
-                return WorkoutBpGate.Block(R.string.coach_gate_bp_too_high)
+        /** The legacy three-way presentation delegates to the same policy as all starts. */
+        fun shouldAllowWorkout(recentBp: List<BpReading>, now: Instant): WorkoutBpGate =
+            when (val safety = TrainingSafetyPolicy.evaluate(recentBp, now)) {
+                TrainingSafety.Allow -> WorkoutBpGate.Allow
+                TrainingSafety.Block -> WorkoutBpGate.Block(R.string.training_warning_pause)
+                TrainingSafety.MeasureFirst -> WorkoutBpGate.Caution(R.string.coach_gate_measure_first)
+                else -> WorkoutBpGate.Caution(requireNotNull(safety.reasonRes))
             }
 
-            // CAUTION — 7-day SBP mean high, 3 consecutive elevated, or latest stage-2+.
-            val sbpMeanHigh = recentBp.map { it.systolic.toDouble() }.average() >= SBP_MEAN_CAP
-            val threeConsecutiveElevated = hasConsecutiveElevated(last24h)
-            val latestStage2 = recentBp.maxByOrNull { it.timestamp }?.let {
-                it.systolic >= STAGE1_SBP || it.diastolic >= STAGE1_DBP
-            } == true
-            if (sbpMeanHigh || threeConsecutiveElevated || latestStage2) {
-                return WorkoutBpGate.Caution(R.string.coach_gate_bp_elevated)
-            }
-
-            return WorkoutBpGate.Allow
-        }
-
-        /**
-         * Single source of truth for the intensity of an exercise task. Starts
-         * from the phase's normal intensity, then only ever caps it *down*:
-         *  - [WorkoutBpGate.Block] → [TaskIntensity.Rest]
-         *  - [WorkoutBpGate.Caution] → [TaskIntensity.Light]
-         *  - a large post-exercise spike on the last logged session
-         *    (systolic > [POST_EXERCISE_SPIKE_SBP]) → at most [TaskIntensity.Light]
-         * Never raises above the phase baseline.
-         */
         fun computeWorkoutIntensity(
             recentBp: List<BpReading>,
             lastWorkoutPostBp: BpReading?,
             phase: Phase,
             now: Instant,
         ): TaskIntensity {
-            var intensity = phaseBaselineIntensity(phase)
-            when (shouldAllowWorkout(recentBp, now)) {
-                is WorkoutBpGate.Block -> intensity = capDown(intensity, TaskIntensity.Rest)
-                is WorkoutBpGate.Caution -> intensity = capDown(intensity, TaskIntensity.Light)
-                WorkoutBpGate.Allow -> Unit
-            }
-            if (lastWorkoutPostBp != null && lastWorkoutPostBp.systolic > POST_EXERCISE_SPIKE_SBP) {
-                intensity = capDown(intensity, TaskIntensity.Light)
-            }
-            return intensity
+            val safety = TrainingSafetyPolicy.evaluate(recentBp, now)
+            val intensity = capDown(phaseBaselineIntensity(phase), safety.intensityCap)
+            return if (lastWorkoutPostBp != null &&
+                lastWorkoutPostBp.systolic > TrainingSafetyPolicy.POST_SPIKE_SYSTOLIC
+            ) capDown(intensity, TaskIntensity.Light) else intensity
         }
 
         /** Phase's normal (unconstrained-by-BP) intensity baseline. */
@@ -431,15 +374,6 @@ class CoachEngine(
         /** Lower of two intensities by severity (Rest < Light < Moderate < Vigorous). */
         private fun capDown(current: TaskIntensity, cap: TaskIntensity): TaskIntensity =
             if (cap.ordinal < current.ordinal) cap else current
-
-        /** ≥3 consecutive elevated readings in the supplied (sorted) window. */
-        private fun hasConsecutiveElevated(sorted: List<BpReading>): Boolean {
-            if (sorted.size < ANOMALY_MIN_CONSECUTIVE) return false
-            for (i in 0..sorted.size - ANOMALY_MIN_CONSECUTIVE) {
-                if (sorted.subList(i, i + ANOMALY_MIN_CONSECUTIVE).all { it.isElevated() }) return true
-            }
-            return false
-        }
 
         /**
          * Day offsets (0 = Mon … 6 = Sun) on which an aerobic task is scheduled.
@@ -488,18 +422,14 @@ class CoachEngine(
             return if (total == 0) 0f else done.toFloat() / total
         }
 
-        /**
-         * Pure phase-progression rule applied to a non-first week — see
-         * [derivePhase]'s KDoc for the thresholds. Companion-level so it is
-         * unit-testable without the repository chain.
-         */
-        fun phaseFor(priorAdherence: Float, priorPlanCount: Int, mostRecentPhase: Phase): Phase =
-            when {
-                priorAdherence < 0.5f -> Phase.DeRamp
-                priorAdherence < 0.8f -> Phase.Hold
-                priorPlanCount >= 2 && mostRecentPhase != Phase.Hold -> Phase.Ramp
-                else -> Phase.Hold
-            }
+        /** Only the multi-week policy may propose a ramp. A fresh safety restriction wins. */
+        fun phaseFor(decision: AdjustmentKind?, safety: TrainingSafety, hasBaseline: Boolean): Phase = when {
+            !safety.canSchedule -> Phase.Hold
+            decision == AdjustmentKind.DELOAD || decision == AdjustmentKind.RESTART -> Phase.DeRamp
+            !hasBaseline -> Phase.Baseline
+            decision == AdjustmentKind.PROGRESS && safety.canProgress -> Phase.Ramp
+            else -> Phase.Hold
+        }
 
         /**
          * First-ever plan phase, biased by [ExperienceLevel]: beginners (or
@@ -514,16 +444,7 @@ class CoachEngine(
     }
 }
 
-/**
- * Result of [CoachEngine.shouldAllowWorkout]. [reasonRes] is an optional
- * user-facing string resource the UI resolves and surfaces ([Allow] carries
- * none). Keeping it a [StringRes] id — not a resolved string — lets the gate
- * stay a pure, Context-free decision the UI localizes at render time. Read it
- * via `gate.reasonRes`; branch on the subtype:
- *  - [Allow]   — clear to start at the planned intensity.
- *  - [Caution] — let the user start but downgrade to Light / suggest measuring.
- *  - [Block]   — do NOT start a session today (hypertensive crisis).
- */
+/** Legacy summary only. Never use a Caution as authorization to start. */
 sealed interface WorkoutBpGate {
     @get:StringRes val reasonRes: Int?
 
@@ -531,7 +452,7 @@ sealed interface WorkoutBpGate {
         override val reasonRes: Int? = null
     }
 
-    data class Caution(@StringRes override val reasonRes: Int) : WorkoutBpGate
+    data class Caution(@get:StringRes override val reasonRes: Int) : WorkoutBpGate
 
-    data class Block(@StringRes override val reasonRes: Int) : WorkoutBpGate
+    data class Block(@get:StringRes override val reasonRes: Int) : WorkoutBpGate
 }

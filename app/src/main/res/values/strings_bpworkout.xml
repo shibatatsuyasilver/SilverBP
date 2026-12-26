@@ -5,7 +5,6 @@
     <string name="bpworkout_gate_caution_title">Before you exercise</string>
     <string name="bpworkout_gate_measure">Measure BP first</string>
     <string name="bpworkout_gate_start">Start</string>
-    <string name="bpworkout_gate_start_anyway">Start anyway</string>
     <string name="bpworkout_gate_cancel">Cancel</string>
 
     <!-- Workout capture, summaries and pairing sheet -->

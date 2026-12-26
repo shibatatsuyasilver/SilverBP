@@ -518,8 +518,16 @@ fun AppNavHost() {
                 onCancel = { rootNav.popBackStack() },
             )
         }
+        composable(Routes.TRAINING_ANALYSIS) {
+            com.silverbp.android.ui.training.TrainingAnalysisScreen(
+                onBack = { rootNav.popBackStack() },
+                onMeasure = { rootNav.navigate(Routes.WORKOUT_BP_CAPTURE) },
+                onBpInsights = { rootNav.navigate(Routes.WORKOUT_BP_INSIGHTS) },
+            )
+        }
         composable(Routes.EXERCISE_SESSION) {
             ExerciseSessionScreen(
+                onMeasureBp = { rootNav.navigate(Routes.WORKOUT_BP_CAPTURE) },
                 onFinished = {
                     rootNav.navigate(Routes.EXERCISE_SUMMARY) {
                         popUpTo(Routes.EXERCISE_SESSION) { inclusive = true }
@@ -988,6 +996,7 @@ private fun NavGraphBuilder.tabsGraph(rootNav: NavHostController, tabsNav: NavHo
     }
     composable(TabDestination.Coach.route) {
         CoachScreen(
+            onTraining = { rootNav.navigate(Routes.TRAINING_ANALYSIS) },
             onOpenWeeklyReport = { rootNav.navigate(Routes.COACH_WEEKLY_REPORT) },
             onOpenWeeklyPlan = { rootNav.navigate(Routes.COACH_WEEKLY_PLAN) },
             onOpenLogDiet = { rootNav.navigate(Routes.COACH_LOG_DIET) },
@@ -999,6 +1008,7 @@ private fun NavGraphBuilder.tabsGraph(rootNav: NavHostController, tabsNav: NavHo
     }
     composable(TabDestination.Exercise.route) {
         ExerciseHomeScreen(
+            onTraining = { rootNav.navigate(Routes.TRAINING_ANALYSIS) },
             onStartSession = { rootNav.navigate(Routes.EXERCISE_SESSION) },
             onStartStrengthSession = { rootNav.navigate(Routes.STRENGTH_SESSION) },
             onOpenTemplates = { rootNav.navigate(Routes.STRENGTH_TEMPLATES) },
