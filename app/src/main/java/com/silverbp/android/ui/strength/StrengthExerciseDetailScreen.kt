@@ -47,8 +47,10 @@ fun StrengthExerciseDetailScreen(
     exerciseId: String,
     onBack: () -> Unit,
     onStartWorkout: (String) -> Unit,
+    activeWorkout: (@Composable () -> Unit)? = null,
 ) {
     val vm: StrengthExerciseDetailViewModel = viewModel(
+        key = exerciseId,
         factory = viewModelFactory {
             initializer { StrengthExerciseDetailViewModel(exerciseId) }
         }
@@ -86,6 +88,7 @@ fun StrengthExerciseDetailScreen(
                 .padding(AppSpacing.tabContentPadding),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
+            activeWorkout?.invoke()
             StandardCard {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -127,12 +130,14 @@ fun StrengthExerciseDetailScreen(
                 }
             }
 
-            ExpressivePrimaryButton(
-                text = stringResource(R.string.strength_start_workout),
-                onClick = { onStartWorkout(ex.id) },
-                icon = Icons.Filled.PlayArrow,
-                fillWidth = true,
-            )
+            if (activeWorkout == null) {
+                ExpressivePrimaryButton(
+                    text = stringResource(R.string.strength_start_workout),
+                    onClick = { onStartWorkout(ex.id) },
+                    icon = Icons.Filled.PlayArrow,
+                    fillWidth = true,
+                )
+            }
 
             ExpressiveSecondaryButton(
                 text = stringResource(

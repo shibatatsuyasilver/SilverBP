@@ -112,6 +112,12 @@ object Routes {
     // Strength workout flow — root-level so the bottom bar hides while active,
     // mirroring EXERCISE_SESSION/EXERCISE_SUMMARY. The library + exercise detail
     // live inside the Exercise hub tab, so they need no root routes.
+    const val STRENGTH_TEMPLATES = "strength/templates"
+    const val ARG_TEMPLATE_ID = "templateId"
+    const val STRENGTH_TEMPLATE_EDITOR = "strength/template?templateId={templateId}"
+    fun strengthTemplateEditor(id: String?) =
+        if (id == null) "strength/template" else "strength/template?templateId=${android.net.Uri.encode(id)}"
+
     const val STRENGTH_SESSION = "strength/session"
     const val STRENGTH_SUMMARY = "strength/summary"
     const val EXERCISE_DETAIL_PATTERN = "exercise/detail/{exerciseId}"

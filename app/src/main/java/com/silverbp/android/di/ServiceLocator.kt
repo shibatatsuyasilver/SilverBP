@@ -43,6 +43,8 @@ import com.silverbp.android.security.DbKeyStore
 import com.silverbp.android.security.LockManager
 import com.silverbp.android.settings.UserSettingsRepository
 import com.silverbp.android.strength.ExerciseLibraryRepository
+import com.silverbp.android.strength.StrengthCheckpointStore
+import com.silverbp.android.strength.WorkoutTemplateRepository
 import com.silverbp.android.strength.StrengthSeed
 import com.silverbp.android.strength.StrengthWorkoutLiveStore
 import com.silverbp.android.strength.StrengthWorkoutRepository
@@ -343,8 +345,18 @@ object ServiceLocator {
         StrengthWorkoutRepository(database.strengthWorkoutDao(), database.exerciseLibraryDao())
     }
 
-    /** In-memory holder for the in-progress strength workout. */
-    val strengthWorkoutLiveStore: StrengthWorkoutLiveStore by lazy { StrengthWorkoutLiveStore() }
+    val workoutTemplateRepository: WorkoutTemplateRepository by SilverBpDatabase.generationLazy {
+        WorkoutTemplateRepository(database.workoutTemplateDao(), strengthWorkoutRepository)
+    }
+
+    val strengthWorkoutLiveStore: StrengthWorkoutLiveStore by lazy {
+        StrengthWorkoutLiveStore(
+            checkpoint = StrengthCheckpointStore(
+                file = java.io.File(context.noBackupFilesDir, "strength/checkpoint.json"),
+                writer = java.util.concurrent.Executors.newSingleThreadExecutor(),
+            ),
+        )
+    }
 
     /**
      * One-time seed of the exercise move library. Idempotent — no-ops once the

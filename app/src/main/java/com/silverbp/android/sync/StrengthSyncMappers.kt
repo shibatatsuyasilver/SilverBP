@@ -35,6 +35,11 @@ import com.silverbp.android.sync.mapping.SyncRecordMapper
  *   4: difficultyRaw         (string?, null = unreported)
  *   5: createdAtMs           (int)
  *   6: updatedAtMs           (int)
+ *   7: templateId            (string?, v27)
+ *   8: templateNameSnapshot  (string?, v27)
+ *   9: plannedSetsTotal      (int?, v27)
+ *  10: plannedExercisesCount (int?, v27)
+ *  11: plannedSnapshotJson   (string?, v27)
  *
  * ### set_log payload
  *   1: workoutSessionId      (string UUID)
@@ -117,6 +122,12 @@ class StrengthWorkoutSessionSyncMapper(
             5 to SyncValue.Int64(entity.createdAt),
             6 to SyncValue.Int64(entity.updatedAt),
         )
+        // Omit absent v27 fields so legacy sessions keep their original wire payload.
+        entity.templateId?.let { payload[7] = SyncValue.Text(it) }
+        entity.templateNameSnapshot?.let { payload[8] = SyncValue.Text(it) }
+        entity.plannedSetsTotal?.let { payload[9] = SyncValue.Int64(it.toLong()) }
+        entity.plannedExercisesCount?.let { payload[10] = SyncValue.Int64(it.toLong()) }
+        entity.plannedSnapshotJson?.let { payload[11] = SyncValue.Text(it) }
         return SyncRecord(
             type = SyncEntityType.STRENGTH_WORKOUT_SESSION,
             pk = entity.id,
@@ -141,6 +152,11 @@ class StrengthWorkoutSessionSyncMapper(
             return
         }
         val p = record.payload
+        // Older peers can edit a note without knowing about plans. Keep the original
+        // immutable plan on such updates. A newly imported legacy row has no plan.
+        val old = if ((7..11).none { it in p }) dao.sessionById(record.pk) else null
+        fun count(tag: Int) = (p[tag] as? SyncValue.Int64)?.value
+            ?.takeIf { it in 0L..Int.MAX_VALUE.toLong() }?.toInt()
         val entity = StrengthWorkoutSessionEntity(
             id = record.pk,
             startedAt = (p[1] as? SyncValue.Int64)?.value ?: 0L,
@@ -150,6 +166,11 @@ class StrengthWorkoutSessionSyncMapper(
             createdAt = (p[5] as? SyncValue.Int64)?.value ?: 0L,
             updatedAt = (p[6] as? SyncValue.Int64)?.value ?: 0L,
             hlcUpdatedAt = record.hlc.packed,
+            templateId = (p[7] as? SyncValue.Text)?.value ?: old?.templateId,
+            templateNameSnapshot = (p[8] as? SyncValue.Text)?.value ?: old?.templateNameSnapshot,
+            plannedSetsTotal = count(9) ?: old?.plannedSetsTotal,
+            plannedExercisesCount = count(10) ?: old?.plannedExercisesCount,
+            plannedSnapshotJson = (p[11] as? SyncValue.Text)?.value ?: old?.plannedSnapshotJson,
         )
         dao.insertSession(entity)
     }

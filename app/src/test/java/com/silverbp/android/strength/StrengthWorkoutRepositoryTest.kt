@@ -3,6 +3,7 @@ package com.silverbp.android.strength
 import com.silverbp.android.core.db.ExerciseCatalogItemEntity
 import com.silverbp.android.core.db.ExerciseLibraryDao
 import com.silverbp.android.core.db.SetLogEntity
+import com.silverbp.android.core.db.StrengthSessionWithSets
 import com.silverbp.android.core.db.StrengthWorkoutDao
 import com.silverbp.android.core.db.StrengthWorkoutSessionEntity
 import com.silverbp.android.core.db.TombstoneEntity
@@ -150,18 +151,50 @@ class StrengthWorkoutRepositoryTest {
         assertEquals(saved.createdAt, saved.updatedAt) // both stamped from the same now
     }
 
-    internal class FakeStrengthDao : StrengthWorkoutDao {
+    internal class FakeStrengthDao(private val templates: FakeWorkoutTemplateDao? = null) : StrengthWorkoutDao {
         private val sessions = mutableMapOf<String, StrengthWorkoutSessionEntity>()
         private val sets = mutableMapOf<String, SetLogEntity>()
         val tombstones = mutableListOf<TombstoneEntity>()
+        var singleReads = 0
+        var batchReads = 0
+        fun setById(id: String) = sets[id]
+        private fun graphs() = sessions.values.sortedByDescending { it.endedAt }.map { session ->
+            StrengthSessionWithSets(session, sets.values.filter { it.workoutSessionId == session.id })
+        }
+        override suspend fun sessionsWithSets(startInclusive: Long, endExclusive: Long): List<StrengthSessionWithSets> {
+            batchReads++
+            return graphs().filter { it.session.startedAt in startInclusive until endExclusive }
+                .sortedByDescending { it.session.startedAt }
+        }
+        override fun observeTemplateHistory(templateId: String?) = flowOf(graphs().filter {
+            it.session.templateId != null && (templateId == null || it.session.templateId == templateId)
+        })
+        override suspend fun latestCompleted() =
+            graphs().firstOrNull { it.sets.any { set -> set.isCompleted && !set.skipped } }
+        override suspend fun lastCompletedSets(templateId: String, exerciseIds: List<String>): List<SetLogEntity> {
+            val history = graphs()
+            val recent = history.firstOrNull {
+                it.session.templateId == templateId && it.sets.any { set -> set.isCompleted && !set.skipped }
+            }
+            return (listOfNotNull(recent) + history).flatMap { it.sets.sortedByDescending { set -> set.setNumber } }
+                .filter { it.exerciseId in exerciseIds && it.isCompleted && !it.skipped }
+                .distinctBy { it.exerciseId }
+        }
+        override suspend fun markTemplateUsed(templateId: String, endedAt: Long) {
+            val row = templates?.get(templateId)?.template ?: return
+            val lastUsed = row.lastUsedAt
+            if (lastUsed == null || lastUsed < endedAt) templates.upsertTemplate(row.copy(lastUsedAt = endedAt))
+        }
         override fun observeAllSessions(): Flow<List<StrengthWorkoutSessionEntity>> =
             flowOf(sessions.values.sortedByDescending { it.startedAt })
         override fun observeSessionById(id: String): Flow<StrengthWorkoutSessionEntity?> = flowOf(sessions[id])
         override suspend fun sessionById(id: String): StrengthWorkoutSessionEntity? = sessions[id]
         override fun observeSetsForSession(id: String): Flow<List<SetLogEntity>> =
             flowOf(sets.values.filter { it.workoutSessionId == id }.sortedBy { it.setNumber })
-        override suspend fun setsForSession(id: String): List<SetLogEntity> =
-            sets.values.filter { it.workoutSessionId == id }.sortedBy { it.setNumber }
+        override suspend fun setsForSession(id: String): List<SetLogEntity> {
+            singleReads++
+            return sets.values.filter { it.workoutSessionId == id }.sortedBy { it.setNumber }
+        }
         override suspend fun setIdsForSession(id: String): List<String> =
             sets.values.filter { it.workoutSessionId == id }.sortedBy { it.setNumber }.map { it.id }
         override suspend fun insertSession(session: StrengthWorkoutSessionEntity) {
@@ -184,16 +217,21 @@ class StrengthWorkoutRepositoryTest {
     }
 
     internal class FakeLibraryDao : ExerciseLibraryDao {
-        override fun observeAll(): Flow<List<ExerciseCatalogItemEntity>> = flowOf(emptyList())
-        override suspend fun allOnce(): List<ExerciseCatalogItemEntity> = emptyList()
+        private val rows = mutableMapOf<String, ExerciseCatalogItemEntity>()
+        var reads = 0
+        override fun observeAll(): Flow<List<ExerciseCatalogItemEntity>> = flowOf(rows.values.toList())
+        override suspend fun allOnce(): List<ExerciseCatalogItemEntity> {
+            reads++
+            return rows.values.toList()
+        }
         override fun observeFavorites(): Flow<List<ExerciseCatalogItemEntity>> = flowOf(emptyList())
         override fun search(q: String): Flow<List<ExerciseCatalogItemEntity>> = flowOf(emptyList())
         override fun observeByBodyPart(raw: String): Flow<List<ExerciseCatalogItemEntity>> = flowOf(emptyList())
         override suspend fun setFavorite(id: String, fav: Boolean) {}
         override suspend fun setFavoriteWithHlc(id: String, fav: Boolean, hlc: String) {}
-        override suspend fun upsert(item: ExerciseCatalogItemEntity) {}
-        override suspend fun upsertAll(items: List<ExerciseCatalogItemEntity>) {}
-        override suspend fun count(): Int = 0
+        override suspend fun upsert(item: ExerciseCatalogItemEntity) { rows[item.id] = item }
+        override suspend fun upsertAll(items: List<ExerciseCatalogItemEntity>) { items.forEach { upsert(it) } }
+        override suspend fun count(): Int = rows.size
     }
 
     private class FakeLocalSyncWriter(vararg values: String) : LocalSyncWriter {

@@ -115,6 +115,8 @@
     <string name="restore_type_catalog">Exercise library</string>
     <string name="restore_type_strength">Strength workouts</string>
     <string name="restore_type_set">Workout sets</string>
+    <string name="restore_type_strength_template">Strength workout templates</string>
+    <string name="restore_type_strength_template_item">Planned exercises in templates</string>
     <string name="restore_type_bp_workout">Blood pressure and workout links</string>
     <string name="restore_type_food">Food logs</string>
     <string name="restore_type_member">Family members</string>

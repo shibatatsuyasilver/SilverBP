@@ -3,6 +3,7 @@ package com.silverbp.android.sync
 import android.database.Cursor
 import com.silverbp.android.backup.RestoreDecision
 import com.silverbp.android.backup.RestoreDecision.*
+import com.silverbp.android.backup.WorkoutTemplateBackup
 import com.silverbp.android.core.db.SilverBpDatabase
 import com.silverbp.android.core.db.SyncDao
 import com.silverbp.android.sync.engine.SyncEntityType
@@ -28,6 +29,7 @@ internal class RestoreVersions {
     private val scheduleParents = mutableMapOf<String, String>()
     private val dietSources = mutableMapOf<String, String>()
     private val owners = mutableSetOf<String>()
+    private val templateUsage = mutableMapOf<String, Long>()
     // Both indexes reference the same child sets, avoiding one parent UUID per route point.
     private val byParent = mutableMapOf<SyncEntityType, MutableMap<String, MutableSet<String>>>()
     private val byChild = mutableMapOf<SyncEntityType, MutableMap<String, MutableSet<String>>>()
@@ -45,8 +47,54 @@ internal class RestoreVersions {
 
     fun simulate(record: SyncRecord): RestoreDecision = decide(record).also { accept(record, it) }
 
+    /**
+     * A template edit replaces the entire ordered child list, including removals.
+     * Decide once for the group to avoid mixing revisions or colliding on positions.
+     * A workout can advance lastUsedAt without changing the template's edit time.
+     */
+    suspend fun restoreTemplate(
+        group: WorkoutTemplateBackup,
+        save: suspend (WorkoutTemplateBackup) -> Unit,
+        count: (SyncEntityType, RestoreDecision) -> Unit,
+    ) {
+        val parent = STRENGTH_WORKOUT_TEMPLATE
+        val child = STRENGTH_WORKOUT_TEMPLATE_ITEM
+        val template = group.template
+        val id = template.id
+        val updated = live[parent]?.get(id)?.toLong()
+        val used = templateUsage[id]
+        val lastUsed = listOfNotNull(used, template.lastUsedAt).maxOrNull()
+        val existing = byParent[child]?.get(id).orEmpty()
+        val decision = when {
+            !group.isValid() || group.items.any { it.id in ids(child) && it.id !in existing } -> SkipInvalid
+            updated == null -> Insert
+            updated > template.updatedAt -> KeepNewerLocal
+            updated == template.updatedAt && lastUsed == used -> Duplicate
+            else -> Update
+        }
+        count(parent, decision)
+        for (item in group.items) {
+            count(child, if (decision == Update && item.id !in existing) Insert else decision)
+        }
+        if (!decision.writesData) return
+        save(group.copy(template = template.copy(lastUsedAt = lastUsed)))
+        live.getOrPut(parent) { HashMap() }[id] = template.updatedAt.toString()
+        if (lastUsed != null) templateUsage[id] = lastUsed
+        val removed = existing - group.items.map { it.id }.toSet()
+        if (removed.isNotEmpty()) {
+            for (item in removed) remove(child, item)
+            cascades[child] = (cascades[child] ?: 0) + removed.size
+        }
+        for (item in group.items) {
+            live.getOrPut(child) { HashMap() }[item.id] = "0"
+            link(child, id, item.id)
+        }
+    }
+
     fun decide(record: SyncRecord): RestoreDecision {
         val type = record.type
+        // Only restoreTemplate can apply a complete, validated plan.
+        if (type == STRENGTH_WORKOUT_TEMPLATE || type == STRENGTH_WORKOUT_TEMPLATE_ITEM) return SkipUnsupported
         if (LwwTables.restoreKey(type) == null || type == TAG || type == USER_PROFILE || type == READING_TAG) {
             return SkipUnsupported
         }
@@ -208,7 +256,8 @@ internal class RestoreVersions {
         val version = when (type) {
             CHAT_SESSION -> digest(row.text("title"), row.text("createdAt"), row.text("updatedAt"))
             CHAT_MESSAGE -> digest(row.text("sessionId"), row.text("role"), row.text("text"), row.text("createdAt"))
-            TAG, USER_PROFILE, READING_TAG -> "0"
+            STRENGTH_WORKOUT_TEMPLATE -> row.text("updatedAt")
+            STRENGTH_WORKOUT_TEMPLATE_ITEM, TAG, USER_PROFILE, READING_TAG -> "0"
             else -> row.text("hlcUpdatedAt")
         }
         live.getOrPut(type) { HashMap() }[id] = version
@@ -232,6 +281,8 @@ internal class RestoreVersions {
             )
             CHAT_MESSAGE, ROUTE_POINT -> link(type, row.text("sessionId"), id)
             SET_LOG -> link(type, row.text("workoutSessionId"), id)
+            STRENGTH_WORKOUT_TEMPLATE -> row.text("lastUsedAt").toLongOrNull()?.let { templateUsage[id] = it }
+            STRENGTH_WORKOUT_TEMPLATE_ITEM -> link(type, row.text("templateId"), id)
             READING_TAG -> link(type, row.text("readingId"), id)
             else -> Unit
         }

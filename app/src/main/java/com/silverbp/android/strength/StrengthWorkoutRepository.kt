@@ -1,6 +1,7 @@
 package com.silverbp.android.strength
 
 import com.silverbp.android.core.db.ExerciseLibraryDao
+import com.silverbp.android.core.db.StrengthSessionWithSets
 import com.silverbp.android.core.db.StrengthWorkoutDao
 import com.silverbp.android.core.db.toDomain
 import com.silverbp.android.core.db.toEntity
@@ -27,21 +28,43 @@ class StrengthWorkoutRepository(
     private val dao: StrengthWorkoutDao,
     private val libraryDao: ExerciseLibraryDao,
     private val localSync: LocalSyncWriter? = null,
+    private val localize: (ExerciseCatalogItem) -> ExerciseCatalogItem = { it.localized() },
 ) {
 
     private val syncWriter: LocalSyncWriter?
         get() = localSync ?: runCatching { ServiceLocator.localSyncWriter }.getOrNull()
 
     fun observeAllSessions(): Flow<List<StrengthWorkoutSession>> =
-        dao.observeAllSessions().map { list -> list.map { it.toShallowDomain() } }
+        dao.observeAllSessions().map { list -> list.map { it.toDomain(emptyList(), emptyMap()) } }
 
     /** Full session graph (exercises + their sets), or null if not found. */
     suspend fun sessionWithSets(id: String): StrengthWorkoutSession? {
         val session = dao.sessionById(id) ?: return null
         val sets = dao.setsForSession(id)
-        val catalog = libraryDao.allOnce().associate { it.id to it.toDomain().localized() }
-        return session.toDomain(sets, catalog)
+        return session.toDomain(sets, catalog())
     }
+
+    /** Sessions starting on or after [startInclusive] and before [endExclusive], newest first. */
+    suspend fun sessionsWithSets(startInclusive: Long, endExclusive: Long): List<StrengthWorkoutSession> =
+        dao.sessionsWithSets(startInclusive, endExclusive).toSessions()
+
+    fun observeTemplateHistory(templateId: String? = null): Flow<List<StrengthWorkoutSession>> =
+        dao.observeTemplateHistory(templateId).map { it.toSessions() }
+
+    internal suspend fun latestCompleted(): StrengthWorkoutSession? =
+        dao.latestCompleted()?.let { it.session.toDomain(it.sets, catalog()) }
+
+    internal suspend fun lastCompletedSets(templateId: String, exerciseIds: List<String>): Map<String, SetLog> =
+        dao.lastCompletedSets(templateId, exerciseIds).associate { it.exerciseId to it.toDomain() }
+
+    private suspend fun List<StrengthSessionWithSets>.toSessions(): List<StrengthWorkoutSession> {
+        if (isEmpty()) return emptyList()
+        val catalog = catalog()
+        return map { it.session.toDomain(it.sets, catalog) }
+    }
+
+    private suspend fun catalog(): Map<String, ExerciseCatalogItem> =
+        libraryDao.allOnce().associate { it.id to localize(it.toDomain()) }
 
     suspend fun delete(id: String) {
         val writer = syncWriter
@@ -89,15 +112,4 @@ class StrengthWorkoutRepository(
             dao.insertSessionWithSets(sessionEntity, setEntities)
         }
     }
-
-    /** Session row only, no set/exercise children attached. */
-    private fun com.silverbp.android.core.db.StrengthWorkoutSessionEntity.toShallowDomain() =
-        StrengthWorkoutSession(
-            id = id,
-            startedAt = startedAt,
-            endedAt = endedAt,
-            note = note,
-            difficulty = difficultyRaw?.let(DifficultyFeedback::fromRaw),
-            items = emptyList(),
-        )
 }

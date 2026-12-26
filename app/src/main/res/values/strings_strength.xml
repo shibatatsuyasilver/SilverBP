@@ -20,7 +20,7 @@
     <string name="strength_session_set_number">Set %1$d</string>
     <string name="strength_session_reps">Reps</string>
     <string name="strength_session_weight">Weight (kg)</string>
-    <string name="strength_session_add_set">Add a set</string>
+    <string name="strength_session_add_set">Log completed set</string>
     <string name="strength_session_complete_set">Done</string>
     <string name="strength_session_completed_set">Completed</string>
     <string name="strength_session_notes_hint">Notes</string>
@@ -33,9 +33,6 @@
 
     <!-- Strength: resume-or-discard dialog (live session already exists) -->
     <string name="strength_resume_title">You have an unfinished workout</string>
-    <string name="strength_resume_message">Your last workout hasn\'t been saved. Continue that workout, or discard it and start a new one?</string>
-    <string name="strength_resume_continue">Continue last workout</string>
-    <string name="strength_resume_discard">Discard and start new</string>
     <string name="strength_resume_cancel">Cancel</string>
 
     <!-- Strength: workout summary -->
@@ -49,4 +46,79 @@
     <string name="strength_summary_save">Save</string>
     <string name="strength_summary_discard">Discard</string>
 
+    <string name="strength_templates_title">Workout templates</string>
+    <string name="strength_exercise_position">Exercise %1$d of %2$d</string>
+    <string name="strength_exercise_chip">%1$d. %2$s</string>
+    <string name="strength_exercise_target">%1$d of %2$d sets done · Target per set %3$s · Rest %4$d s</string>
+    <string name="strength_weighted_reps">%1$d reps × %2$s kg</string>
+    <string name="strength_edit_set">Edit set %1$d</string>
+    <string name="strength_delete_set">Delete set</string>
+    <string name="strength_save_set">Save set</string>
+    <string name="strength_session_unskip">Undo skip</string>
+    <string name="strength_session_rest_timer">Rest remaining · %1$s</string>
+    <string name="strength_rest_paused">Rest paused · %1$s</string>
+    <string name="strength_rest_pause">Pause</string>
+    <string name="strength_rest_resume">Resume</string>
+    <string name="strength_rest_minus">−15 s</string>
+    <string name="strength_rest_plus">+15 s</string>
+    <string name="strength_rest_skip">Skip rest</string>
+    <string name="strength_unsaved_title">Your workout is ready to save</string>
+    <string name="strength_view_summary">View summary</string>
+    <string name="strength_discard_confirm">Discard this workout?</string>
+    <string name="strength_discard_explanation">All sets and notes from this workout will be lost.</string>
+    <string name="strength_resume_bp_hint">You can pair a reading taken within %1$d minutes before the original start. A reading taken now can help you decide whether to resume.</string>
+    <string name="strength_resume_anyway">Resume anyway</string>
+    <string name="strength_summary_adherence">%1$d of %2$d planned sets · %3$d%%</string>
+    <string name="strength_summary_exercises">%1$d of %2$d exercises completed</string>
+    <string name="strength_summary_volume">Total volume %1$,.1f kg</string>
+    <string name="strength_save_failed">Could not save your workout. Your draft is still available. Try again.</string>
+
+    <!-- Strength: reusable templates and history -->
+    <string name="template_new">Create template</string>
+    <string name="template_repeat">Repeat last workout</string>
+    <string name="template_empty">Create a template to save your exercises, targets and rest times together.</string>
+    <string name="template_counts">Exercises %1$d · Planned sets %2$d</string>
+    <string name="template_edit">Edit</string>
+    <string name="template_duplicate">Duplicate</string>
+    <string name="template_copy_name">%1$s (copy)</string>
+    <string name="template_delete_title">Delete “%1$s”?</string>
+    <string name="template_delete_message">Your previous workouts and their original targets will be kept.</string>
+    <string name="template_history">Workout history</string>
+    <string name="template_last_date">Last workout · %1$s</string>
+    <string name="template_history_empty">No recorded workouts for this template yet.</string>
+    <string name="template_history_total">Total workouts · %1$d</string>
+    <string name="template_extra_sets_hint">Extra sets add to your volume. Each exercise counts toward its own set target.</string>
+    <string name="template_no_workout">Complete and save a workout before repeating it.</string>
+    <string name="template_action_failed">Could not complete this action. Please try again.</string>
+    <string name="template_unavailable">The template or one of its exercises is unavailable.</string>
+
+    <!-- Strength: template editor -->
+    <string name="template_edit_title">Edit template</string>
+    <string name="template_name">Template name (required)</string>
+    <string name="template_notes">Notes (optional)</string>
+    <string name="template_default_rest">Default rest (seconds)</string>
+    <string name="template_custom_rest">Rest (seconds)</string>
+    <string name="template_sets">Sets</string>
+    <string name="template_optional_hint">Leave weight blank for bodyweight exercises. Leave rest blank to use the template default.</string>
+    <string name="template_sets_range">Enter 1–20 sets.</string>
+    <string name="template_reps_range">Enter 1–100 reps.</string>
+    <string name="template_weight_range">Enter a weight from 0 to 1,000 kg.</string>
+    <string name="template_rest_range">Enter 30–300 seconds.</string>
+    <string name="template_add">Add exercises</string>
+    <string name="template_add_selected">Add selected (%1$d)</string>
+    <string name="template_need_exercise">Choose at least one exercise.</string>
+    <string name="template_missing_exercise">This exercise is unavailable. Remove it to save.</string>
+    <string name="template_apply">Use last workout values</string>
+    <string name="template_applied">Updated reps and weights from previous workouts.</string>
+    <string name="template_no_changes">No different reps or weights found in your history.</string>
+    <string name="template_reorder_help">Drag the handle or tap the arrows to reorder. Tap the pencil to set reps, weight and rest.</string>
+    <string name="template_position">%1$d. %2$s</string>
+    <string name="template_targets">Sets %1$d × Reps %2$d</string>
+    <string name="template_weight_value">%1$s kg</string>
+    <string name="template_rest_value">Rest %1$s s</string>
+    <string name="template_drag">Drag to reorder %1$s</string>
+    <string name="template_up">Move %1$s up</string>
+    <string name="template_down">Move %1$s down</string>
+    <string name="template_edit_targets">Edit targets for %1$s</string>
+    <string name="template_remove">Remove %1$s</string>
 </resources>

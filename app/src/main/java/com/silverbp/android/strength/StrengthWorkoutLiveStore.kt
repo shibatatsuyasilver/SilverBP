@@ -1,26 +1,35 @@
 package com.silverbp.android.strength
 
+import com.silverbp.android.analytics.WorkoutBpSelection
+import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.util.UUID
+import kotlinx.serialization.Serializable
 
-/**
- * Per-exercise block inside a live workout: the chosen [exercise] and its set
- * logs being edited. [skipped] marks an exercise the user passed on entirely.
- */
+@Serializable
 data class LiveExercise(
     val exercise: ExerciseCatalogItem,
     val sets: List<SetLog>,
     val skipped: Boolean = false,
-)
+    /** Resolved at launch, including the effective rest duration. */
+    val plan: PlannedStrengthExercise? = null,
+) {
+    val completedSets: Int get() = if (skipped) 0 else sets.count { it.isCompleted && !it.skipped }
+}
 
-/**
- * Live snapshot of an in-progress strength workout. Held by the singleton
- * [StrengthWorkoutLiveStore]; consumed by ui ViewModels via
- * [StrengthWorkoutLiveStore.flow]. Never persisted directly — see
- * [StrengthWorkoutLiveStore.snapshotAndFinish].
- */
+/** Only a deadline or a paused duration is persisted. There are no per-tick writes. */
+@Serializable
+data class RestCountdown(
+    val setId: String,
+    val deadlineMillis: Long,
+    val pausedRemainingMillis: Long? = null,
+) {
+    val paused: Boolean get() = pausedRemainingMillis != null
+    fun remainingMillis(now: Long): Long = (pausedRemainingMillis ?: (deadlineMillis - now)).coerceAtLeast(0)
+}
+
+@Serializable
 data class StrengthWorkoutLive(
     val id: String,
     val startedAtMillis: Long,
@@ -31,142 +40,263 @@ data class StrengthWorkoutLive(
     val difficulty: DifficultyFeedback?,
     val preBpReadingId: String? = null,
     val endedAtMillis: Long? = null,
+    val templateId: String? = null,
+    val templateNameSnapshot: String? = null,
+    val rest: RestCountdown? = null,
+    val summaryBpSelection: WorkoutBpSelection? = null,
 ) {
     val currentExercise: LiveExercise? get() = exercises.getOrNull(currentIndex)
-
     val totalSets: Int get() = exercises.sumOf { it.sets.size }
+    val completedSets: Int get() = exercises.sumOf { it.completedSets }
+    val plannedSetsTotal: Int? get() = exercises.sumOf { it.plan?.plannedSets ?: 0 }.takeIf { it > 0 }
 
-    val completedSets: Int
-        get() = exercises.sumOf { ex -> ex.sets.count { it.isCompleted } }
+    /** Saving feedback on the summary never needs to stop the workout a second time. */
+    fun finishedSession(): StrengthWorkoutSession {
+        val plans = exercises.mapNotNull { it.plan }
+        return StrengthWorkoutSession(
+            id = id,
+            startedAt = startedAtMillis,
+            endedAt = requireNotNull(endedAtMillis),
+            note = note,
+            difficulty = difficulty,
+            items = exercises.filter { it.sets.isNotEmpty() }.map { ex ->
+                val sets = if (ex.skipped) ex.sets.map { it.copy(skipped = true) } else ex.sets
+                ex.exercise to sets
+            },
+            templateId = templateId,
+            templateNameSnapshot = templateNameSnapshot,
+            plannedSetsTotal = plannedSetsTotal,
+            plannedExercisesCount = plans.size.takeIf { it > 0 },
+            plannedSnapshotJson = plans.takeIf { it.isNotEmpty() }?.let(PlannedWorkoutSnapshot::encode),
+        )
+    }
 }
 
-/** Lifecycle of a live strength workout. Idle → Running → Finished → Idle. */
+@Serializable
 enum class StrengthRunState { Idle, Running, Finished }
 
 /**
- * Process-wide singleton holding the live state of the active strength workout.
- * In-memory only, modeled on [com.silverbp.android.exercise.ExerciseSessionLiveStore]:
- *
- * - Started via [start] with the chosen exercises.
- * - Mutated via [logSet] / [markSetComplete] / [skipExercise] / [setCurrentIndex] / [addNote].
- * - Finalised via [snapshotAndFinish] which returns a draft [StrengthWorkoutSession]
- *   for the caller to persist; in-memory state is preserved (Finished) so a
- *   summary screen can still read it. Call [clear] once persistence is done.
+ * Process-wide owner of one running workout or one unsaved summary. Mutations and
+ * checkpoint submissions are serialized. The application supplies a single IO worker.
  */
-class StrengthWorkoutLiveStore {
-
-    private val _flow = MutableStateFlow<StrengthWorkoutLive?>(null)
+class StrengthWorkoutLiveStore(
+    private val checkpoint: StrengthCheckpointStore? = null,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    private val _flow = MutableStateFlow(checkpoint?.load())
     val flow: StateFlow<StrengthWorkoutLive?> = _flow.asStateFlow()
 
-    /**
-     * Begin a workout from the chosen exercises (no sets logged yet).
-     *
-     * Refuses (returns false) while a live session exists — Running, or
-     * Finished but not yet saved/discarded — so logged sets are never silently
-     * wiped. Callers must confirm with the user and [clear] explicitly before
-     * restarting (see the resume dialog in
-     * [com.silverbp.android.ui.exercise.StrengthLibrarySection]).
-     *
-     * Known limitation: state is in-memory only, so it is lost on process
-     * death. A cardio-style persisted checkpoint for strength is a v1.1 item.
-     */
+    // Navigation can restore the session route directly on process recreation.
+    var needsResume: Boolean = _flow.value?.runState == StrengthRunState.Running
+        private set
+
+    init {
+        expireRest()
+    }
+
+    fun start(
+        exercise: ExerciseCatalogItem,
+        startedAtMillis: Long = now(),
+        preBpReadingId: String? = null,
+    ): Boolean = start(listOf(exercise), startedAtMillis, preBpReadingId)
+
+    /** Original free-form workouts have no prescribed targets. */
     fun start(
         exercises: List<ExerciseCatalogItem>,
-        startedAtMillis: Long = System.currentTimeMillis(),
+        startedAtMillis: Long = now(),
+        preBpReadingId: String? = null,
+    ): Boolean = begin(exercises.map { LiveExercise(it, emptyList()) }, startedAtMillis, preBpReadingId)
+
+    fun start(
+        template: WorkoutTemplate,
+        catalog: List<ExerciseCatalogItem>,
+        startedAtMillis: Long = now(),
         preBpReadingId: String? = null,
     ): Boolean {
-        if (_flow.value != null) return false
-        _flow.value = StrengthWorkoutLive(
-            id = UUID.randomUUID().toString(),
-            startedAtMillis = startedAtMillis,
-            runState = StrengthRunState.Running,
-            exercises = exercises.map { LiveExercise(exercise = it, sets = emptyList()) },
-            currentIndex = 0,
-            note = "",
-            difficulty = null,
-            preBpReadingId = preBpReadingId,
+        if (!template.isValid()) return false
+        return beginPlan(
+            template.orderedExercises, catalog, template.defaultRestSeconds, startedAtMillis, preBpReadingId,
+            template.id, template.name,
+        )
+    }
+
+    /** The list itself is authoritative for ad-hoc plans, including plans generated by the coach. */
+    fun startPlanned(
+        exercises: List<PlannedStrengthExercise>,
+        catalog: List<ExerciseCatalogItem>,
+        defaultRestSeconds: Int = 60,
+        startedAtMillis: Long = now(),
+        preBpReadingId: String? = null,
+    ): Boolean = beginPlan(exercises, catalog, defaultRestSeconds, startedAtMillis, preBpReadingId, null, null)
+
+    private fun beginPlan(
+        plans: List<PlannedStrengthExercise>,
+        catalog: List<ExerciseCatalogItem>,
+        defaultRestSeconds: Int,
+        startedAtMillis: Long,
+        preBpReadingId: String?,
+        templateId: String?,
+        templateName: String?,
+    ): Boolean {
+        if (plans.isEmpty() || defaultRestSeconds !in 30..300) return false
+        val byId = catalog.associateBy { it.id }
+        val blocks = plans.mapIndexed { index, plan ->
+            if (!plan.isValid()) return false
+            LiveExercise(
+                exercise = byId[plan.exerciseId] ?: return false,
+                sets = emptyList(),
+                plan = plan.copy(
+                    templateId = templateId.orEmpty(),
+                    orderIndex = index,
+                    restSeconds = plan.restSeconds ?: defaultRestSeconds,
+                ),
+            )
+        }
+        return begin(blocks, startedAtMillis, preBpReadingId, templateId, templateName)
+    }
+
+    @Synchronized
+    private fun begin(
+        blocks: List<LiveExercise>,
+        startedAtMillis: Long,
+        preBpReadingId: String?,
+        templateId: String? = null,
+        templateName: String? = null,
+    ): Boolean {
+        if (_flow.value != null || blocks.distinctBy { it.exercise.id }.size != blocks.size) return false
+        publish(
+            StrengthWorkoutLive(
+                id = UUID.randomUUID().toString(),
+                startedAtMillis = startedAtMillis,
+                runState = StrengthRunState.Running,
+                exercises = blocks,
+                currentIndex = 0,
+                note = "",
+                difficulty = null,
+                preBpReadingId = preBpReadingId,
+                templateId = templateId,
+                templateNameSnapshot = templateName,
+            ),
         )
         return true
     }
 
-    /** Move focus to another exercise in the workout. */
+    fun resume(preBpReadingId: String?) = mutate { cur ->
+        needsResume = false
+        cur.copy(preBpReadingId = preBpReadingId ?: cur.preBpReadingId)
+    }
+
     fun setCurrentIndex(index: Int) = mutate { cur ->
         if (index !in cur.exercises.indices) cur else cur.copy(currentIndex = index)
     }
 
-    /**
-     * Append or replace a set for [exerciseId]. If a set with [SetLog.setNumber]
-     * already exists it is replaced; otherwise the set is appended.
-     */
+    /** Adding a completed set starts rest. Editing the same completed set preserves its deadline. */
     fun logSet(exerciseId: String, set: SetLog) = mutate { cur ->
-        cur.updateExercise(exerciseId) { ex ->
-            val existing = ex.sets.indexOfFirst { it.setNumber == set.setNumber }
-            val nextSets = if (existing >= 0) {
-                ex.sets.toMutableList().also { it[existing] = set }
-            } else {
-                ex.sets + set
-            }
-            ex.copy(sets = nextSets)
+        val block = cur.exercises.find { it.exercise.id == exerciseId } ?: return@mutate cur
+        if (set.exerciseId != exerciseId || set.setNumber <= 0 || set.reps <= 0 ||
+            set.weightKg?.let { !it.isFinite() || it < 0 } == true
+        ) return@mutate cur
+        val old = block.sets.find { it.setNumber == set.setNumber }
+        val sets = if (old == null) block.sets + set else block.sets.map { if (it == old) set else it }
+        val rest = when {
+            set.isCompleted && !set.skipped && old?.isCompleted != true ->
+                RestCountdown(set.id, now() + (block.plan?.restSeconds ?: 60) * 1_000L)
+            old != null && cur.rest?.setId == old.id ->
+                cur.rest.copy(setId = set.id).takeIf { set.isCompleted && !set.skipped }
+            else -> cur.rest
+        }
+        cur.copy(rest = rest).updateExercise(exerciseId) { it.copy(sets = sets, skipped = false) }
+    }
+
+    @Synchronized
+    fun markSetComplete(exerciseId: String, setNumber: Int, completed: Boolean = true) {
+        val set = _flow.value?.exercises?.find { it.exercise.id == exerciseId }
+            ?.sets?.find { it.setNumber == setNumber } ?: return
+        logSet(exerciseId, set.copy(isCompleted = completed))
+    }
+
+    fun deleteSet(exerciseId: String, setNumber: Int) = mutate { cur ->
+        val block = cur.exercises.find { it.exercise.id == exerciseId } ?: return@mutate cur
+        val removed = block.sets.find { it.setNumber == setNumber } ?: return@mutate cur
+        val sets = block.sets.filterNot { it.id == removed.id }.mapIndexed { i, set -> set.copy(setNumber = i + 1) }
+        cur.copy(rest = cur.rest?.takeUnless { it.setId == removed.id })
+            .updateExercise(exerciseId) { it.copy(sets = sets) }
+    }
+
+    fun skipExercise(exerciseId: String, skipped: Boolean = true) = mutate { cur ->
+        val block = cur.exercises.find { it.exercise.id == exerciseId } ?: return@mutate cur
+        val rest = cur.rest?.takeUnless { timer -> skipped && block.sets.any { it.id == timer.setId } }
+        cur.copy(rest = rest).updateExercise(exerciseId) { it.copy(skipped = skipped) }
+    }
+
+    fun pauseRest() = changeRest { timer, _, left -> timer.copy(pausedRemainingMillis = left) }
+    fun resumeRest() = changeRest { timer, time, left ->
+        timer.copy(deadlineMillis = time + left, pausedRemainingMillis = null)
+    }
+    fun adjustRest(seconds: Int) = changeRest { timer, time, left ->
+        val adjusted = (left + seconds * 1_000L).coerceAtMost(600_000L)
+        when {
+            adjusted <= 0 -> null
+            timer.paused -> timer.copy(pausedRemainingMillis = adjusted)
+            else -> timer.copy(deadlineMillis = time + adjusted)
         }
     }
+    fun skipRest() = mutate { it.copy(rest = null) }
+    fun expireRest() = changeRest { timer, _, _ -> timer }
 
-    /** Toggle/force the completed flag of a logged set. */
-    fun markSetComplete(exerciseId: String, setNumber: Int, completed: Boolean = true) = mutate { cur ->
-        cur.updateExercise(exerciseId) { ex ->
-            ex.copy(
-                sets = ex.sets.map {
-                    if (it.setNumber == setNumber) it.copy(isCompleted = completed) else it
-                },
-            )
-        }
+    private fun changeRest(change: (RestCountdown, Long, Long) -> RestCountdown?) = mutate { cur ->
+        val timer = cur.rest ?: return@mutate cur
+        val time = now()
+        val left = timer.remainingMillis(time)
+        cur.copy(rest = if (left > 0) change(timer, time, left) else null)
     }
 
-    /** Mark an entire exercise as skipped (its sets stay for the record). */
-    fun skipExercise(exerciseId: String) = mutate { cur ->
-        cur.updateExercise(exerciseId) { it.copy(skipped = true) }
-    }
-
-    /** Set the free-text session note. */
     fun addNote(note: String) = mutate { it.copy(note = note) }
 
-    /** Set the post-workout difficulty self-report. */
-    fun setDifficulty(difficulty: DifficultyFeedback?) = mutate { it.copy(difficulty = difficulty) }
-
-    /**
-     * Build the persisted [StrengthWorkoutSession] draft and mark the live
-     * state Finished. Skipped exercises contribute their logged sets (each
-     * carrying [SetLog.skipped]); exercises with no sets are dropped. Caller
-     * persists; in-memory state is preserved for a summary screen. Call [clear]
-     * afterwards.
-     */
-    fun snapshotAndFinish(endedAtMillis: Long = System.currentTimeMillis()): StrengthWorkoutSession? {
-        val cur = _flow.value ?: return null
-        val items = cur.exercises
-            .filter { it.sets.isNotEmpty() }
-            .map { ex ->
-                val sets = if (ex.skipped) ex.sets.map { it.copy(skipped = true) } else ex.sets
-                ex.exercise to sets
-            }
-        val session = StrengthWorkoutSession(
-            id = cur.id,
-            startedAt = cur.startedAtMillis,
-            // Saving difficulty on the summary must not move the end past a post-workout BP.
-            endedAt = cur.endedAtMillis ?: endedAtMillis,
-            note = cur.note,
-            difficulty = cur.difficulty,
-            items = items,
-        )
-        _flow.value = cur.copy(runState = StrengthRunState.Finished, endedAtMillis = session.endedAt)
-        return session
+    @Synchronized
+    fun setSummaryBpSelection(sessionId: String, selection: WorkoutBpSelection) {
+        val cur = _flow.value ?: return
+        if (cur.id == sessionId && cur.runState == StrengthRunState.Finished) {
+            publish(cur.copy(summaryBpSelection = selection))
+        }
     }
 
+    @Synchronized
+    fun setDifficulty(difficulty: DifficultyFeedback?) {
+        val cur = _flow.value ?: return
+        publish(cur.copy(difficulty = difficulty))
+    }
+
+    /** Keep a finished checkpoint until summary save succeeds or the user explicitly discards it. */
+    @Synchronized
+    fun snapshotAndFinish(endedAtMillis: Long = now()): StrengthWorkoutSession? {
+        val cur = _flow.value ?: return null
+        val finished = cur.copy(
+            runState = StrengthRunState.Finished,
+            endedAtMillis = cur.endedAtMillis ?: endedAtMillis,
+            rest = null,
+        )
+        publish(finished)
+        return finished.finishedSession()
+    }
+
+    @Synchronized
     fun clear() {
+        needsResume = false
+        checkpoint?.clear()
         _flow.value = null
     }
 
-    private inline fun mutate(transform: (StrengthWorkoutLive) -> StrengthWorkoutLive) {
-        val cur = _flow.value ?: return
-        _flow.value = transform(cur)
+    private fun publish(live: StrengthWorkoutLive) {
+        if (live == _flow.value) return
+        checkpoint?.save(live)
+        _flow.value = live
+    }
+
+    @Synchronized
+    private fun mutate(transform: (StrengthWorkoutLive) -> StrengthWorkoutLive) {
+        val cur = _flow.value?.takeIf { it.runState == StrengthRunState.Running } ?: return
+        publish(transform(cur))
     }
 
     private inline fun StrengthWorkoutLive.updateExercise(

@@ -50,7 +50,7 @@ class Migration25To26Test {
         }
 
         val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), SilverBpDatabase::class.java, name)
-            .build()
+            .addMigrations(MIGRATION_26_27).build()
         try {
             val a = requireNotNull(db.medicationDao().findById("a"))
             assertEquals(MedicationEntity("a", "Active", "latest", hlcUpdatedAt = "1", memberId = "owner"), a)

@@ -20,7 +20,7 @@
     <string name="strength_session_set_number">第 %1$d 組</string>
     <string name="strength_session_reps">次數</string>
     <string name="strength_session_weight">重量(公斤)</string>
-    <string name="strength_session_add_set">新增一組</string>
+    <string name="strength_session_add_set">記錄完成一組</string>
     <string name="strength_session_complete_set">完成</string>
     <string name="strength_session_completed_set">已完成</string>
     <string name="strength_session_notes_hint">備註</string>
@@ -33,9 +33,6 @@
 
     <!-- Strength: resume-or-discard dialog (live session already exists) -->
     <string name="strength_resume_title">有尚未完成的訓練</string>
-    <string name="strength_resume_message">上一次的訓練還沒儲存。要繼續上次訓練,還是捨棄並開始新訓練?</string>
-    <string name="strength_resume_continue">繼續上次訓練</string>
-    <string name="strength_resume_discard">捨棄並開始新訓練</string>
     <string name="strength_resume_cancel">取消</string>
 
     <!-- Strength: workout summary -->
@@ -49,4 +46,79 @@
     <string name="strength_summary_save">儲存</string>
     <string name="strength_summary_discard">捨棄</string>
 
+    <string name="strength_templates_title">重訓課表</string>
+    <string name="strength_exercise_position">動作 %1$d / %2$d</string>
+    <string name="strength_exercise_chip">%1$d. %2$s</string>
+    <string name="strength_exercise_target">已完成 %1$d / %2$d 組 · 每組目標 %3$s · 休息 %4$d 秒</string>
+    <string name="strength_weighted_reps">%1$d 次 × %2$s 公斤</string>
+    <string name="strength_edit_set">編輯第 %1$d 組</string>
+    <string name="strength_delete_set">刪除此組</string>
+    <string name="strength_save_set">儲存此組</string>
+    <string name="strength_session_unskip">取消跳過</string>
+    <string name="strength_session_rest_timer">組間休息倒數 · %1$s</string>
+    <string name="strength_rest_paused">暫停倒數 · %1$s</string>
+    <string name="strength_rest_pause">暫停</string>
+    <string name="strength_rest_resume">繼續</string>
+    <string name="strength_rest_minus">−15 秒</string>
+    <string name="strength_rest_plus">+15 秒</string>
+    <string name="strength_rest_skip">跳過休息</string>
+    <string name="strength_unsaved_title">訓練已結束，尚未儲存</string>
+    <string name="strength_view_summary">查看摘要</string>
+    <string name="strength_discard_confirm">要捨棄這次訓練嗎？</string>
+    <string name="strength_discard_explanation">這次訓練的所有組數紀錄及備註都將刪除。</string>
+    <string name="strength_resume_bp_hint">可配對訓練開始前 %1$d 分鐘內的血壓紀錄。現在量血壓可協助您判斷是否繼續訓練。</string>
+    <string name="strength_resume_anyway">仍要繼續</string>
+    <string name="strength_summary_adherence">達成 %1$d / %2$d 組計畫目標 · %3$d%%</string>
+    <string name="strength_summary_exercises">完成 %1$d / %2$d 個動作</string>
+    <string name="strength_summary_volume">總訓練量 %1$,.1f 公斤</string>
+    <string name="strength_save_failed">無法儲存訓練，已保留紀錄，請再試一次。</string>
+
+    <!-- 重訓課表與歷次達成情況 -->
+    <string name="template_new">建立課表</string>
+    <string name="template_repeat">套用上次訓練</string>
+    <string name="template_empty">建立課表，一次儲存多個動作、訓練目標與休息時間。</string>
+    <string name="template_counts">%1$d 個動作 · 預定 %2$d 組</string>
+    <string name="template_edit">編輯</string>
+    <string name="template_duplicate">複製</string>
+    <string name="template_copy_name">%1$s（副本）</string>
+    <string name="template_delete_title">刪除「%1$s」？</string>
+    <string name="template_delete_message">會保留過去的訓練紀錄與當時的目標。</string>
+    <string name="template_history">歷次課表達成情況</string>
+    <string name="template_last_date">上次訓練 · %1$s</string>
+    <string name="template_history_empty">此課表尚無訓練紀錄。</string>
+    <string name="template_history_total">共訓練 %1$d 次</string>
+    <string name="template_extra_sets_hint">額外完成的組數會計入訓練量。達成率依各動作的預定組數分別計算。</string>
+    <string name="template_no_workout">請先完成並儲存一次訓練，再套用上次訓練。</string>
+    <string name="template_action_failed">無法完成操作，請再試一次。</string>
+    <string name="template_unavailable">找不到課表或其中的動作。</string>
+
+    <!-- 編輯重訓課表 -->
+    <string name="template_edit_title">編輯課表</string>
+    <string name="template_name">課表名稱（必填）</string>
+    <string name="template_notes">備註（選填）</string>
+    <string name="template_default_rest">預設組間休息（秒）</string>
+    <string name="template_custom_rest">組間休息（秒）</string>
+    <string name="template_sets">組數</string>
+    <string name="template_optional_hint">徒手動作的重量可留白。休息時間留白時會使用課表預設值。</string>
+    <string name="template_sets_range">請輸入 1–20 組。</string>
+    <string name="template_reps_range">請輸入 1–100 次。</string>
+    <string name="template_weight_range">請輸入 0–1,000 公斤。</string>
+    <string name="template_rest_range">請輸入 30–300 秒。</string>
+    <string name="template_add">新增動作</string>
+    <string name="template_add_selected">加入所選動作（%1$d）</string>
+    <string name="template_need_exercise">請至少選擇一個動作。</string>
+    <string name="template_missing_exercise">找不到此動作，請先移除再儲存。</string>
+    <string name="template_apply">套用上次訓練數值</string>
+    <string name="template_applied">已依訓練紀錄更新次數與重量。</string>
+    <string name="template_no_changes">過去的訓練紀錄中沒有不同的次數或重量。</string>
+    <string name="template_reorder_help">拖曳把手或點選上下箭頭可調整順序。點選鉛筆可設定組數、次數、重量與休息時間。</string>
+    <string name="template_position">%1$d. %2$s</string>
+    <string name="template_targets">%1$d 組 × %2$d 次</string>
+    <string name="template_weight_value">%1$s 公斤</string>
+    <string name="template_rest_value">休息 %1$s 秒</string>
+    <string name="template_drag">拖曳調整「%1$s」的順序</string>
+    <string name="template_up">將「%1$s」上移</string>
+    <string name="template_down">將「%1$s」下移</string>
+    <string name="template_edit_targets">編輯「%1$s」的訓練目標</string>
+    <string name="template_remove">移除「%1$s」</string>
 </resources>

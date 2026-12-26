@@ -83,8 +83,12 @@ internal class RestorePlanBuilder(
         )
     }
 
-    suspend fun apply(sink: CombinedRoomSyncSink, revoked: Int): RestoreResult {
-        val counts = classify { record ->
+    suspend fun apply(
+        sink: CombinedRoomSyncSink,
+        revoked: Int,
+        saveTemplate: suspend (WorkoutTemplateBackup) -> Unit = { error("Missing template writer") },
+    ): RestoreResult {
+        val counts = classify(saveTemplate) { record ->
             try {
                 sink.applyRestore(record, target)
             } catch (failure: OrphanRecordException) {
@@ -118,8 +122,15 @@ internal class RestorePlanBuilder(
         }
     }
 
-    private suspend fun classify(process: suspend (SyncRecord) -> RestoreDecision): RestoreCounts {
+    private suspend fun classify(
+        saveTemplate: suspend (WorkoutTemplateBackup) -> Unit = {},
+        process: suspend (SyncRecord) -> RestoreDecision,
+    ): RestoreCounts {
         val counts = mutableMapOf<SyncEntityType, MutableMap<RestoreDecision, Int>>()
+        fun count(type: SyncEntityType, decision: RestoreDecision) {
+            val bucket = counts.getOrPut(type) { mutableMapOf() }
+            bucket[decision] = (bucket[decision] ?: 0) + 1
+        }
         val context = currentCoroutineContext()
         for (record in backup.roomRecords()) {
             context.ensureActive()
@@ -133,8 +144,11 @@ internal class RestorePlanBuilder(
                     RestoreDecision.SkipInvalid
                 else -> resolveMember(record)?.let { process(it) } ?: RestoreDecision.SkipInvalid
             }
-            val bucket = counts.getOrPut(record.type) { mutableMapOf() }
-            bucket[decision] = (bucket[decision] ?: 0) + 1
+            count(record.type, decision)
+        }
+        for (group in backup.templates()) {
+            context.ensureActive()
+            target.restoreTemplate(group, saveTemplate, ::count)
         }
         return counts
     }

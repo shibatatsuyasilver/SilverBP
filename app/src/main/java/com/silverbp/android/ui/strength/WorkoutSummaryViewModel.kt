@@ -2,7 +2,7 @@ package com.silverbp.android.ui.strength
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.silverbp.android.analytics.WorkoutBpSession
+import com.silverbp.android.analytics.toBpSession
 import com.silverbp.android.coach.BpWorkoutAssociationRepository
 import com.silverbp.android.core.BpRepository
 import com.silverbp.android.di.ServiceLocator
@@ -10,9 +10,10 @@ import com.silverbp.android.strength.DifficultyFeedback
 import com.silverbp.android.strength.StrengthWorkoutLive
 import com.silverbp.android.strength.StrengthWorkoutLiveStore
 import com.silverbp.android.strength.StrengthWorkoutRepository
+import com.silverbp.android.strength.TemplateAdherenceCalculator
 import com.silverbp.android.ui.exercise.WorkoutBpDraft
 import com.silverbp.android.ui.exercise.observeWorkoutBpEngine
-import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,40 +34,53 @@ class WorkoutSummaryViewModel(
     /** Finished live workout snapshot, or null if nothing to summarise. */
     val live: StrengthWorkoutLive? = liveStore.flow.value?.takeIf { it.endedAtMillis != null }
 
+    private val finished = live?.finishedSession()
+    val adherence = finished?.let(TemplateAdherenceCalculator::calculate)
+
+    private val _saveFailed = MutableStateFlow(false)
+    val saveFailed = _saveFailed.asStateFlow()
     private val _saving = MutableStateFlow(false)
     val saving: StateFlow<Boolean> = _saving.asStateFlow()
 
-    internal val pairing = live?.let {
-        val workout = WorkoutBpSession(
-            id = it.id,
-            sessionType = "strength",
-            kind = null,
-            startedAt = Instant.ofEpochMilli(it.startedAtMillis),
-            endedAt = Instant.ofEpochMilli(requireNotNull(it.endedAtMillis)),
+    internal val pairing = live?.let { snapshot ->
+        WorkoutBpDraft(
+            workout = requireNotNull(finished).toBpSession(),
+            preId = snapshot.preBpReadingId,
+            engines = observeWorkoutBpEngine(bpRepo, assocRepo),
+            initialSelection = snapshot.summaryBpSelection,
+            onSelectionChanged = { liveStore.setSummaryBpSelection(snapshot.id, it) },
         )
-        WorkoutBpDraft(workout, it.preBpReadingId, observeWorkoutBpEngine(bpRepo, assocRepo))
+    }
+
+    fun selectDifficulty(difficulty: DifficultyFeedback) {
+        if (!_saving.value && live?.id == liveStore.flow.value?.id) liveStore.setDifficulty(difficulty)
     }
 
     fun save(difficulty: DifficultyFeedback, onDone: () -> Unit) {
-        if (_saving.value) return
-        _saving.value = true
+        val draft = finished ?: return onDone()
+        if (draft.id != liveStore.flow.value?.id || !_saving.compareAndSet(false, true)) return
+        _saveFailed.value = false
         liveStore.setDifficulty(difficulty)
-        val draft = liveStore.snapshotAndFinish()
-        if (draft == null) {
-            _saving.value = false
-            return onDone()
-        }
         viewModelScope.launch {
-            repo.upsert(draft)
-            pairing?.persist(assocRepo)
-            liveStore.clear()
-            _saving.value = false
+            try {
+                repo.upsert(draft.copy(difficulty = difficulty))
+                pairing?.persist(assocRepo)
+                liveStore.clear()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _saveFailed.value = true
+                return@launch
+            } finally {
+                _saving.value = false
+            }
             onDone()
         }
     }
 
     fun discard(onDone: () -> Unit) {
-        liveStore.clear()
+        if (_saving.value) return
+        if (live?.id == liveStore.flow.value?.id) liveStore.clear()
         onDone()
     }
 }

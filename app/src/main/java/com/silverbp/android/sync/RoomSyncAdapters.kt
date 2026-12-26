@@ -428,8 +428,8 @@ class CombinedRoomSyncSource(
         var strengthSessionCount = 0
         var setLogCount = 0
         if (strengthWorkoutDao != null && strengthWorkoutSessionMapper != null && setLogMapper != null) {
-            val strengthSessions = strengthWorkoutDao.observeAllSessions().first()
-            for (s in strengthSessions) {
+            val strengthSessions = strengthWorkoutDao.sessionsWithSets(Long.MIN_VALUE, Long.MAX_VALUE)
+            for ((s, _) in strengthSessions) {
                 candidates += SyncCandidate(
                     strengthWorkoutSessionMapper.encode(
                         s,
@@ -442,8 +442,8 @@ class CombinedRoomSyncSource(
                 strengthSessionCount++
             }
             // 12b. set_log
-            for (s in strengthSessions) {
-                for (set in strengthWorkoutDao.setsForSession(s.id)) {
+            for ((_, sets) in strengthSessions) {
+                for (set in sets.sortedBy { it.setNumber }) {
                     candidates += SyncCandidate(
                         setLogMapper.encode(
                             set,
@@ -659,12 +659,12 @@ class CombinedRoomSyncSource(
 
         // 10b. strength_workout_session + set_log (session first for FK order)
         if (strengthWorkoutDao != null && strengthWorkoutSessionMapper != null && setLogMapper != null) {
-            val strengthSessions = strengthWorkoutDao.observeAllSessions().first()
-            for (s in strengthSessions) {
+            val strengthSessions = strengthWorkoutDao.sessionsWithSets(Long.MIN_VALUE, Long.MAX_VALUE)
+            for ((s, _) in strengthSessions) {
                 out += strengthWorkoutSessionMapper.encode(s, hlcFor(s.hlcUpdatedAt))
             }
-            for (s in strengthSessions) {
-                for (set in strengthWorkoutDao.setsForSession(s.id)) {
+            for ((_, sets) in strengthSessions) {
+                for (set in sets.sortedBy { it.setNumber }) {
                     out += setLogMapper.encode(set, hlcFor(set.hlcUpdatedAt))
                 }
             }

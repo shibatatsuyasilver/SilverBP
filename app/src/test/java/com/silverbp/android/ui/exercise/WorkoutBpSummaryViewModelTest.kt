@@ -21,6 +21,11 @@ import com.silverbp.android.exercise.ExerciseRepositoryTest.FakeExerciseDao
 import com.silverbp.android.exercise.ExerciseSessionLiveStore
 import com.silverbp.android.exercise.HealthConnectExerciseBridge
 import com.silverbp.android.strength.DifficultyFeedback
+import com.silverbp.android.strength.StrengthCheckpointStore
+import com.silverbp.android.strength.StrengthSeed
+import com.silverbp.android.strength.WorkoutTemplate
+import com.silverbp.android.strength.WorkoutTemplateExercise
+import com.silverbp.android.ui.strength.WorkoutSessionViewModel
 import com.silverbp.android.strength.StrengthWorkoutLiveStore
 import com.silverbp.android.strength.StrengthWorkoutRepository
 import com.silverbp.android.strength.StrengthWorkoutRepositoryTest.FakeLibraryDao
@@ -45,10 +50,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class WorkoutBpSummaryViewModelTest {
+    @get:Rule val folder = TemporaryFolder()
     private val start = Instant.parse("2025-06-01T12:00:00Z")
     private val stop = start.plusSeconds(1200)
     private val owner = UUID.randomUUID().toString()
@@ -149,6 +157,65 @@ class WorkoutBpSummaryViewModelTest {
         val link = links.forSession(workout.id).single()
         assertEquals(POST, link.contextType)
         assertEquals(replacement, link.bpReadingId)
+    }
+
+    @Test fun recoveredTemplatePairsAtOriginalBoundariesAndClearsOnlyAfterSummarySave() = runTest {
+        val checkpoint = StrengthCheckpointStore(folder.newFile())
+        val pre = add(start.minusSeconds(60))
+        val catalog = StrengthSeed.items.take(2)
+        val template = WorkoutTemplate(
+            name = "First",
+            exercises = catalog.map { WorkoutTemplateExercise(exerciseId = it.id, plannedSets = 1) },
+        )
+        val store = StrengthWorkoutLiveStore(checkpoint) { start.toEpochMilli() }
+        assertTrue(store.start(template, catalog, preBpReadingId = pre))
+        WorkoutSessionViewModel(store).addSet(catalog.first().id, 8, null)
+        add(start.plusSeconds(10))
+        val recovered = StrengthWorkoutLiveStore(checkpoint) { stop.toEpochMilli() }
+        recovered.resume(null)
+        WorkoutSessionViewModel(recovered).finish()
+        val post = add(stop.plusSeconds(60))
+        val summary = StrengthWorkoutLiveStore(checkpoint) { stop.plusSeconds(120).toEpochMilli() }
+        val vm = WorkoutSummaryViewModel(
+            StrengthWorkoutRepository(strength, FakeLibraryDao(), clock), summary, bp, associations,
+        )
+        val id = requireNotNull(vm.live).id
+        assertEquals(50, vm.adherence?.completionPercent)
+        assertEquals(template.id, checkpoint.load()?.templateId)
+        val done = CompletableDeferred<Unit>()
+        vm.save(DifficultyFeedback.JustRight) { done.complete(Unit) }
+        done.await()
+        val row = requireNotNull(strength.sessionById(id))
+        assertEquals(template.name, row.templateNameSnapshot)
+        assertEquals(2, row.plannedSetsTotal)
+        assertEquals(stop.toEpochMilli(), row.endedAt)
+        assertEquals(mapOf(PRE to pre, POST to post), links.forSession(id).associate { it.contextType to it.bpReadingId })
+        assertNull(checkpoint.load())
+        assertNull(summary.flow.value)
+    }
+
+    @Test fun summarySelectionsIncludingExplicitUnlinkSurviveInterruptionUntilDiscard() = runTest {
+        val checkpoint = StrengthCheckpointStore(folder.newFile())
+        val live = StrengthWorkoutLiveStore(checkpoint)
+        live.start(StrengthSeed.items.first(), start.toEpochMilli(), add(start))
+        live.snapshotAndFinish(stop.toEpochMilli())
+        add(stop)
+        val selectedPost = add(stop.plusSeconds(60))
+        val repo = StrengthWorkoutRepository(strength, FakeLibraryDao(), clock)
+        val initial = WorkoutSummaryViewModel(repo, live, bp, associations)
+        val pairing = requireNotNull(initial.pairing)
+        pairing.select(PRE, null)
+        pairing.select(POST, selectedPost)
+        initial.selectDifficulty(DifficultyFeedback.TooHard)
+        val restored = WorkoutSummaryViewModel(repo, StrengthWorkoutLiveStore(checkpoint), bp, associations)
+        val comparison = requireNotNull(restored.pairing).state.first().comparison
+        assertNull(comparison.pre)
+        assertEquals(selectedPost, comparison.post?.bpReadingId)
+        assertEquals(DifficultyFeedback.TooHard, restored.live?.difficulty)
+        restored.discard {}
+        assertNull(checkpoint.load())
+        assertTrue(links.listAll().isEmpty())
+        assertEquals(0, strength.count())
     }
 
     @Test fun staleGateChoiceDoesNotBlockPostAndIsReportedAfterSaving() = runTest {

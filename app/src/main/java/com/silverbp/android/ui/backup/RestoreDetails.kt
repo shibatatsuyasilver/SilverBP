@@ -245,6 +245,8 @@ private fun typeLabel(type: SyncEntityType): Int = when (type) {
     SyncEntityType.MEDICATION_DOSE -> R.string.restore_type_dose
     SyncEntityType.EXERCISE_CATALOG_ITEM -> R.string.restore_type_catalog
     SyncEntityType.STRENGTH_WORKOUT_SESSION -> R.string.restore_type_strength
+    SyncEntityType.STRENGTH_WORKOUT_TEMPLATE -> R.string.restore_type_strength_template
+    SyncEntityType.STRENGTH_WORKOUT_TEMPLATE_ITEM -> R.string.restore_type_strength_template_item
     SyncEntityType.SET_LOG -> R.string.restore_type_set
     SyncEntityType.BP_WORKOUT_ASSOCIATION -> R.string.restore_type_bp_workout
     SyncEntityType.FOOD_LOG -> R.string.restore_type_food

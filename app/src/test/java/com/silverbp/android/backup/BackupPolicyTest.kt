@@ -1,6 +1,8 @@
 package com.silverbp.android.backup
 
 import com.silverbp.android.core.db.SilverBpDatabase
+import com.silverbp.android.sync.LwwTables
+import com.silverbp.android.sync.engine.SyncEntityType
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -9,6 +11,10 @@ import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element
 
 class BackupPolicyTest {
+    private fun exportedDatabase() = JSONObject(
+        File("schemas/com.silverbp.android.core.db.SilverBpDatabase/${SilverBpDatabase.VERSION}.json").readText(),
+    ).getJSONObject("database")
+
     @Test
     fun `all system backup paths exclude entire health database directory`() {
         for ((file, sections) in mapOf(
@@ -45,6 +51,18 @@ class BackupPolicyTest {
     }
 
     @Test
+    fun `template tables are fingerprinted by restore but have no incremental LAN stamps`() {
+        val entities = exportedDatabase().getJSONArray("entities")
+        for (type in listOf(SyncEntityType.STRENGTH_WORKOUT_TEMPLATE, SyncEntityType.STRENGTH_WORKOUT_TEMPLATE_ITEM)) {
+            val table = (0 until entities.length()).map { entities.getJSONObject(it) }
+                .single { it.getString("tableName") == type.tableName }
+            val key = table.getJSONObject("primaryKey").getJSONArray("columnNames").getString(0)
+            assertEquals(key, LwwTables.restoreKey(type))
+            assertNull(LwwTables.pkColumnFor(type))
+        }
+    }
+
+    @Test
     fun `export header manifest and exported Room schema agree`() {
         val header = BackupCodec.Header(
             formatVersion = BackupContainer.FORMAT_VERSION, sourcePlatform = "android", sourceAppVer = "test",
@@ -57,8 +75,7 @@ class BackupPolicyTest {
         val manifest = BackupCodec.Manifest(
             manifestVersion = 2, sourcePlatform = "android", hlcNodeIdHex = "test", includesChat = false,
         )
-        val schema = JSONObject(File("schemas/com.silverbp.android.core.db.SilverBpDatabase/${SilverBpDatabase.VERSION}.json").readText())
-        assertEquals(schema.getJSONObject("database").getInt("version"), SilverBpDatabase.VERSION)
+        assertEquals(exportedDatabase().getInt("version"), SilverBpDatabase.VERSION)
         assertEquals(SilverBpDatabase.VERSION, BackupCodec.decodeHeader(BackupCodec.encodeHeader(header)).schemaVersion)
         assertEquals(SilverBpDatabase.VERSION, BackupCodec.decodeManifest(BackupCodec.encodeManifest(manifest)).schemaVersion)
     }

@@ -82,6 +82,7 @@ import com.silverbp.android.ui.exercise.components.ExerciseTrendsCard
 import com.silverbp.android.ui.exercise.components.MedalShowcaseCard
 import com.silverbp.android.ui.exercise.components.RecentSessionsCard
 import com.silverbp.android.ui.exercise.components.TodayStepsCard
+import com.silverbp.android.ui.strength.StrengthRecoveryCard
 import com.silverbp.android.ui.theme.AppMotion
 import com.silverbp.android.ui.theme.AppSpacing
 import com.silverbp.android.ui.theme.LocalSilverBpColors
@@ -102,6 +103,7 @@ private enum class HubSection(val labelRes: Int, val icon: ImageVector) {
 fun ExerciseHomeScreen(
     onStartSession: () -> Unit,
     onStartStrengthSession: () -> Unit,
+    onOpenTemplates: () -> Unit,
     onCaptureMachine: () -> Unit,
     onOpenDetail: (String) -> Unit,
     onOpenHistory: () -> Unit = {},
@@ -177,17 +179,21 @@ fun ExerciseHomeScreen(
                         state = state,
                         vm = vm,
                         onStartSession = onStartSession,
+                        onOpenTemplates = onOpenTemplates,
+                        onStartStrengthSession = onStartStrengthSession,
                         onCaptureMachine = onCaptureMachine,
                         onOpenMedals = onOpenMedals,
                         onMeasureBp = onMeasureBp,
                         onOpenBpInsights = onOpenBpInsights,
                     )
                     HubSection.Library -> StrengthLibrarySection(
+                        onOpenTemplates = onOpenTemplates,
                         onStartStrengthSession = onStartStrengthSession,
                         onMeasureBp = onMeasureBp,
                     )
                     HubSection.History -> HistorySection(
                         state = state,
+                        onStartStrengthSession = onStartStrengthSession,
                         onOpenDetail = onOpenDetail,
                         onOpenHistory = onOpenHistory,
                         onMeasureBp = onMeasureBp,
@@ -254,6 +260,8 @@ private fun RecoverSessionCard(
 private fun PlanSection(
     state: ExerciseHomeUiState,
     vm: ExerciseHomeViewModel,
+    onOpenTemplates: () -> Unit,
+    onStartStrengthSession: () -> Unit,
     onStartSession: () -> Unit,
     onCaptureMachine: () -> Unit,
     onOpenMedals: () -> Unit,
@@ -287,8 +295,7 @@ private fun PlanSection(
             .padding(AppSpacing.tabContentPadding),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
     ) {
-        // Pick a cardio kind (2×2 tiles), then start. Machine kinds are logged via
-        // the camera card below; strength is started from the 動作庫 tab.
+        StrengthEntry(onOpenTemplates, onStartStrengthSession, onMeasureBp)
         StandardCard(
             title = stringResource(R.string.hub_start_exercise),
             cornerRadius = AppSpacing.heroCorner,
@@ -533,6 +540,7 @@ private fun BpInsightsButton(onClick: () -> Unit) {
 @Composable
 private fun HistorySection(
     state: ExerciseHomeUiState,
+    onStartStrengthSession: () -> Unit,
     onOpenDetail: (String) -> Unit,
     onOpenHistory: () -> Unit,
     onMeasureBp: () -> Unit,
@@ -544,7 +552,12 @@ private fun HistorySection(
         contentPadding = AppSpacing.tabContentPadding,
         verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
     ) {
-        item { BpInsightsButton(onOpenBpInsights) }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+                StrengthRecoveryCard(onStartStrengthSession, onMeasureBp)
+                BpInsightsButton(onOpenBpInsights)
+            }
+        }
         item {
             Text(
                 stringResource(R.string.hub_history_cardio),
@@ -598,6 +611,7 @@ private fun StrengthSessionRow(session: StrengthWorkoutSession) {
         .ofPattern("MM/dd HH:mm", Locale.TAIWAN)
         .withZone(ZoneId.systemDefault())
     val durationMs = (session.endedAt - session.startedAt).coerceAtLeast(0L)
+    session.templateNameSnapshot?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = AppSpacing.touchTarget),
         verticalAlignment = Alignment.CenterVertically,

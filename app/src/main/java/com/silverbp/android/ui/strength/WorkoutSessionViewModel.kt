@@ -5,47 +5,47 @@ import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.strength.SetLog
 import com.silverbp.android.strength.StrengthWorkoutLive
 import com.silverbp.android.strength.StrengthWorkoutLiveStore
-import kotlinx.coroutines.flow.StateFlow
 import java.util.UUID
+import kotlinx.coroutines.flow.StateFlow
 
-/**
- * Read-only view of the live strength workout held by
- * [StrengthWorkoutLiveStore]; mutations are delegated straight to the store.
- * Finishing leaves the snapshot in the store (Finished) for the summary screen.
- */
 class WorkoutSessionViewModel(
-    private val liveStore: StrengthWorkoutLiveStore = ServiceLocator.strengthWorkoutLiveStore,
+    internal val liveStore: StrengthWorkoutLiveStore = ServiceLocator.strengthWorkoutLiveStore,
 ) : ViewModel() {
-
     val state: StateFlow<StrengthWorkoutLive?> = liveStore.flow
 
     fun setCurrentIndex(index: Int) = liveStore.setCurrentIndex(index)
 
-    /** Add a new logged set to [exerciseId] with the next set number. */
     fun addSet(exerciseId: String, reps: Int, weightKg: Double?) {
-        val sets = state.value?.exercises
-            ?.firstOrNull { it.exercise.id == exerciseId }?.sets ?: return
-        val setNumber = sets.size + 1
+        val sets = state.value?.exercises?.firstOrNull { it.exercise.id == exerciseId }?.sets ?: return
         liveStore.logSet(
             exerciseId,
             SetLog(
                 id = UUID.randomUUID().toString(),
                 exerciseId = exerciseId,
-                setNumber = setNumber,
+                setNumber = sets.size + 1,
                 reps = reps,
                 weightKg = weightKg,
+                isCompleted = true,
             ),
         )
     }
 
+    fun editSet(set: SetLog, reps: Int, weightKg: Double?) =
+        liveStore.logSet(set.exerciseId, set.copy(reps = reps, weightKg = weightKg))
+
+    fun deleteSet(set: SetLog) = liveStore.deleteSet(set.exerciseId, set.setNumber)
+
     fun markSetComplete(exerciseId: String, setNumber: Int, completed: Boolean) =
         liveStore.markSetComplete(exerciseId, setNumber, completed)
 
-    fun skipExercise(exerciseId: String) = liveStore.skipExercise(exerciseId)
-
+    fun skipExercise(exerciseId: String, skipped: Boolean = true) = liveStore.skipExercise(exerciseId, skipped)
     fun addNote(note: String) = liveStore.addNote(note)
+    fun pauseRest() = liveStore.pauseRest()
+    fun resumeRest() = liveStore.resumeRest()
+    fun adjustRest(seconds: Int) = liveStore.adjustRest(seconds)
+    fun skipRest() = liveStore.skipRest()
+    fun expireRest() = liveStore.expireRest()
 
-    /** Mark the workout finished; the snapshot stays in the store for summary. */
     fun finish() {
         liveStore.snapshotAndFinish()
     }

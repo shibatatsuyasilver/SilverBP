@@ -3,12 +3,12 @@ package com.silverbp.android.sync
 import com.silverbp.android.core.db.ExerciseCatalogItemEntity
 import com.silverbp.android.core.db.ExerciseLibraryDao
 import com.silverbp.android.core.db.SetLogEntity
-import com.silverbp.android.core.db.StrengthWorkoutDao
 import com.silverbp.android.core.db.StrengthWorkoutSessionEntity
 import com.silverbp.android.core.db.SyncDao
 import com.silverbp.android.core.db.SyncDeviceEntity
 import com.silverbp.android.core.db.SyncOutboxEntity
 import com.silverbp.android.core.db.TombstoneEntity
+import com.silverbp.android.strength.StrengthWorkoutRepositoryTest.FakeStrengthDao
 import com.silverbp.android.sync.engine.Hlc
 import com.silverbp.android.sync.engine.OrphanRecordException
 import com.silverbp.android.sync.engine.LwwMerger
@@ -108,6 +108,27 @@ class StrengthSyncMappersTest {
         val mapper = StrengthWorkoutSessionSyncMapper(FakeStrengthDao(), FakeSyncDao())
         val rec = mapper.encode(sessionFixture().copy(difficultyRaw = null), Hlc.of(1L, 0, 1L))
         assertEquals(com.silverbp.android.sync.engine.SyncValue.Null, rec.payload[4])
+    }
+
+    @Test
+    fun templateSnapshotSurvivesWireAndAnOlderPeersNoteEdit() = runTest {
+        val dao = FakeStrengthDao()
+        val mapper = StrengthWorkoutSessionSyncMapper(dao, FakeSyncDao())
+        val linked = sessionFixture().copy(
+            templateId = "plan", templateNameSnapshot = "Original",
+            plannedSetsTotal = 4, plannedExercisesCount = 2, plannedSnapshotJson = "[]",
+        )
+        val hlc = Hlc.of(1L, 0, 1L)
+        val record = SyncRecordCodec.decode(SyncRecordCodec.encode(mapper.encode(linked, hlc)))
+        mapper.apply(record)
+        assertEquals(linked.copy(hlcUpdatedAt = hlc.packed), dao.sessionById(linked.id))
+
+        val edit = sessionFixture().copy(note = "Edited")
+        val next = Hlc.of(2L, 0, 1L)
+        val legacy = mapper.encode(edit, next)
+        assertEquals((1..6).toSet(), legacy.payload.keys)
+        mapper.apply(legacy)
+        assertEquals(linked.copy(note = edit.note, hlcUpdatedAt = next.packed), dao.sessionById(linked.id))
     }
 
     @Test
@@ -255,38 +276,6 @@ class StrengthSyncMappersTest {
             items.forEach { rows[it.id] = it }
         }
         override suspend fun count(): Int = rows.size
-    }
-
-    private class FakeStrengthDao : StrengthWorkoutDao {
-        private val sessions = mutableMapOf<String, StrengthWorkoutSessionEntity>()
-        private val sets = mutableMapOf<String, SetLogEntity>()
-        override fun observeAllSessions(): Flow<List<StrengthWorkoutSessionEntity>> =
-            flowOf(sessions.values.sortedByDescending { it.startedAt })
-        override fun observeSessionById(id: String): Flow<StrengthWorkoutSessionEntity?> =
-            flowOf(sessions[id])
-        override suspend fun sessionById(id: String): StrengthWorkoutSessionEntity? = sessions[id]
-        override fun observeSetsForSession(id: String): Flow<List<SetLogEntity>> =
-            flowOf(sets.values.filter { it.workoutSessionId == id }.sortedBy { it.setNumber })
-        override suspend fun setsForSession(id: String): List<SetLogEntity> =
-            sets.values.filter { it.workoutSessionId == id }.sortedBy { it.setNumber }
-        override suspend fun setIdsForSession(id: String): List<String> =
-            sets.values.filter { it.workoutSessionId == id }.map { it.id }
-        fun setById(id: String): SetLogEntity? = sets[id]
-        override suspend fun insertSession(session: StrengthWorkoutSessionEntity) {
-            sessions[session.id] = session
-        }
-        override suspend fun insertSets(sets: List<SetLogEntity>) {
-            sets.forEach { this.sets[it.id] = it }
-        }
-        override suspend fun clearSets(id: String) {
-            sets.entries.removeIf { it.value.workoutSessionId == id }
-        }
-        override suspend fun delete(id: String) {
-            sessions.remove(id)
-            sets.entries.removeIf { it.value.workoutSessionId == id } // CASCADE
-        }
-        override suspend fun upsertTombstones(tombstones: List<TombstoneEntity>) {}
-        override suspend fun count(): Int = sessions.size
     }
 
     private class FakeSyncDao : SyncDao {

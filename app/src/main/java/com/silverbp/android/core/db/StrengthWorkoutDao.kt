@@ -1,12 +1,20 @@
 package com.silverbp.android.core.db
 
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Relation
 import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
+
+data class StrengthSessionWithSets(
+    @Embedded val session: StrengthWorkoutSessionEntity,
+    @Relation(parentColumn = "id", entityColumn = "workoutSessionId")
+    val sets: List<SetLogEntity>,
+)
 
 /**
  * Read+write API for [StrengthWorkoutSessionEntity] + [SetLogEntity]. Mirrors
@@ -19,6 +27,67 @@ import kotlinx.coroutines.flow.Flow
  */
 @Dao
 interface StrengthWorkoutDao {
+
+    // Room batches the @Relation lookups by parent id within this transaction.
+    @Transaction
+    @Query(
+        """
+        SELECT * FROM strength_workout_session
+        WHERE startedAt >= :startInclusive AND startedAt < :endExclusive
+        ORDER BY startedAt DESC, id
+        """,
+    )
+    suspend fun sessionsWithSets(startInclusive: Long, endExclusive: Long): List<StrengthSessionWithSets>
+
+    @Transaction
+    @Query(
+        """
+        SELECT * FROM strength_workout_session
+        WHERE templateId IS NOT NULL AND (:templateId IS NULL OR templateId = :templateId)
+        ORDER BY endedAt DESC, id
+        """,
+    )
+    fun observeTemplateHistory(templateId: String?): Flow<List<StrengthSessionWithSets>>
+
+    @Transaction
+    @Query(
+        """
+        SELECT * FROM strength_workout_session AS w
+        WHERE EXISTS (SELECT 1 FROM set_log WHERE workoutSessionId = w.id AND isCompleted = 1 AND skipped = 0)
+        ORDER BY endedAt DESC, id LIMIT 1
+        """,
+    )
+    suspend fun latestCompleted(): StrengthSessionWithSets?
+
+    // Prefer the last completed set of the latest session on this template.
+    // For newly added exercises, fall back to the latest set across all workouts.
+    @Query(
+        """
+        SELECT * FROM set_log WHERE id IN (
+            SELECT (
+                SELECT s.id FROM set_log AS s
+                JOIN strength_workout_session AS w ON w.id = s.workoutSessionId
+                WHERE s.exerciseId = e.id AND s.isCompleted = 1 AND s.skipped = 0
+                ORDER BY CASE WHEN w.id = (
+                    SELECT recent.id FROM strength_workout_session AS recent
+                    WHERE recent.templateId = :templateId AND EXISTS (
+                        SELECT 1 FROM set_log WHERE workoutSessionId = recent.id AND isCompleted = 1 AND skipped = 0
+                    )
+                    ORDER BY recent.endedAt DESC, recent.id LIMIT 1
+                ) THEN 0 ELSE 1 END, w.endedAt DESC, w.id, s.setNumber DESC LIMIT 1
+            ) FROM exercise_catalog_item AS e WHERE e.id IN (:exerciseIds)
+        )
+        """,
+    )
+    suspend fun lastCompletedSets(templateId: String, exerciseIds: List<String>): List<SetLogEntity>
+
+    @Query(
+        """
+        UPDATE strength_workout_template SET lastUsedAt = :endedAt
+        WHERE id = :templateId AND (lastUsedAt IS NULL OR lastUsedAt < :endedAt)
+        """,
+    )
+    suspend fun markTemplateUsed(templateId: String, endedAt: Long)
 
     @Query("SELECT * FROM strength_workout_session ORDER BY startedAt DESC")
     fun observeAllSessions(): Flow<List<StrengthWorkoutSessionEntity>>
@@ -70,6 +139,7 @@ interface StrengthWorkoutDao {
         insertSession(session)
         clearSets(session.id)
         if (sets.isNotEmpty()) insertSets(sets)
+        session.templateId?.let { markTemplateUsed(it, session.endedAt) }
     }
 
     @Transaction

@@ -3,6 +3,7 @@ package com.silverbp.android.core.db
 import com.silverbp.android.strength.BodyPart
 import com.silverbp.android.strength.DifficultyFeedback
 import com.silverbp.android.strength.ExerciseCatalogItem
+import com.silverbp.android.strength.PlannedWorkoutSnapshot
 import com.silverbp.android.strength.SetLog
 import com.silverbp.android.strength.StrengthWorkoutSession
 import kotlinx.serialization.builtins.ListSerializer
@@ -80,24 +81,32 @@ fun StrengthWorkoutSession.toEntity(createdAt: Long, updatedAt: Long) = Strength
     difficultyRaw = difficulty?.raw,
     createdAt = createdAt,
     updatedAt = updatedAt,
+    templateId = templateId,
+    templateNameSnapshot = templateNameSnapshot,
+    plannedSetsTotal = plannedSetsTotal,
+    plannedExercisesCount = plannedExercisesCount,
+    plannedSnapshotJson = plannedSnapshotJson,
 )
 
 /**
- * Rebuild the full session graph from its row + child rows. [setsByExercise]
- * is the session's [SetLogEntity] list grouped by `exerciseId`; [catalog] is
- * the lookup used to attach the [ExerciseCatalogItem] for each exercise that
- * has sets, preserving first-appearance order.
+ * Rebuild in the recorded plan order, using first appearance for unplanned
+ * exercises. A catalog row may arrive later than the session over LAN.
  */
 fun StrengthWorkoutSessionEntity.toDomain(
     sets: List<SetLogEntity>,
     catalog: Map<String, ExerciseCatalogItem>,
 ): StrengthWorkoutSession {
+    val order = if (sets.isEmpty()) emptyMap() else {
+        PlannedWorkoutSnapshot.decode(plannedSnapshotJson).associate { it.exerciseId to it.orderIndex }
+    }
     val items = sets
         .groupBy { it.exerciseId }
-        .mapNotNull { (exerciseId, rows) ->
-            val item = catalog[exerciseId] ?: return@mapNotNull null
+        .map { (exerciseId, rows) ->
+            val item = catalog[exerciseId] ?: ExerciseCatalogItem(
+                exerciseId, exerciseId, BodyPart.FullBody, emptyList(), "",
+            )
             item to rows.sortedBy { it.setNumber }.map { it.toDomain() }
-        }
+        }.sortedBy { order[it.first.id] ?: Int.MAX_VALUE }
     return StrengthWorkoutSession(
         id = id,
         startedAt = startedAt,
@@ -105,5 +114,10 @@ fun StrengthWorkoutSessionEntity.toDomain(
         note = note,
         difficulty = difficultyRaw?.let(DifficultyFeedback::fromRaw),
         items = items,
+        templateId = templateId,
+        templateNameSnapshot = templateNameSnapshot,
+        plannedSetsTotal = plannedSetsTotal,
+        plannedExercisesCount = plannedExercisesCount,
+        plannedSnapshotJson = plannedSnapshotJson,
     )
 }

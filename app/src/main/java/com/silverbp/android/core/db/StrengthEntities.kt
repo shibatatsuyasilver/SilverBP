@@ -30,8 +30,13 @@ data class ExerciseCatalogItemEntity(
  * device owner's own sensor / Health Connect / coaching data and are
  * intentionally NOT member-scoped (no memberId). Do not member-scope without a
  * product decision.
+ *
+ * Template references are historical. Deleting a routine never cascades to sessions.
  */
-@Entity(tableName = "strength_workout_session")
+@Entity(
+    tableName = "strength_workout_session",
+    indices = [Index("startedAt"), Index("templateId", "endedAt")],
+)
 data class StrengthWorkoutSessionEntity(
     @PrimaryKey val id: String,
     val startedAt: Long,
@@ -42,6 +47,11 @@ data class StrengthWorkoutSessionEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val hlcUpdatedAt: String = "0",
+    val templateId: String? = null,
+    val templateNameSnapshot: String? = null,
+    val plannedSetsTotal: Int? = null,
+    val plannedExercisesCount: Int? = null,
+    val plannedSnapshotJson: String? = null,
 )
 
 @Entity(
@@ -54,7 +64,7 @@ data class StrengthWorkoutSessionEntity(
             onDelete = ForeignKey.CASCADE,
         ),
     ],
-    indices = [Index("workoutSessionId")],
+    indices = [Index("workoutSessionId"), Index("exerciseId")],
 )
 data class SetLogEntity(
     @PrimaryKey val id: String,

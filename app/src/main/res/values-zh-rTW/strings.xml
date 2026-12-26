@@ -929,7 +929,6 @@
     <string name="bp_crisis_warning_body">此次血壓讀數非常高。請安靜休息幾分鐘後重新量測；若仍然偏高或感到不適,請就醫。本 App 並非醫療器材。</string>
     <string name="weight_reading_not_found_title">找不到體重紀錄</string>
     <string name="weight_reading_not_found_body">這筆體重紀錄可能已刪除或無法使用。</string>
-    <string name="strength_session_rest_timer">組間休息 · %1$s</string>
     <string name="confirm_view_monitor_photo">查看血壓計相片</string>
     <string name="coach_regenerate_report">重新產生本週報告</string>
     <string name="coach_toggle_feedback">顯示或隱藏教練回饋</string>

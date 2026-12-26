@@ -115,6 +115,8 @@
     <string name="restore_type_catalog">動作庫</string>
     <string name="restore_type_strength">肌力訓練</string>
     <string name="restore_type_set">訓練組數紀錄</string>
+    <string name="restore_type_strength_template">重訓課表</string>
+    <string name="restore_type_strength_template_item">課表中的預定動作</string>
     <string name="restore_type_bp_workout">血壓與運動關聯</string>
     <string name="restore_type_food">飲食紀錄</string>
     <string name="restore_type_member">家庭成員</string>

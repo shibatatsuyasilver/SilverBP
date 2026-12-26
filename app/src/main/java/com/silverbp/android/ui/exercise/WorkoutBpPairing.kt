@@ -2,6 +2,7 @@ package com.silverbp.android.ui.exercise
 
 import com.silverbp.android.analytics.WorkoutBpComparison
 import com.silverbp.android.analytics.WorkoutBpComparisonEngine
+import com.silverbp.android.analytics.WorkoutBpSelection
 import com.silverbp.android.analytics.WorkoutBpSession
 import com.silverbp.android.analytics.WorkoutBpValue
 import com.silverbp.android.coach.BpWorkoutAssociationRepository
@@ -17,7 +18,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 
 /** Build the index from the owner's full groups, including members outside a filter or pairing window. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -38,20 +39,6 @@ internal fun observeWorkoutBpEngine(
 
 internal const val PRE = "pre"
 internal const val POST = "post"
-
-/** A null id after an explicit unlink must stay unpaired on the next Room emission and on Save. */
-internal data class WorkoutBpSelection(
-    val preId: String? = null,
-    val postId: String? = null,
-    val suggestPre: Boolean = preId == null,
-    val suggestPost: Boolean = postId == null,
-) {
-    fun select(role: String, id: String?) = when (role) {
-        PRE -> copy(preId = id, suggestPre = false)
-        POST -> copy(postId = id, suggestPost = false)
-        else -> error("Unknown association role")
-    }
-}
 
 internal data class WorkoutBpPairingState(
     val comparison: WorkoutBpComparison,
@@ -103,13 +90,24 @@ internal class WorkoutBpDraft(
     private val workout: WorkoutBpSession,
     preId: String?,
     engines: Flow<WorkoutBpComparisonEngine>,
+    initialSelection: WorkoutBpSelection? = null,
+    private val onSelectionChanged: (WorkoutBpSelection) -> Unit = {},
 ) {
-    private val selection = MutableStateFlow(WorkoutBpSelection(preId))
+    private val selection = MutableStateFlow(initialSelection ?: WorkoutBpSelection(preId))
     val state = combine(engines, selection) { engine, selected ->
         WorkoutBpPairingState.build(engine, workout, selected)
     }.flowOn(Dispatchers.Default)
 
-    fun select(role: String, id: String?) = selection.update { it.select(role, id) }
+    fun select(role: String, id: String?) {
+        val selected = selection.updateAndGet {
+            when (role) {
+                PRE -> it.copy(preId = id, suggestPre = false)
+                POST -> it.copy(postId = id, suggestPost = false)
+                else -> error("Unknown association role")
+            }
+        }
+        onSelectionChanged(selected)
+    }
 
     var pairingSkipped = false
         private set

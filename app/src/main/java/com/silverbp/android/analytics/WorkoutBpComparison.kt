@@ -5,6 +5,16 @@ import com.silverbp.android.exercise.ExerciseSession
 import com.silverbp.android.strength.StrengthWorkoutSession
 import java.time.Duration
 import java.time.Instant
+import kotlinx.serialization.Serializable
+
+/** A null id after an explicit unlink must stay unpaired on the next Room emission and on Save. */
+@Serializable
+data class WorkoutBpSelection(
+    val preId: String? = null,
+    val postId: String? = null,
+    val suggestPre: Boolean = preId == null,
+    val suggestPost: Boolean = postId == null,
+)
 
 /** Cardio keeps active duration. Pairing always uses the actual start and end instants. */
 data class WorkoutBpSession(

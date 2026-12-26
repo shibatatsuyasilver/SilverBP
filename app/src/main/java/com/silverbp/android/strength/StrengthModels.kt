@@ -2,12 +2,14 @@ package com.silverbp.android.strength
 
 import androidx.annotation.StringRes
 import com.silverbp.android.R
+import kotlinx.serialization.Serializable
 
 /**
  * Coarse body region for the exercise catalog filter chips. [raw] is the
  * persisted/synced discriminator; [labelRes] is the user-facing label.
  */
-enum class BodyPart(val raw: String, @StringRes val labelRes: Int) {
+@Serializable
+enum class BodyPart(val raw: String, @param:StringRes val labelRes: Int) {
     UpperBody("upper", R.string.bodypart_upper),
     LowerBody("lower", R.string.bodypart_lower),
     Core("core", R.string.bodypart_core),
@@ -22,6 +24,7 @@ enum class BodyPart(val raw: String, @StringRes val labelRes: Int) {
  * Post-workout difficulty self-report. Drives later auto-plan progression
  * (Phase 4). [raw] is the persisted/synced discriminator.
  */
+@Serializable
 enum class DifficultyFeedback(val raw: String) {
     TooEasy("too_easy"),
     JustRight("just_right"),
@@ -36,6 +39,7 @@ enum class DifficultyFeedback(val raw: String) {
  * A single exercise definition from the catalog (seeded library + user
  * favorites). [muscleGroups] are 中文 labels (e.g. 胸部 / 三頭肌).
  */
+@Serializable
 data class ExerciseCatalogItem(
     val id: String,
     val name: String,
@@ -49,6 +53,7 @@ data class ExerciseCatalogItem(
  * One logged set within a workout session. [weightKg] is null for bodyweight
  * moves. [skipped] marks a set the user explicitly passed on.
  */
+@Serializable
 data class SetLog(
     val id: String,
     val exerciseId: String,
@@ -72,4 +77,9 @@ data class StrengthWorkoutSession(
     val note: String = "",
     val difficulty: DifficultyFeedback? = null,
     val items: List<Pair<ExerciseCatalogItem, List<SetLog>>> = emptyList(),
+    val templateId: String? = null,
+    val templateNameSnapshot: String? = null,
+    val plannedSetsTotal: Int? = null,
+    val plannedExercisesCount: Int? = null,
+    val plannedSnapshotJson: String? = null,
 )

@@ -106,6 +106,8 @@ import com.silverbp.android.ui.onboarding.LinkAccountScreen
 import com.silverbp.android.ui.onboarding.OnboardingModelScreen
 import com.silverbp.android.ui.onboarding.OnboardingNicknameScreen
 import com.silverbp.android.ui.settings.SettingsScreen
+import com.silverbp.android.ui.strength.TemplateEditorScreen
+import com.silverbp.android.ui.strength.TemplateListScreen
 import com.silverbp.android.ui.strength.WorkoutSessionScreen
 import com.silverbp.android.ui.strength.WorkoutSummaryScreen
 import com.silverbp.android.ui.strength.WorkoutSummaryViewModel
@@ -156,7 +158,13 @@ fun AppNavHost() {
         if (pairing?.pairingSkipped == true) {
             Toast.makeText(context, R.string.bpworkout_pairing_skipped, Toast.LENGTH_LONG).show()
         }
-        rootNav.popBackStack(Routes.HOME, inclusive = false)
+        // Return to the launching template list with its updated adherence history.
+        val destination = if (rootNav.previousBackStackEntry?.destination?.route == Routes.STRENGTH_TEMPLATES) {
+            Routes.STRENGTH_TEMPLATES
+        } else {
+            Routes.HOME
+        }
+        rootNav.popBackStack(destination, inclusive = false)
     }
 
     val rootSettings by ServiceLocator.userSettings.flow.collectAsStateWithLifecycle(initialValue = null)
@@ -552,6 +560,29 @@ fun AppNavHost() {
                 onCancel = { rootNav.popBackStack(Routes.HOME, inclusive = false) },
             )
         }
+        composable(Routes.STRENGTH_TEMPLATES) {
+            TemplateListScreen(
+                onBack = { rootNav.popBackStack() },
+                onEdit = { rootNav.navigate(Routes.strengthTemplateEditor(it)) },
+                onStartStrengthSession = { rootNav.navigate(Routes.STRENGTH_SESSION) },
+                onMeasureBp = { rootNav.navigate(Routes.WORKOUT_BP_CAPTURE) },
+            )
+        }
+        composable(
+            Routes.STRENGTH_TEMPLATE_EDITOR,
+            arguments = listOf(
+                navArgument(Routes.ARG_TEMPLATE_ID) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+            ),
+        ) { entry ->
+            TemplateEditorScreen(
+                templateId = entry.arguments?.getString(Routes.ARG_TEMPLATE_ID),
+                onBack = { rootNav.popBackStack() },
+            )
+        }
         composable(Routes.STRENGTH_SESSION) {
             WorkoutSessionScreen(
                 onFinished = {
@@ -559,8 +590,7 @@ fun AppNavHost() {
                         popUpTo(Routes.STRENGTH_SESSION) { inclusive = true }
                     }
                 },
-                // Back keeps the live session in the store; the strength
-                // library's resume dialog is the re-entry path.
+                onMeasureBp = { rootNav.navigate(Routes.WORKOUT_BP_CAPTURE) },
                 onClose = { rootNav.popBackStack() },
             )
         }
@@ -570,7 +600,7 @@ fun AppNavHost() {
             WorkoutSummaryScreen(
                 vm = vm,
                 onSaved = { finishWorkout(vm.pairing) },
-                onDiscard = { rootNav.popBackStack(Routes.HOME, inclusive = false) },
+                onDiscard = { finishWorkout(null) },
                 onMeasureBp = { rootNav.navigate(Routes.WORKOUT_BP_CAPTURE) },
             )
         }
@@ -971,6 +1001,7 @@ private fun NavGraphBuilder.tabsGraph(rootNav: NavHostController, tabsNav: NavHo
         ExerciseHomeScreen(
             onStartSession = { rootNav.navigate(Routes.EXERCISE_SESSION) },
             onStartStrengthSession = { rootNav.navigate(Routes.STRENGTH_SESSION) },
+            onOpenTemplates = { rootNav.navigate(Routes.STRENGTH_TEMPLATES) },
             onCaptureMachine = { rootNav.navigate(Routes.MACHINE_CAPTURE) },
             onOpenDetail = { id -> rootNav.navigate(Routes.exerciseDetail(id)) },
             onOpenHistory = { rootNav.navigate(Routes.EXERCISE_HISTORY) },

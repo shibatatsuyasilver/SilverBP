@@ -58,6 +58,7 @@ fun LibraryScreen(
     onOpenDetail: (String) -> Unit,
     onBack: (() -> Unit)? = null,
     vm: ExerciseLibraryViewModel = viewModel(),
+    header: (@Composable () -> Unit)? = null,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
 
@@ -90,6 +91,7 @@ fun LibraryScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
+            if (header != null) item { header() }
             item {
                 OutlinedTextField(
                     value = state.query,

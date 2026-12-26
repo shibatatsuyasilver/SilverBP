@@ -58,6 +58,8 @@ internal class BackupInspection private constructor(
                 record.type == SyncEntityType.MEMBER -> MEMBER
                 record.type == SyncEntityType.MEDICATION -> MEDICATION
                 record.type == SyncEntityType.MEDICATION_REVISION -> REVISION
+                record.type == SyncEntityType.STRENGTH_WORKOUT_TEMPLATE ||
+                    record.type == SyncEntityType.STRENGTH_WORKOUT_TEMPLATE_ITEM -> TEMPLATE
                 record.type == SyncEntityType.MEDICATION_SCHEDULE && record.isTombstone -> SCHEDULE_DELETE
                 else -> ROOM
             }
@@ -74,6 +76,7 @@ internal class BackupInspection private constructor(
 
     fun settings() = records(SETTINGS)
     fun members() = records(MEMBER)
+    fun templates() = WorkoutTemplateBackup.decode(records(TEMPLATE))
 
     // Resolve prescriptions before their doses even if a peer interleaved
     // records. Apply v23 schedule tombstones after the paired parent delete.
@@ -88,6 +91,7 @@ internal class BackupInspection private constructor(
         private const val SETTINGS: Byte = 3
         private const val MEDICATION: Byte = 4
         private const val REVISION: Byte = 5
+        private const val TEMPLATE: Byte = 6
 
         suspend fun read(
             input: InputStream,

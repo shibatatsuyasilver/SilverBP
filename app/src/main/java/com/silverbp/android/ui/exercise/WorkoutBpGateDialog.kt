@@ -44,18 +44,25 @@ fun WorkoutBpGateDialog(
     onProceed: (preBpReadingId: String?) -> Unit,
     onMeasure: () -> Unit,
     onDismiss: () -> Unit,
+    resumeStartedAtMillis: Long? = null,
+    previousPreId: String? = null,
 ) {
-    val data by remember {
+    // A reading taken during a break may change the gate verdict, but can never
+    // replace the pre-workout reading with a measurement after the original start.
+    val data by remember(resumeStartedAtMillis) {
         observeWorkoutBpData(ServiceLocator.bpRepository, ServiceLocator.bpWorkoutAssociationRepository) { engine, readings ->
             val now = Instant.now()
             val from = now.minus(24, ChronoUnit.HOURS)
             val gate = CoachEngine.shouldAllowWorkout(readings.filter { it.timestamp in from..now }, now)
-            gate to engine.preCandidates(now)
+            gate to engine.preCandidates(resumeStartedAtMillis?.let(Instant::ofEpochMilli) ?: now)
         }
     }.collectAsStateWithLifecycle(initialValue = null)
     val (gate, candidates) = data ?: return
     val isBlock = gate is WorkoutBpGate.Block
-    var selected by remember(candidates) { mutableStateOf(candidates.firstOrNull()?.bpReadingId) }
+    val resuming = resumeStartedAtMillis != null
+    var selected by remember(candidates, previousPreId) {
+        mutableStateOf(previousPreId ?: candidates.firstOrNull()?.bpReadingId)
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -73,7 +80,10 @@ fun WorkoutBpGateDialog(
             ) {
                 gate.reasonRes?.let { Text(stringResource(it), style = MaterialTheme.typography.titleMedium) }
                 Text(
-                    stringResource(R.string.bpworkout_gate_hint, WorkoutBpComparisonEngine.WINDOW_MINUTES),
+                    stringResource(
+                        if (resuming) R.string.strength_resume_bp_hint else R.string.bpworkout_gate_hint,
+                        WorkoutBpComparisonEngine.WINDOW_MINUTES,
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 if (candidates.isEmpty()) Text(stringResource(R.string.bpworkout_no_candidates))
@@ -100,11 +110,11 @@ fun WorkoutBpGateDialog(
                 }
                 if (isBlock) {
                     TextButton(onClick = { onProceed(selected) }, modifier = Modifier.heightIn(min = AppSpacing.touchTarget)) {
-                        Text(stringResource(R.string.bpworkout_gate_start_anyway))
+                        Text(stringResource(if (resuming) R.string.strength_resume_anyway else R.string.bpworkout_gate_start_anyway))
                     }
                 } else {
                     OutlinedButton(onClick = { onProceed(selected) }, modifier = Modifier.heightIn(min = AppSpacing.touchTarget)) {
-                        Text(stringResource(R.string.bpworkout_gate_start))
+                        Text(stringResource(if (resuming) R.string.exercise_resume else R.string.bpworkout_gate_start))
                     }
                 }
             }

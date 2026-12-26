@@ -40,6 +40,8 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         ExerciseCatalogItemEntity::class,
         StrengthWorkoutSessionEntity::class,
         SetLogEntity::class,
+        WorkoutTemplateEntity::class,
+        WorkoutTemplateItemEntity::class,
         BpWorkoutAssociationEntity::class,
         FoodLogEntity::class,
         MemberEntity::class,
@@ -77,6 +79,7 @@ abstract class SilverBpDatabase : RoomDatabase() {
     abstract fun syncDao(): SyncDao
     abstract fun localSyncMutationDao(): LocalSyncMutationDao
     abstract fun exerciseLibraryDao(): ExerciseLibraryDao
+    abstract fun workoutTemplateDao(): WorkoutTemplateDao
     abstract fun strengthWorkoutDao(): StrengthWorkoutDao
     abstract fun bpWorkoutAssociationDao(): BpWorkoutAssociationDao
     abstract fun foodLogDao(): FoodLogDao
@@ -86,7 +89,7 @@ abstract class SilverBpDatabase : RoomDatabase() {
     abstract fun careGrantDao(): CareGrantDao
 
     companion object {
-        const val VERSION = 26
+        const val VERSION = 27
         const val DB_NAME = "silverbp.db"
         private const val TAG = "SilverBpDatabase"
 
@@ -1244,6 +1247,60 @@ internal val MIGRATION_25_26: Migration = object : Migration(25, 26) {
     }
 }
 
+/** v26 → v27: old workouts keep their original rows and have no inferred targets. */
+internal val MIGRATION_26_27: Migration = object : Migration(26, 27) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE strength_workout_session ADD COLUMN templateId TEXT")
+        db.execSQL("ALTER TABLE strength_workout_session ADD COLUMN templateNameSnapshot TEXT")
+        db.execSQL("ALTER TABLE strength_workout_session ADD COLUMN plannedSetsTotal INTEGER")
+        db.execSQL("ALTER TABLE strength_workout_session ADD COLUMN plannedExercisesCount INTEGER")
+        db.execSQL("ALTER TABLE strength_workout_session ADD COLUMN plannedSnapshotJson TEXT")
+        db.execSQL("CREATE INDEX index_strength_workout_session_startedAt ON strength_workout_session (startedAt)")
+        db.execSQL(
+            "CREATE INDEX index_strength_workout_session_templateId_endedAt " +
+                "ON strength_workout_session (templateId, endedAt)",
+        )
+        db.execSQL("CREATE INDEX index_set_log_exerciseId ON set_log (exerciseId)")
+        db.execSQL(
+            """
+            CREATE TABLE strength_workout_template (
+                id TEXT NOT NULL PRIMARY KEY,
+                name TEXT NOT NULL,
+                notes TEXT,
+                defaultRestSeconds INTEGER NOT NULL,
+                createdAt INTEGER NOT NULL,
+                updatedAt INTEGER NOT NULL,
+                lastUsedAt INTEGER
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE strength_workout_template_item (
+                id TEXT NOT NULL PRIMARY KEY,
+                templateId TEXT NOT NULL,
+                exerciseId TEXT NOT NULL,
+                orderIndex INTEGER NOT NULL,
+                plannedSets INTEGER NOT NULL,
+                plannedReps INTEGER NOT NULL,
+                plannedWeightKg REAL,
+                restSeconds INTEGER,
+                notes TEXT,
+                FOREIGN KEY(templateId) REFERENCES strength_workout_template(id) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX index_strength_workout_template_item_templateId_orderIndex " +
+                "ON strength_workout_template_item (templateId, orderIndex)",
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX index_strength_workout_template_item_templateId_exerciseId " +
+                "ON strength_workout_template_item (templateId, exerciseId)",
+        )
+    }
+}
+
 /** One chain for both production database factories and full-upgrade validation. */
 internal val ALL_MIGRATIONS = arrayOf(
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
@@ -1252,4 +1309,5 @@ internal val ALL_MIGRATIONS = arrayOf(
     MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17,
     MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21,
     MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26,
+    MIGRATION_26_27,
 )

@@ -61,7 +61,8 @@ internal object LwwTables {
      */
     fun restoreKey(type: SyncEntityType): String? = when (type) {
         SyncEntityType.USER_PROFILE, SyncEntityType.TAG, SyncEntityType.CHAT_SESSION,
-        SyncEntityType.CHAT_MESSAGE, SyncEntityType.ROUTE_POINT, SyncEntityType.MEDICATION_DOSE -> "id"
+        SyncEntityType.CHAT_MESSAGE, SyncEntityType.ROUTE_POINT, SyncEntityType.MEDICATION_DOSE,
+        SyncEntityType.STRENGTH_WORKOUT_TEMPLATE, SyncEntityType.STRENGTH_WORKOUT_TEMPLATE_ITEM -> "id"
         SyncEntityType.READING_TAG -> "restoreRow"
         else -> pkColumnFor(type)?.second
     }

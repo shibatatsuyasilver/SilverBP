@@ -50,6 +50,9 @@ enum class SyncEntityType(val tag: Int, val tableName: String) {
     CARE_SHARE(26, "care_share"),
     /** Append-only prescription snapshots. Parent and dose field tags stay compatible. */
     MEDICATION_REVISION(27, "medication_revision"),
+    /** Backup-only records. Never put new record types on a legacy LAN peer's watermark. */
+    STRENGTH_WORKOUT_TEMPLATE(28, "strength_workout_template"),
+    STRENGTH_WORKOUT_TEMPLATE_ITEM(29, "strength_workout_template_item"),
     SETTINGS_KV(64, "settings_kv"),
     BLOB_META(65, "blob_meta");
 

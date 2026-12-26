@@ -71,6 +71,8 @@ internal class RestoreFixture : Closeable {
     private val sleep = SleepLogSyncMapper(db.sleepDao())
     private val diet = DietCheckSyncMapper(db.dietDao())
     private val member = MemberSyncMapper(db.memberDao(), db.syncDao())
+    private val strength = StrengthWorkoutSessionSyncMapper(db.strengthWorkoutDao(), db.syncDao())
+    private val sets = SetLogSyncMapper(db.strengthWorkoutDao())
     val manager = BackupManager(
         database = db,
         sourceFactory = {
@@ -79,6 +81,7 @@ internal class RestoreFixture : Closeable {
                 db.medicationDoseDao(), db.achievementDao(), db.coachPlanDao(), db.sleepDao(), db.dietDao(),
                 bp, exercise, routes, medication, schedules, doses, steps, medals, plans, tasks, sleep, diet,
                 clock, syncDao = db.syncDao(), memberDao = db.memberDao(), memberMapper = member,
+                strengthWorkoutDao = db.strengthWorkoutDao(), strengthWorkoutSessionMapper = strength, setLogMapper = sets,
                 medicationRevisionDao = db.medicationRevisionDao(), medicationRevisionMapper = revisions,
             )
         },
@@ -86,6 +89,7 @@ internal class RestoreFixture : Closeable {
             CombinedRoomSyncSink(
                 bp, exercise, routes, medication, schedules, doses, steps, medals, plans, tasks, sleep, diet,
                 syncDao = db.syncDao(), memberMapper = member, settingsKvMapper = mapper,
+                strengthWorkoutSessionMapper = strength, setLogMapper = sets,
                 medicationRevisionMapper = revisions,
             )
         },

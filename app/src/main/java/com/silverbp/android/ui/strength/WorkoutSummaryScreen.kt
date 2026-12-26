@@ -16,7 +16,9 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -43,13 +45,7 @@ import com.silverbp.android.ui.exercise.WorkoutBpSummaryCard
 import com.silverbp.android.ui.theme.AppSpacing
 import com.silverbp.android.ui.theme.PillShape
 
-/**
- * System back deliberately stays unhandled here: it leaves the Finished
- * snapshot in the live store, and the strength library's resume dialog routes
- * the user back to this summary (via the session route's Finished forward).
- * Only 儲存/捨棄 clear the store. Known limitation: the snapshot is in-memory
- * only and lost on process death (cardio-style checkpoint is a v1.1 item).
- */
+/** System back leaves the finished checkpoint available until Save or Discard. */
 @Composable
 fun WorkoutSummaryScreen(
     onSaved: () -> Unit,
@@ -59,8 +55,9 @@ fun WorkoutSummaryScreen(
 ) {
     val saving by vm.saving.collectAsStateWithLifecycle()
     BackHandler(enabled = saving) { /* Finish the workout and its pairings together. */ }
+    val saveFailed by vm.saveFailed.collectAsStateWithLifecycle()
     val live = vm.live
-    var selected by rememberSaveable { mutableStateOf<DifficultyFeedback?>(null) }
+    var selected by rememberSaveable { mutableStateOf(live?.difficulty) }
 
     if (live == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -84,10 +81,27 @@ fun WorkoutSummaryScreen(
         )
 
         HeroCard {
+            live.templateNameSnapshot?.let { Text(it, style = MaterialTheme.typography.titleLarge) }
             Text(
                 stringResource(R.string.strength_summary_total_sets, live.completedSets),
                 style = MaterialTheme.typography.headlineLarge,
             )
+            vm.adherence?.let { stats ->
+                if (stats.plannedSets > 0) {
+                    Text(
+                        stringResource(
+                            R.string.strength_summary_adherence,
+                            stats.creditedSets, stats.plannedSets, stats.completionPercent,
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(R.string.strength_summary_exercises, stats.exercisesCompleted, stats.plannedExercises),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+                Text(stringResource(R.string.strength_summary_volume, stats.volumeKg), style = MaterialTheme.typography.bodyLarge)
+            }
             HeroPulsePill(
                 text = stringResource(
                     R.string.strength_summary_duration,
@@ -112,13 +126,25 @@ fun WorkoutSummaryScreen(
                     ExpressiveFilterChip(
                         label = label,
                         selected = selected == difficulty,
-                        onClick = { selected = difficulty },
+                        onClick = {
+                            if (!saving) {
+                                selected = difficulty
+                                vm.selectDifficulty(difficulty)
+                            }
+                        },
                     )
                 }
             }
         }
 
         vm.pairing?.let { WorkoutBpSummaryCard(it, onMeasureBp, saving) }
+
+        if (saveFailed) {
+            Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+                Icon(Icons.Filled.ErrorOutline, null, tint = MaterialTheme.colorScheme.error)
+                Text(stringResource(R.string.strength_save_failed), color = MaterialTheme.colorScheme.error)
+            }
+        }
 
         Row(
             Modifier.fillMaxWidth(),

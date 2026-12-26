@@ -115,7 +115,10 @@ class BackupManager(
             val records = ArrayList<SyncRecord>()
             // Read the parent, immutable snapshots and linked doses from the
             // same database state, even if the prescription changes during export.
-            records += database.withGatedTransaction { source.snapshotAll(includeChat = options.includeChat) }
+            database.withGatedTransaction {
+                records += source.snapshotAll(includeChat = options.includeChat)
+                records += WorkoutTemplateBackup.snapshot(database.workoutTemplateDao())
+            }
             // 過濾掉 chat record(若使用者取消勾選 — 雙重保險,雖然 snapshotAll 已遵守 flag).
             if (!options.includeChat) {
                 records.removeAll {
@@ -253,7 +256,9 @@ class BackupManager(
                         invalidateOwnerCache()
                     }
                     if (plan.legacy) ensureOwnerId()
-                    val result = plan.apply(sinkFactory(), revoked)
+                    val result = plan.apply(sinkFactory(), revoked) { group ->
+                        database.workoutTemplateDao().replace(group.template, group.items)
+                    }
                     preview.verifyRoomResult(result)
                     check(database.memberDao().getOwner() != null) { "Missing owner after restore" }
                     val stopped = enabledBefore - schedules.allEnabled().map { it.id }
@@ -323,6 +328,8 @@ class BackupManager(
         db.execSQL("DELETE FROM food_log")
         db.execSQL("DELETE FROM set_log")
         db.execSQL("DELETE FROM strength_workout_session")
+        db.execSQL("DELETE FROM strength_workout_template_item")
+        db.execSQL("DELETE FROM strength_workout_template")
         db.execSQL("DELETE FROM exercise_catalog_item")
         db.execSQL("DELETE FROM bp_workout_association")
         db.execSQL("DELETE FROM chat_message")
