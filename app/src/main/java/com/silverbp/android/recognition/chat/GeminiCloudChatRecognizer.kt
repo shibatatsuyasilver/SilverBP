@@ -7,11 +7,13 @@ import android.graphics.Bitmap
 import android.util.Base64
 import com.silverbp.android.chat.ChatMessage
 import com.silverbp.android.recognition.GeminiContent
+import com.silverbp.android.recognition.GeminiGenConfig
 import com.silverbp.android.recognition.GeminiInlineData
 import com.silverbp.android.recognition.GeminiPart
 import com.silverbp.android.recognition.NativeCloudClient
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.decodeFileWithExif
+import com.silverbp.android.recognition.geminiGenerationConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
@@ -94,19 +96,7 @@ class GeminiCloudChatRecognizer(
             systemInstruction = if (systemText.isNotBlank()) {
                 GeminiContent(parts = listOf(GeminiPart(text = systemText)))
             } else null,
-            generationConfig = ChatGenConfig(
-                temperature = 0.6,
-                topP = 0.95,
-                maxOutputTokens = 1024,
-                // Disable thinking ONLY on models that support the field.
-                // Flash 2.5 / Pro 2.5 default thinking=ON and leak the trace
-                // ("User asks: ...", "Constraints: ...") into the response.
-                // Gemma cloud + flash-lite don't have thinking and reject
-                // this field with HTTP 400 INVALID_ARGUMENT.
-                thinkingConfig = if (supportsThinkingConfig(modelId)) {
-                    ThinkingConfig(thinkingBudget = 0)
-                } else null,
-            ),
+            generationConfig = geminiGenerationConfig(modelId),
         )
         val payload = json.encodeToString(ChatRequest.serializer(), body)
 
@@ -359,17 +349,8 @@ class GeminiCloudChatRecognizer(
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private const val CHAT_IMAGE_MAX_DIM = 1536
 
-        /**
-         * Only `gemini-2.5-pro` and `gemini-2.5-flash` accept `thinkingConfig`
-         * on the REST API. `gemini-2.5-flash-lite` and Gemma cloud models
-         * reject it with 400 INVALID_ARGUMENT.
-         */
-        internal fun supportsThinkingConfig(modelId: String): Boolean {
-            val m = modelId.lowercase()
-            if (!m.startsWith("gemini-2.5-")) return false
-            if (m.contains("flash-lite")) return false
-            return true
-        }
+        internal fun supportsThinkingConfig(modelId: String): Boolean =
+            geminiGenerationConfig(modelId).thinkingConfig != null
     }
 }
 
@@ -377,20 +358,7 @@ class GeminiCloudChatRecognizer(
 private class ChatRequest(
     val contents: List<GeminiContent>,
     @SerialName("system_instruction") val systemInstruction: GeminiContent? = null,
-    val generationConfig: ChatGenConfig,
-)
-
-@Serializable
-private class ChatGenConfig(
-    val temperature: Double,
-    val topP: Double,
-    val maxOutputTokens: Int,
-    val thinkingConfig: ThinkingConfig? = null,
-)
-
-@Serializable
-private data class ThinkingConfig(
-    val thinkingBudget: Int,
+    val generationConfig: GeminiGenConfig,
 )
 
 @Serializable
@@ -398,7 +366,7 @@ private class ChatStreamChunk(
     val candidates: List<ChatCandidate>? = null,
 ) {
     fun text(): String = candidates?.firstOrNull()?.content?.parts
-        ?.mapNotNull { it.text }?.joinToString("").orEmpty()
+        ?.mapNotNull { it.answerText }?.joinToString("").orEmpty()
 }
 
 @Serializable

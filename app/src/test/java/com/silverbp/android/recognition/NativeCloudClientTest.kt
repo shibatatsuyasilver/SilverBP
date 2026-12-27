@@ -66,6 +66,36 @@ class NativeCloudClientTest {
 
     private fun Request.payload() = JSONObject(Buffer().also { body!!.writeTo(it) }.readUtf8())
 
+    @Test fun presetsUseProviderSpecificEffortOptionsWithoutChangingLegacyRequests() {
+        fun payload(openAi: Boolean, id: String) =
+            JSONObject(nativeRequestBody(openAi, id, "", listOf(user), null))
+
+        assertEquals(
+            listOf("gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.1-terra", "gpt-6-luna"),
+            NativeCloudClient.OPENAI_MODELS,
+        )
+        for (id in NativeCloudClient.OPENAI_MODELS) {
+            val body = payload(true, id)
+            assertEquals("low", body.getString("reasoning_effort"))
+            assertTrue(body.has("max_completion_tokens"))
+            assertFalse(body.getBoolean("store"))
+            assertFalse(body.has("max_tokens") || body.has("output_config"))
+        }
+        assertFalse(payload(true, "gpt-5.4-mini").has("reasoning_effort"))
+
+        assertEquals(
+            listOf("claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5"),
+            NativeCloudClient.ANTHROPIC_MODELS,
+        )
+        for (id in NativeCloudClient.ANTHROPIC_MODELS) {
+            val body = payload(false, id)
+            assertEquals("low", body.getJSONObject("output_config").getString("effort"))
+            assertTrue(body.has("max_tokens"))
+            assertFalse(body.has("thinking") || body.has("temperature") || body.has("reasoning_effort"))
+        }
+        assertFalse(payload(false, "claude-haiku-4-5").has("output_config"))
+    }
+
     private fun answer(provider: RecognitionBackend, text: String) = if (provider == OpenAI) {
         """{"choices":[{"message":{"content":${JSONObject.quote(text)},"refusal":null},"finish_reason":"stop"}]}"""
     } else {
@@ -90,6 +120,7 @@ class NativeCloudClientTest {
         assertEquals("application/json; charset=utf-8", sent.body!!.contentType().toString())
         val body = sent.payload()
         assertEquals("selected-openai", body.getString("model"))
+        assertFalse(body.has("reasoning_effort"))
         assertFalse(body.getBoolean("store"))
         assertTrue(body.getInt("max_completion_tokens") > 0)
         assertFalse(body.has("max_tokens"))
@@ -128,6 +159,7 @@ class NativeCloudClientTest {
         assertEquals("2023-06-01", sent.header("anthropic-version"))
         val body = sent.payload()
         assertEquals("selected-claude", body.getString("model"))
+        assertFalse(body.has("output_config"))
         assertTrue(body.getInt("max_tokens") > 0)
         assertFalse(body.has("max_completion_tokens"))
         assertEquals("persona\n\nreviewed summary", body.getString("system"))
@@ -157,7 +189,7 @@ class NativeCloudClientTest {
             assertTrue(model.supportsImages())
             assertEquals("ok", model.chat(listOf(user)).single())
             val body = fixture.sent.single().payload()
-            assertEquals(if (provider == OpenAI) "gpt-5.4-mini" else "claude-haiku-4-5", body.getString("model"))
+            assertEquals(if (provider == OpenAI) "gpt-6.2-sol" else "claude-sonnet-5-6", body.getString("model"))
             assertFalse(body.has("system"))
             assertFalse(body.toString().contains(settings.systemPrompt))
             val turns = body.getJSONArray("messages")

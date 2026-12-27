@@ -1,5 +1,7 @@
 package com.silverbp.android.ui.settings
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -49,6 +52,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -172,12 +176,13 @@ fun AdvancedSettingsScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             Box(
-                Modifier.fillMaxWidth().windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                ),
+                Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.76f))
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.widthIn(max = 640.dp)) { ProviderNavigation(active, onClose) }
+                HorizontalDivider(Modifier.align(Alignment.BottomCenter))
             }
         },
     ) { padding ->
@@ -185,7 +190,9 @@ fun AdvancedSettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .consumeWindowInsets(padding)
                 .imePadding()
+                .clipToBounds()
                 .wrapContentWidth()
                 .widthIn(max = 640.dp)
                 .verticalScroll(rememberScrollState())
@@ -368,7 +375,7 @@ fun AdvancedSettingsScreen(
             // Android also offers a system-managed model outside the four-card deck.
             if (active != RecognitionBackend.AICore) {
                 Column(
-                    cardMargin.fillMaxWidth().frosted(24.dp, elevation = 3.dp).padding(AppSpacing.cardPadding),
+                    cardMargin.fillMaxWidth().frosted(24.dp).padding(AppSpacing.cardPadding),
                     verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
                 ) {
                     Text(stringResource(R.string.settings_backend_aicore_title), style = MaterialTheme.typography.titleLarge)
@@ -575,12 +582,14 @@ private fun ModelVariantRow(
                 }
             }
         } else {
-            TextButton(onClick = onDownload, enabled = !inProgress) {
+            val tint = if (inProgress) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
+            OutlinedButton(
+                onClick = onDownload, enabled = !inProgress,
+                border = BorderStroke(1.dp, tint.copy(alpha = 0.65f)),
+            ) {
                 Text(
-                    stringResource(
-                        if (inProgress) R.string.model_button_downloading
-                        else R.string.model_button_download,
-                    ),
+                    stringResource(if (inProgress) R.string.model_button_downloading else R.string.model_button_download),
+                    color = tint,
                 )
             }
         }

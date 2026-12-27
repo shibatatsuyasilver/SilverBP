@@ -137,7 +137,7 @@ class ProviderSettingsTest {
         val connected = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.provider_connected)
         compose.onNodeWithText(connected).assertIsDisplayed()
         compose.runOnIdle {
-            assertEquals(Triple(RecognitionBackend.OpenAI, "sk-fixture", "gpt-5.4-mini"), checks.single())
+            assertEquals(Triple(RecognitionBackend.OpenAI, "sk-fixture", "gpt-6.2-sol"), checks.single())
         }
         click("deleteKey")
         dialogAction(R.string.delete).assertIsDisplayed()

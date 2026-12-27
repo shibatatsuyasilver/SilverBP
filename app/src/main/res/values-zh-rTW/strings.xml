@@ -532,7 +532,7 @@
     <string name="settings_ocr_prompt_help">留空 = 使用內建預設 prompt。下一張照片即套用,不需重新載入模型。</string>
 
     <!-- 設定頁:Gemini 雲端 -->
-    <string name="settings_gemini_help">可至 https://aistudio.google.com/app/apikey 取得金鑰。一般照片可選 Flash，畫面模糊或有反光時可改用 Pro。</string>
+    <string name="settings_gemini_help">可至 https://aistudio.google.com/app/apikey 取得金鑰。預設模型為 Gemini Helium，可在「模型」選單中切換。</string>
     <string name="settings_gemini_model_label">Gemini 模型</string>
 
     <!-- 設定頁:AICore (Gemini Nano) -->
@@ -549,8 +549,8 @@
 
     <!-- 設定頁:聊天角色提示 -->
     <string name="settings_chat_section">聊天設定</string>
-    <string name="settings_chat_persona_label">聊天 persona</string>
-    <string name="settings_chat_persona_help">留空 = 使用內建預設 persona。下一輪訊息即套用,不需重新載入模型。</string>
+    <string name="settings_chat_persona_label">聊天角色風格</string>
+    <string name="settings_chat_persona_help">留空即可使用預設的角色風格。變更會從下一則訊息開始套用，無須重新載入模型。</string>
 
     <!-- 設定頁:跨裝置同步 -->
     <string name="settings_sync_section">跨裝置同步</string>

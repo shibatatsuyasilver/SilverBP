@@ -39,7 +39,7 @@ data class UserSettings(
     val selectedModelId: String = ModelCatalog.default.id,
     /** Google AI Studio API key for the cloud route. Keystore-wrapped at rest. */
     val geminiApiKey: String = "",
-    /** Gemini model id (e.g. "gemini-2.5-flash"). */
+    /** Gemini API model ID, including custom and previously saved models. */
     val geminiModel: String = GeminiCloudRecognizer.DEFAULT_MODEL,
     /** Each provider has its own device-local, Keystore-wrapped key. */
     val openAiApiKey: String = "",

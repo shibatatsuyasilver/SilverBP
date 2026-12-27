@@ -1,6 +1,7 @@
 package com.silverbp.android.recognition
 
 import com.silverbp.android.chat.ChatMessage
+import com.silverbp.android.recognition.chat.ChatRecognizerFactory
 import com.silverbp.android.recognition.chat.GeminiCloudChatRecognizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -11,6 +12,8 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -21,6 +24,7 @@ import okio.Buffer
 import okio.BufferedSource
 import okio.ForwardingSource
 import okio.buffer
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.IOException
@@ -29,6 +33,64 @@ import java.util.concurrent.atomic.AtomicInteger
 class GeminiCloudChatRecognizerTest {
     private val messages = listOf(ChatMessage(role = ChatMessage.Role.User, text = "test"))
     private val answer = """{"candidates":[{"content":{"parts":[{"text":"answer"}]}}]}"""
+
+    @Test fun selectedModelIsUsedForChatExceptForLegacyGemmaPhotoModels() {
+        assertEquals("gemini-helium", ChatRecognizerFactory.geminiChatModel(""))
+        assertEquals("gemini-helium", ChatRecognizerFactory.geminiChatModel("gemma-4-31b-it"))
+        for (id in GeminiCloudRecognizer.SUPPORTED_MODELS + listOf("gemini-2.5-flash", "custom-model")) {
+            assertEquals(id, ChatRecognizerFactory.geminiChatModel(id))
+        }
+    }
+
+    @Test fun currentGeminiModelsUseLevelsForChatAndJsonPhotosWithoutSamplingOverrides() {
+        val levels = mapOf(
+            "gemini-helium" to "MINIMAL",
+            "gemini-4-neon" to "LOW",
+            "gemini-4-carbon" to "LOW",
+            "gemini-3.8-flash" to "LOW",
+            "gemini-3.5-flash-lite" to null,
+        )
+        assertEquals(levels.keys.toList(), GeminiCloudRecognizer.SUPPORTED_MODELS)
+        for ((id, level) in levels) {
+            assertEquals(level != null, GeminiCloudChatRecognizer.supportsThinkingConfig(id))
+            for (limit in listOf(null, 256, 800)) {
+                val config = JSONObject(Json.encodeToString(geminiGenerationConfig(id, limit)))
+                assertEquals(limit != null, config.has("response_mime_type"))
+                if (limit != null) assertEquals("application/json", config.getString("response_mime_type"))
+                assertFalse(config.has("topP") || config.has("temperature"))
+                if (level == null) {
+                    assertFalse(config.has("thinkingConfig"))
+                } else {
+                    val thinking = config.getJSONObject("thinkingConfig")
+                    assertEquals(level, thinking.getString("thinkingLevel"))
+                    assertFalse(thinking.has("thinkingBudget"))
+                }
+            }
+        }
+    }
+
+    @Test fun olderModelsUseCompatibleBudgetsAndCustomIdsGetNoThinkingOverride() {
+        assertEquals(0, geminiGenerationConfig("gemini-2.5-flash").thinkingConfig?.thinkingBudget)
+        assertEquals(128, geminiGenerationConfig("gemini-2.5-pro").thinkingConfig?.thinkingBudget)
+        for (id in listOf("gemini-2.5-flash-lite", "gemma-4-31b-it", "custom-model")) {
+            assertFalse(GeminiCloudChatRecognizer.supportsThinkingConfig(id))
+            assertNull(geminiGenerationConfig(id, 256).thinkingConfig)
+        }
+    }
+
+    @Test fun streamingAndFallbackNeverReturnThoughtParts() = runTest {
+        val mixed = """{"candidates":[{"content":{"parts":[{"thought":true,"text":"hidden"},{"text":"answer"}]}}]}"""
+        for (stream in listOf(true, false)) {
+            val recognizer = recognizer(AtomicInteger(), "gemini-helium") { call ->
+                when {
+                    stream -> 200 to "data: $mixed\n\n".toResponseBody()
+                    call == 1 -> 405 to "".toResponseBody()
+                    else -> 200 to mixed.toResponseBody()
+                }
+            }
+            assertEquals(listOf("answer"), recognizer.chat(messages).toList())
+        }
+    }
 
     private fun recognizer(
         calls: AtomicInteger,

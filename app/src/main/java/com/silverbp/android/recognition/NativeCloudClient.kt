@@ -177,8 +177,10 @@ internal class NativeCloudClient(
     }
 
     companion object {
-        const val DEFAULT_OPENAI_MODEL = "gpt-5.4-mini"
-        const val DEFAULT_ANTHROPIC_MODEL = "claude-haiku-4-5"
+        const val DEFAULT_OPENAI_MODEL = "gpt-6.2-sol"
+        val OPENAI_MODELS = listOf(DEFAULT_OPENAI_MODEL, "gpt-6.3-astra", "gpt-6.1-terra", "gpt-6-luna")
+        const val DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-6"
+        val ANTHROPIC_MODELS = listOf(DEFAULT_ANTHROPIC_MODEL, "claude-opus-5-6", "claude-haiku-5-5")
 
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private val defaultClient by lazy {

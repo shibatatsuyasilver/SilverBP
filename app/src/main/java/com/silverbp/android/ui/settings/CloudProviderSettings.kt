@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Layers
@@ -173,7 +174,7 @@ internal fun ProviderSettings(
         }
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("providers.controls")
-                .frosted(30.dp, elevation = 4.dp).padding(horizontal = 17.dp, vertical = 12.dp),
+                .frosted(30.dp).padding(horizontal = 17.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (active != browsing) {
@@ -355,8 +356,8 @@ private fun ModelChooser(backend: RecognitionBackend, model: String, enabled: Bo
     val models = remember(backend, model) {
         val defaults = when (backend) {
             RecognitionBackend.Cloud -> GeminiCloudRecognizer.SUPPORTED_MODELS
-            RecognitionBackend.OpenAI -> listOf(NativeCloudClient.DEFAULT_OPENAI_MODEL, "gpt-5.4")
-            RecognitionBackend.Anthropic -> listOf(NativeCloudClient.DEFAULT_ANTHROPIC_MODEL, "claude-sonnet-4-5")
+            RecognitionBackend.OpenAI -> NativeCloudClient.OPENAI_MODELS
+            RecognitionBackend.Anthropic -> NativeCloudClient.ANTHROPIC_MODELS
             else -> error("Expected a cloud provider")
         }
         (defaults + model).distinct()
@@ -403,9 +404,11 @@ private fun ModelChooser(backend: RecognitionBackend, model: String, enabled: Bo
             Modifier.fillMaxWidth().testTag("providers.custom").clickable(enabled = enabled, role = Role.Button) {
                 custom = !custom
                 draft = model
-            }.heightIn(min = AppSpacing.touchTarget).padding(start = 29.dp),
+            }.heightIn(min = AppSpacing.touchTarget),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Icon(Icons.Outlined.Code, null, Modifier.size(21.dp), tint = colors.primary)
             Text(stringResource(R.string.provider_custom), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                 color = colors.primary)
             Icon(if (custom) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,

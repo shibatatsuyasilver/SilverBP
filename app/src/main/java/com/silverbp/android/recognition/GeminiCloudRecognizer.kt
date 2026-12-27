@@ -16,6 +16,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
 
+private const val TAG = "GeminiCloud"
+
 /**
  * Google Gemini multimodal API recognizer.
  *
@@ -26,10 +28,8 @@ import java.util.concurrent.TimeUnit
  * API keys are Keystore-wrapped in DataStore (Settings screen).
  *
  * @param apiKey  Google AI Studio key (`AIza...`). Get one at https://aistudio.google.com/app/apikey
- * @param modelId Default `gemini-2.5-flash` — fast & cheap. Use `gemini-2.5-pro` for tougher photos.
+ * @param modelId Saved Gemini API model ID, or [DEFAULT_MODEL] for new configurations.
  */
-private const val TAG = "GeminiCloud"
-
 class GeminiCloudRecognizer(
     private val apiKey: String,
     private val modelId: String = DEFAULT_MODEL,
@@ -65,12 +65,7 @@ class GeminiCloudRecognizer(
                     GeminiPart(text = BpPrompt.systemAndExtract(systemOverride)),
                 )),
             ),
-            generationConfig = GeminiGenConfig(
-                temperature = 0.0,
-                topP = 0.95,
-                maxOutputTokens = 256,
-                responseMimeType = "application/json",
-            ),
+            generationConfig = geminiGenerationConfig(modelId, photoTokenLimit = 256),
         )
 
         val payload = json.encodeToString(GeminiRequest.serializer(), body)
@@ -108,7 +103,7 @@ class GeminiCloudRecognizer(
         }
         val firstCandidate = parsed.candidates?.firstOrNull()
         val rawText = firstCandidate
-            ?.content?.parts?.firstOrNull { it.text != null }?.text
+            ?.content?.parts?.firstNotNullOfOrNull { it.answerText }
             ?: run {
                 android.util.Log.w(TAG, "[Cloud] response has no text")
                 android.util.Log.w(TAG, "[Cloud] response rejected")
@@ -124,18 +119,13 @@ class GeminiCloudRecognizer(
     }
 
     companion object {
-        const val DEFAULT_MODEL = "gemini-2.5-flash"
+        const val DEFAULT_MODEL = "gemini-helium"
         val SUPPORTED_MODELS = listOf(
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
-            "gemini-2.5-pro",
-            "gemma-3-27b-it",
-            "gemma-3-12b-it",
-            "gemma-3-4b-it",
-            "gemma-4-31b-it",
-            "gemma-4-26b-a4b-it",
-            "gemma-4-e4b-it",
-            "gemma-4-e2b-it",
+            DEFAULT_MODEL,
+            "gemini-4-neon",
+            "gemini-4-carbon",
+            "gemini-3.8-flash",
+            "gemini-3.5-flash-lite",
         )
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     }
@@ -182,12 +172,7 @@ class GeminiCloudNutritionRecognizer(
                     GeminiPart(text = NutritionPrompt.systemAndAnalyze()),
                 )),
             ),
-            generationConfig = GeminiGenConfig(
-                temperature = 0.0,
-                topP = 0.95,
-                maxOutputTokens = 800,
-                responseMimeType = "application/json",
-            ),
+            generationConfig = geminiGenerationConfig(modelId, photoTokenLimit = 800),
         )
 
         val payload = json.encodeToString(GeminiRequest.serializer(), body)
@@ -218,7 +203,7 @@ class GeminiCloudNutritionRecognizer(
             throw BpExtractionError.InvalidJson
         }
         val rawText = parsed.candidates?.firstOrNull()
-            ?.content?.parts?.firstOrNull { it.text != null }?.text
+            ?.content?.parts?.firstNotNullOfOrNull { it.answerText }
             ?: throw BpExtractionError.InvalidJson
         NutritionResponseParser.parse(rawText)
     }
@@ -271,12 +256,7 @@ class GeminiCloudMachineRecognizer(
                     GeminiPart(text = MachineDisplayPrompt.systemAndAnalyze()),
                 )),
             ),
-            generationConfig = GeminiGenConfig(
-                temperature = 0.0,
-                topP = 0.95,
-                maxOutputTokens = 800,
-                responseMimeType = "application/json",
-            ),
+            generationConfig = geminiGenerationConfig(modelId, photoTokenLimit = 800),
         )
 
         val payload = json.encodeToString(GeminiRequest.serializer(), body)
@@ -307,7 +287,7 @@ class GeminiCloudMachineRecognizer(
             throw BpExtractionError.InvalidJson
         }
         val rawText = parsed.candidates?.firstOrNull()
-            ?.content?.parts?.firstOrNull { it.text != null }?.text
+            ?.content?.parts?.firstNotNullOfOrNull { it.answerText }
             ?: throw BpExtractionError.InvalidJson
         MachineResponseParser.parse(rawText)
     }
@@ -360,12 +340,7 @@ class GeminiCloudGlucoseRecognizer(
                     GeminiPart(text = GlucosePrompt.systemAndExtract()),
                 )),
             ),
-            generationConfig = GeminiGenConfig(
-                temperature = 0.0,
-                topP = 0.95,
-                maxOutputTokens = 256,
-                responseMimeType = "application/json",
-            ),
+            generationConfig = geminiGenerationConfig(modelId, photoTokenLimit = 256),
         )
 
         val payload = json.encodeToString(GeminiRequest.serializer(), body)
@@ -396,7 +371,7 @@ class GeminiCloudGlucoseRecognizer(
             throw BpExtractionError.InvalidJson
         }
         val rawText = parsed.candidates?.firstOrNull()
-            ?.content?.parts?.firstOrNull { it.text != null }?.text
+            ?.content?.parts?.firstNotNullOfOrNull { it.answerText }
             ?: throw BpExtractionError.InvalidJson
         GlucoseResponseParser.parse(rawText)
     }
@@ -451,12 +426,7 @@ class GeminiCloudWeightRecognizer(
                     GeminiPart(text = WeightPrompt.systemAndAnalyze()),
                 )),
             ),
-            generationConfig = GeminiGenConfig(
-                temperature = 0.0,
-                topP = 0.95,
-                maxOutputTokens = 256,
-                responseMimeType = "application/json",
-            ),
+            generationConfig = geminiGenerationConfig(modelId, photoTokenLimit = 256),
         )
 
         val payload = json.encodeToString(GeminiRequest.serializer(), body)
@@ -487,7 +457,7 @@ class GeminiCloudWeightRecognizer(
             throw BpExtractionError.InvalidJson
         }
         val rawText = parsed.candidates?.firstOrNull()
-            ?.content?.parts?.firstOrNull { it.text != null }?.text
+            ?.content?.parts?.firstNotNullOfOrNull { it.answerText }
             ?: throw BpExtractionError.InvalidJson
         WeightResponseParser.parse(rawText)
     }
@@ -516,7 +486,10 @@ internal class GeminiContent(
 internal class GeminiPart(
     val text: String? = null,
     @SerialName("inline_data") val inlineData: GeminiInlineData? = null,
-)
+    val thought: Boolean = false,
+) {
+    val answerText: String? get() = text.takeUnless { thought }
+}
 
 @Serializable
 internal class GeminiInlineData(
@@ -525,12 +498,49 @@ internal class GeminiInlineData(
 )
 
 @Serializable
-private class GeminiGenConfig(
-    val temperature: Double,
-    val topP: Double,
+internal class GeminiGenConfig(
     val maxOutputTokens: Int,
+    val temperature: Double? = null,
+    val topP: Double? = null,
     @SerialName("response_mime_type") val responseMimeType: String? = null,
+    val thinkingConfig: GeminiThinkingConfig? = null,
 )
+
+@Serializable
+internal class GeminiThinkingConfig(
+    val thinkingLevel: String? = null,
+    val thinkingBudget: Int? = null,
+)
+
+/** Shared by streaming chat, its non-streaming fallback and all five JSON photo requests. */
+internal fun geminiGenerationConfig(modelId: String, photoTokenLimit: Int? = null): GeminiGenConfig {
+    val id = modelId.lowercase()
+    val usesLevels = id == GeminiCloudRecognizer.DEFAULT_MODEL || id.startsWith("gemini-4-") ||
+        id.startsWith("gemini-3.") || id.startsWith("gemini-3-")
+    // GenerateContent accepts one thinking control per request. Leave Lite and unknown models
+    // on their server defaults. Legacy Pro cannot use the zero budget supported by Flash.
+    val thinking = when {
+        "-lite" in id -> null
+        id == GeminiCloudRecognizer.DEFAULT_MODEL -> GeminiThinkingConfig(thinkingLevel = "MINIMAL")
+        usesLevels -> GeminiThinkingConfig(thinkingLevel = "LOW")
+        id.startsWith("gemini-2.5-pro") -> GeminiThinkingConfig(thinkingBudget = 128)
+        id.startsWith("gemini-2.5-flash") -> GeminiThinkingConfig(thinkingBudget = 0)
+        else -> null
+    }
+    // The output cap includes reasoning. Leave room for a complete answer, especially for OCR.
+    val answerLimit = photoTokenLimit ?: 1024
+    return GeminiGenConfig(
+        maxOutputTokens = if (usesLevels) 4096 else answerLimit + (thinking?.thinkingBudget ?: 0),
+        temperature = when {
+            usesLevels -> null
+            photoTokenLimit != null -> 0.0
+            else -> 0.6
+        },
+        topP = if (usesLevels) null else 0.95,
+        responseMimeType = if (photoTokenLimit != null) "application/json" else null,
+        thinkingConfig = thinking,
+    )
+}
 
 @Serializable
 private class GeminiResponse(

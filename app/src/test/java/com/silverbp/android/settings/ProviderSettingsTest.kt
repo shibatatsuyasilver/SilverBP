@@ -53,6 +53,20 @@ class ProviderSettingsTest {
         reviewBeforeSend = false,
     )
 
+    @Test fun onlyMissingOrBlankModelChoicesUseTheNewDefaults() = runTest {
+        val keys = listOf("gemini_model", "openai_model", "anthropic_model").map { stringPreferencesKey(it) }
+        suspend fun models() = repository().flow.first().let { listOf(it.geminiModel, it.openAiModel, it.anthropicModel) }
+        val defaults = listOf("gemini-helium", "gpt-6.2-sol", "claude-sonnet-5-6")
+        assertEquals(defaults, models())
+        store.edit { prefs -> keys.forEach { prefs[it] = " " } }
+        assertEquals(defaults, models())
+        val legacy = listOf("gemini-2.5-flash", "gpt-5.4-mini", "claude-haiku-4-5")
+        store.edit { prefs -> keys.zip(legacy).forEach { (key, id) -> prefs[key] = id } }
+        assertEquals(legacy, models())
+        repository().setCloudProvider(RecognitionBackend.Cloud, modelId = "custom-vision")
+        assertEquals(listOf("custom-vision") + legacy.drop(1), models())
+    }
+
     @Test fun oldSettingsKeepGeminiAndLegacyTrainingGrantOnlyForGemini() = runTest {
         store.edit {
             it[stringPreferencesKey("recognition_backend")] = "cloud"

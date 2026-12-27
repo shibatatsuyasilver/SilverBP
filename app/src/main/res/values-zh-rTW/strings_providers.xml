@@ -21,6 +21,7 @@
     <string name="provider_openai">OpenAI</string>
     <string name="provider_anthropic">Anthropic</string>
     <string name="provider_local_gemma">本機 Gemma</string>
+    <string name="provider_local_short">本機</string>
     <string name="provider_aicore">AICore</string>
     <string name="provider_in_use">使用中 · %1$s</string>
     <string name="provider_active">目前使用中</string>

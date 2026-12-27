@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -41,7 +40,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -53,7 +51,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -96,7 +93,7 @@ internal fun ProviderNavigation(active: RecognitionBackend, onClose: () -> Unit)
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(
-            Modifier.frosted(24.dp, elevation = 3.dp).clickable(role = Role.Button, onClick = onClose)
+            Modifier.frosted(24.dp).clickable(role = Role.Button, onClick = onClose)
                 .heightIn(min = AppSpacing.touchTarget)
                 .padding(start = if (iconOnly) 12.dp else 9.dp, end = if (iconOnly) 12.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -105,7 +102,7 @@ internal fun ProviderNavigation(active: RecognitionBackend, onClose: () -> Unit)
             if (!iconOnly) Text(back, style = MaterialTheme.typography.titleSmall)
         }
         Row(
-            Modifier.weight(1f, fill = false).padding(start = 8.dp).frosted(24.dp, elevation = 3.dp)
+            Modifier.weight(1f, fill = false).padding(start = 8.dp).frosted(24.dp)
                 .heightIn(min = 42.dp).padding(horizontal = 14.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -173,7 +170,7 @@ internal fun ProviderDeck(
                     configured(provider), model, testing, result, onAction, width,
                 )
             } else {
-                ProviderPreview(provider, compact = narrow || fontScale > 1.4f, onClick = { browse(index) })
+                ProviderPreview(provider, compact = narrow, onClick = { browse(index) })
             }
         }
     }
@@ -183,12 +180,18 @@ internal fun ProviderDeck(
             maxWidth / fontScale < 340.dp -> 2
             else -> 4
         }
-        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        val gap = 7.dp
+        val tileWidth = (maxWidth - gap * (columns - 1)) / columns
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
             deckProviders.chunked(columns).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                     row.forEach { provider ->
                         val index = deckProviders.indexOf(provider)
-                        ProviderTile(provider, selected == index, configured(provider), { browse(index) }, Modifier.weight(1f))
+                        ProviderTile(
+                            provider, selected == index, configured(provider),
+                            compact = tileWidth / fontScale < 88.dp,
+                            onClick = { browse(index) }, modifier = Modifier.weight(1f),
+                        )
                     }
                 }
             }
@@ -219,24 +222,16 @@ private fun singleCardDrag(pager: PagerState): NestedScrollConnection {
 @Composable
 private fun ProviderPreview(provider: RecognitionBackend, compact: Boolean, onClick: () -> Unit) {
     val palette = provider.palette()
-    val name = provider.providerName()
-    Column(
+    // The leading mark fits in the peek. The name comes into view horizontally during a drag.
+    Row(
         Modifier.fillMaxWidth().height(234.dp).aurora(palette, providerDark, preview = true)
-            .semantics { if (compact) contentDescription = name }
-            .clickable(role = Role.Button, onClick = onClick),
-        verticalArrangement = Arrangement.Center,
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(start = if (compact) 4.dp else 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Column(Modifier.width(if (compact) 32.dp else 54.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            ProviderMark(provider, palette.mark, Modifier.size(if (compact) 24.dp else 32.dp))
-            if (!compact) {
-                Box(Modifier.size(width = 42.dp, height = 102.dp), contentAlignment = Alignment.Center) {
-                    Text(
-                        name, Modifier.wrapContentSize(unbounded = true).rotate(-90f),
-                        color = palette.ink, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                    )
-                }
-            }
-        }
+        ProviderMark(provider, palette.mark, Modifier.size(if (compact) 23.dp else 32.dp))
+        Text(provider.providerName(), color = palette.ink, style = MaterialTheme.typography.titleLarge)
     }
 }
 
@@ -252,27 +247,31 @@ private fun ProviderTile(
     provider: RecognitionBackend,
     selected: Boolean,
     configured: Boolean,
+    compact: Boolean,
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val palette = provider.palette()
     Column(
-        modifier.testTag("providers.select.${provider.name}").frosted(20.dp, selected, 3.dp)
+        modifier.testTag("providers.select.${provider.name}").frosted(20.dp, palette.mark.takeIf { selected })
             .selectable(selected, role = Role.Tab, onClick = onClick)
-            .heightIn(min = 84.dp).padding(horizontal = 3.dp, vertical = 8.dp),
+            .heightIn(min = 84.dp).padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ProviderMark(provider, provider.palette().mark, Modifier.size(22.dp))
+        ProviderMark(provider, palette.mark, Modifier.size(22.dp))
         Text(
-            provider.providerName(), color = if (selected) colors.primary else colors.onSurface,
+            if (compact && provider == RecognitionBackend.Local) stringResource(R.string.provider_local_short)
+            else provider.providerName(),
+            color = if (selected) palette.ink else colors.onSurface,
             style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
-            autoSize = TextAutoSize.StepBased(12.sp, 14.sp), maxLines = 1,
+            autoSize = TextAutoSize.StepBased(11.sp, 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Text(
             stringResource(configurationLabel(provider.isCloud, configured)), color = colors.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall, autoSize = TextAutoSize.StepBased(12.sp, 13.sp),
-            maxLines = 1, textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodySmall, autoSize = TextAutoSize.StepBased(11.sp, 13.sp),
+            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
         )
     }
 }
@@ -387,12 +386,12 @@ private fun HeroActions(
             contentAlignment = Alignment.Center,
         ) {
             Row(
-                Modifier.background(if (providerDark) Color(0xFF5044AF) else Color(0xFF302C65), CircleShape)
+                Modifier.background(ink, CircleShape)
                     .padding(horizontal = 11.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Icon(icon, null, Modifier.size(17.dp), tint = Color.White)
-                Text(stringResource(title), color = Color.White, style = MaterialTheme.typography.labelSmall,
+                Icon(icon, null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.surface)
+                Text(stringResource(title), color = MaterialTheme.colorScheme.surface, style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             }
         }

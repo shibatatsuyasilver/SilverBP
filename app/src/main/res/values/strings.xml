@@ -532,7 +532,7 @@
     <string name="settings_ocr_prompt_help">Leave blank to use the built-in default prompt. Applies to the next photo — no reload needed.</string>
 
     <!-- Settings — Gemini cloud -->
-    <string name="settings_gemini_help">Get a key at https://aistudio.google.com/app/apikey. Use Flash for everyday photos or Pro for blurry images and glare.</string>
+    <string name="settings_gemini_help">Get a key at https://aistudio.google.com/app/apikey. Gemini Helium is the default. Use the Model menu to switch.</string>
     <string name="settings_gemini_model_label">Gemini model</string>
 
     <!-- Settings — AICore (Gemini Nano) -->

@@ -34,14 +34,14 @@ class ProviderConnectionTest {
 
     @Test
     fun sendsOnlyModelLookupWithProviderSpecificHeaders() = runBlocking {
-        assertEquals(Connected, testProviderConnection(Cloud, "AIza-test", "gemini-2.5-flash", http))
-        assertEquals(Connected, testProviderConnection(OpenAI, "sk-test", "gpt-5.4-mini", http))
-        assertEquals(Connected, testProviderConnection(Anthropic, "sk-ant-test", "claude-haiku-4-5", http))
+        assertEquals(Connected, testProviderConnection(Cloud, "AIza-test", "gemini-helium", http))
+        assertEquals(Connected, testProviderConnection(OpenAI, "sk-test", "gpt-6.2-sol", http))
+        assertEquals(Connected, testProviderConnection(Anthropic, "sk-ant-test", "claude-sonnet-5-6", http))
         assertEquals(
             listOf(
-                "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash",
-                "https://api.openai.com/v1/models/gpt-5.4-mini",
-                "https://api.anthropic.com/v1/models/claude-haiku-4-5",
+                "https://generativelanguage.googleapis.com/v1beta/models/gemini-helium",
+                "https://api.openai.com/v1/models/gpt-6.2-sol",
+                "https://api.anthropic.com/v1/models/claude-sonnet-5-6",
             ),
             requests.map { it.url.toString() },
         )

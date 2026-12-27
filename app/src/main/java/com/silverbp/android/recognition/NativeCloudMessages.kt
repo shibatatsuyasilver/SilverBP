@@ -26,9 +26,16 @@ internal fun nativeRequestBody(
     put("model", model)
     if (openAi) {
         put("store", false)
-        put("max_completion_tokens", 4096) // Includes reasoning tokens on some selected models.
+        put("max_completion_tokens", 4096)
+        if (model in NativeCloudClient.OPENAI_MODELS) put("reasoning_effort", "low")
     } else {
-        put("max_tokens", 2048)
+        // Adaptive thinking shares the output budget. Keep legacy and custom model requests unchanged.
+        if (model in NativeCloudClient.ANTHROPIC_MODELS) {
+            put("max_tokens", 4096)
+            putJsonObject("output_config") { put("effort", "low") }
+        } else {
+            put("max_tokens", 2048)
+        }
         if (system.isNotBlank()) put("system", system)
     }
     putJsonArray("messages") {

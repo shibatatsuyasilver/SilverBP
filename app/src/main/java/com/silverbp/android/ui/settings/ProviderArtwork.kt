@@ -9,7 +9,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -44,20 +43,20 @@ internal fun RecognitionBackend.palette(): ProviderPalette {
     fun tone(light: Long, night: Long) = Color(if (dark) night else light)
     return when (this) {
         RecognitionBackend.Cloud -> ProviderPalette(
-            tone(0xFFE4EAFF, 0xFF202648), tone(0xFFB49AFF, 0xFF533586),
-            tone(0xFFA7DDFF, 0xFF164373), tone(0xFF28307C, 0xFFDFE7FF), tone(0xFF4F5FCC, 0xFFADB9FF),
+            tone(0xFFE3E9FF, 0xFF1D214C), tone(0xFFA78BFF, 0xFF553692),
+            tone(0xFF8ED4FF, 0xFF154B85), tone(0xFF22296F, 0xFFE4EAFF), tone(0xFF4949C0, 0xFFB8C1FF),
         )
         RecognitionBackend.OpenAI -> ProviderPalette(
-            tone(0xFFDEDEFF, 0xFF222342), tone(0xFFA5A0F5, 0xFF464188),
-            tone(0xFFB9EDF5, 0xFF194457), tone(0xFF302B66, 0xFFE5E3FF), tone(0xFF5149BA, 0xFFC2B6FF),
+            tone(0xFFD9FFF3, 0xFF0B3034), tone(0xFF4EDDB7, 0xFF006957),
+            tone(0xFF86EDFA, 0xFF005667), tone(0xFF004C47, 0xFFC3FFF1), tone(0xFF00796C, 0xFF66E9D2),
         )
         RecognitionBackend.Anthropic -> ProviderPalette(
-            tone(0xFFFFF0DA, 0xFF35201C), tone(0xFFFFBE86, 0xFF743B20),
-            tone(0xFFFFE3A0, 0xFF57411B), tone(0xFF803315, 0xFFFFE0BE), tone(0xFFAA5128, 0xFFFFBB8D),
+            tone(0xFFFFEADB, 0xFF39221E), tone(0xFFFFA67F, 0xFF8A4227),
+            tone(0xFFFFD88A, 0xFF674517), tone(0xFF702D14, 0xFFFFE4CD), tone(0xFFA4411C, 0xFFFFB68C),
         )
         RecognitionBackend.Local -> ProviderPalette(
-            tone(0xFFD7F8E9, 0xFF11332F), tone(0xFF73DBB7, 0xFF115740),
-            tone(0xFFAFF1EE, 0xFF154754), tone(0xFF085445, 0xFFBEFFEC), tone(0xFF137C63, 0xFF81E8C5),
+            tone(0xFFD6EEDB, 0xFF102B20), tone(0xFF70BB84, 0xFF1B5633),
+            tone(0xFFB9E28E, 0xFF3A501D), tone(0xFF103F29, 0xFFE1FFDB), tone(0xFF24663A, 0xFF9BDF90),
         )
         RecognitionBackend.AICore -> error("AICore has a separate system model control")
     }
@@ -84,21 +83,20 @@ internal fun Modifier.providerBackdrop(dark: Boolean) = drawBehind {
 }
 
 @Composable
-internal fun Modifier.frosted(radius: Dp, selected: Boolean = false, elevation: Dp = 0.dp): Modifier {
+internal fun Modifier.frosted(radius: Dp, selectedRim: Color? = null): Modifier {
     val shape = RoundedCornerShape(radius)
-    val colors = MaterialTheme.colorScheme
-    val rim = if (selected) colors.primary else Color.White.copy(alpha = if (providerDark) 0.24f else 0.9f)
-    return shadow(elevation, shape, ambientColor = colors.primary, spotColor = colors.primary)
-        .clip(shape)
-        .background(
-            Brush.linearGradient(
-                listOf(
-                    colors.surface.copy(alpha = if (selected) 1f else 0.82f),
-                    colors.surface.copy(alpha = if (selected) 0.9f else 0.52f),
-                ),
-            ),
-        )
-        .border(if (selected) 2.dp else 1.dp, rim, shape)
+    val surface = MaterialTheme.colorScheme.surface
+    val rim = selectedRim ?: Color.White.copy(alpha = if (providerDark) 0.24f else 0.9f)
+    val selected = selectedRim != null
+    val fill = Brush.linearGradient(
+        listOf(
+            surface.copy(alpha = if (selected) 1f else 0.82f),
+            surface.copy(alpha = if (selected) 0.9f else 0.52f),
+        ),
+    )
+    // Android elevation shadows can show their rectangular cutout through translucent fills.
+    // Paint the entire outline before any content padding, with no shadow layer underneath.
+    return background(fill, shape).border(if (selected) 2.dp else 1.dp, rim, shape).clip(shape)
 }
 
 private fun DrawScope.lens(center: Offset, radius: Float, dark: Boolean) {
@@ -122,11 +120,12 @@ internal fun Modifier.aurora(palette: ProviderPalette, dark: Boolean, preview: B
         drawRect(palette.base)
         glow(palette.glow, 0.72f, 0.18f, size.width * 0.6f)
         glow(palette.mist, 0.62f, 1f, size.width * 0.52f)
-        glow(if (dark) Color(0xFF4C315C) else Color(0xFFF3DAFF), 0f, 1f, size.width * 0.44f)
+        glow(palette.glow.copy(alpha = 0.38f), 0f, 1f, size.width * 0.44f)
         if (preview) {
             lens(Offset(30.dp.toPx(), size.height - 20.dp.toPx()), 67.dp.toPx(), dark)
         } else {
-            lens(Offset(size.width - 26.dp.toPx(), center.y), 89.dp.toPx(), dark)
+            val radius = (size.width * 0.27f).coerceAtMost(89.dp.toPx())
+            lens(Offset(size.width - radius * 0.29f, center.y), radius, dark)
             lens(Offset(size.width * 0.62f, 44.dp.toPx()), 15.dp.toPx(), dark)
         }
     }.border(1.25.dp, rim, shape)
