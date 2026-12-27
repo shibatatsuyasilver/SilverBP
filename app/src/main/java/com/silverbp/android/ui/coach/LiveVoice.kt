@@ -307,7 +307,7 @@ private fun Captions(user: String, coach: String, modifier: Modifier) {
                         drawLine(ember, Offset(size.width - length.toPx(), y), Offset(size.width - 3.dp.toPx(), y), alpha = .54f)
                     }
                 }
-            }.border(1.dp, glassRim, shape).verticalScroll(scroll).padding(vertical = 14.dp),
+            }.border(1.dp, glassRim, shape).verticalScroll(scroll).padding(top = 14.dp, bottom = 56.dp),
     ) {
         Caption(coach = false, text = user.ifEmpty { "…" })
         Caption(coach = true, text = coach.ifEmpty { "…" })
