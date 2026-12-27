@@ -30,6 +30,7 @@ class TrainingNarratorTest {
     private inner class Model(backend: RecognitionBackend = RecognitionBackend.Local) : ChatRecognizer {
         val settings = MutableStateFlow(UserSettings(
             recognitionBackend = backend, coachHealthPolicy = granted, trainingCloudConsent = true,
+            geminiPaidConfirmed = true,
             userNickname = "private-nickname", geminiApiKey = "private-api", chatPersona = "private-persona",
         ))
         val routes = mutableListOf<RecognitionBackend>()
@@ -62,6 +63,7 @@ class TrainingNarratorTest {
         val yes = model.settings.value
         assertFalse(UserSettings().trainingCloudConsent)
         for (off in listOf(yes.copy(enableCoach = false), yes.copy(trainingCloudConsent = false),
+            yes.copy(geminiPaidConfirmed = false),
             yes.copy(coachHealthPolicy = granted.copy(includeHealthContext = false)),
             yes.copy(coachHealthPolicy = granted.copy(categories = setOf(HealthCategory.BloodPressure))),
         )) {
@@ -216,7 +218,7 @@ class TrainingNarratorTest {
     }
 
     @Test fun nativeCloudReviewAndAdjustmentRequireConsentAndOnlySendRedactedExerciseData() = runTest {
-        for (provider in listOf(RecognitionBackend.OpenAI, RecognitionBackend.Anthropic)) {
+        for (provider in listOf(RecognitionBackend.OpenAI, RecognitionBackend.Anthropic, RecognitionBackend.XAI)) {
             val model = Model(provider)
             val allowed = model.settings.value.copy(coachHealthPolicy = granted.copy(reviewBeforeSend = true))
             model.settings.value = allowed.copy(trainingCloudConsent = false)

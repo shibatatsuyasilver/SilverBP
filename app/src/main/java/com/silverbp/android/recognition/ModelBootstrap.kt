@@ -30,7 +30,8 @@ object ModelBootstrap {
         scope.launch {
             val settings = ServiceLocator.userSettings.flow.first()
             when (settings.recognitionBackend) {
-                RecognitionBackend.Cloud, RecognitionBackend.OpenAI, RecognitionBackend.Anthropic -> Unit
+                RecognitionBackend.Cloud, RecognitionBackend.OpenAI,
+                RecognitionBackend.Anthropic, RecognitionBackend.XAI -> Unit
                 RecognitionBackend.AICore -> {
                     // AICore manages its own model bytes; warm it (and trigger
                     // download if needed) so the first capture isn't the slow path.

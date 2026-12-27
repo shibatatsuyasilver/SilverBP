@@ -6,6 +6,7 @@ import com.silverbp.android.chat.HealthContextPolicy
 import com.silverbp.android.chat.HealthContextPreview
 import com.silverbp.android.chat.HealthContextSection
 import com.silverbp.android.recognition.RecognitionBackend
+import com.silverbp.android.recognition.GeminiPaidTierRequired
 import com.silverbp.android.recognition.chat.ChatRecognizer
 import com.silverbp.android.settings.UserSettings
 import com.silverbp.android.training.TrainingSafety
@@ -48,6 +49,7 @@ class CoachAuthorizationTest {
         val settings = MutableStateFlow(
             UserSettings(
                 recognitionBackend = backend,
+                geminiPaidConfirmed = true,
                 coachHealthPolicy = policy,
                 userNickname = "PRIVATE_NAME",
             ),
@@ -224,8 +226,18 @@ class CoachAuthorizationTest {
         }
     }
 
+    @Test fun unconfirmedGeminiBlocksDailyAndWeeklyContentBeforeRecognition() = runTest {
+        val c = Capture(granted)
+        c.settings.value = c.settings.value.copy(geminiPaidConfirmed = false)
+        for (request in listOf(c.narrator.weeklyReport(report), c.narrator.dailyTask(task))) {
+            val failure = runCatching { request.narrate().toList() }.exceptionOrNull()
+            assertTrue(failure is GeminiPaidTierRequired)
+        }
+        assertTrue(c.routes.isEmpty())
+    }
+
     @Test fun nativeProvidersApplyCoachReviewToReportsAndRestrictAutomaticTitlesAndAnomalies() = runTest {
-        for (provider in listOf(RecognitionBackend.OpenAI, RecognitionBackend.Anthropic)) {
+        for (provider in listOf(RecognitionBackend.OpenAI, RecognitionBackend.Anthropic, RecognitionBackend.XAI)) {
             val c = Capture(granted.copy(reviewBeforeSend = true), provider)
             c.narrator.dailyTask(task, titleOnly = true).narrate().toList()
             c.narrator.narrateAnomalyTip(anomaly).toList()

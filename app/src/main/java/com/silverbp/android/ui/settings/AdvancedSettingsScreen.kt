@@ -204,6 +204,7 @@ fun AdvancedSettingsScreen(
                 localDownloaded = localDownloaded,
                 onActivate = vm::setRecognitionBackend,
                 save = vm::saveCloudProvider,
+                onGeminiPaidConfirmed = vm::setGeminiPaidConfirmed,
                 onConsent = { showConsent = true },
                 localControls = {
                     ModelCatalog.variants.forEach { variant ->
@@ -372,7 +373,7 @@ fun AdvancedSettingsScreen(
                 }
             }
 
-            // Android also offers a system-managed model outside the four-card deck.
+            // Android also offers a system-managed model outside the provider deck.
             if (active != RecognitionBackend.AICore) {
                 Column(
                     cardMargin.fillMaxWidth().frosted(24.dp).padding(AppSpacing.cardPadding),

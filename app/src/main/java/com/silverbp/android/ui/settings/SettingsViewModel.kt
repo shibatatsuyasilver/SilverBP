@@ -292,6 +292,11 @@ class SettingsViewModel(
             chatOptional { repo.setTrainingCloudConsent(enabled, backend) } ?: policyErrors.send(Unit)
         }
     }
+    fun setGeminiPaidConfirmed(confirmed: Boolean, expectedKey: String) {
+        viewModelScope.launch {
+            chatOptional { repo.setGeminiPaidConfirmed(confirmed, expectedKey) } ?: policyErrors.send(Unit)
+        }
+    }
 
     fun setEnableCoach(v: Boolean) {
         viewModelScope.launch {

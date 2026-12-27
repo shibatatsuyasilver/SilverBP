@@ -9,15 +9,18 @@ import kotlinx.coroutines.flow.stateIn
 
 /**
  * Whether camera recognition can run right now. Local and AICore both depend on
- * a warmed on-device model ([ModelLoadPhase.Ready]); Cloud only needs settings
- * and is not represented by this model-load phase. Capture screens gate their
+ * a warmed on-device model ([ModelLoadPhase.Ready]). Cloud image support and
+ * Gemini consent are independent of this phase. Capture screens gate their
  * shutter / photo-pick on [ready] and surface [showModelBanner] otherwise.
  */
 data class RecognitionReadiness(
     val backend: RecognitionBackend,
     val phase: ModelLoadPhase,
+    val geminiPaidConfirmed: Boolean = false,
 ) {
-    val ready: Boolean get() = backend.isCloud || phase is ModelLoadPhase.Ready
+    val needsPaidConfirmation get() = !GeminiUsagePolicy.allows(backend, geminiPaidConfirmed)
+    val ready: Boolean get() = backend.supportsImages && !needsPaidConfirmation &&
+        (backend.isCloud || phase is ModelLoadPhase.Ready)
 
     /** Show the loading banner only for on-device backends that are not ready yet. */
     val showModelBanner: Boolean get() =
@@ -30,7 +33,7 @@ fun recognitionReadinessFlow(scope: CoroutineScope): StateFlow<RecognitionReadin
         ServiceLocator.userSettings.flow,
         ServiceLocator.modelLoadStatus.phase,
     ) { user, phase ->
-        RecognitionReadiness(user.recognitionBackend, phase)
+        RecognitionReadiness(user.recognitionBackend, phase, user.geminiPaidConfirmed)
     }.stateIn(
         scope,
         SharingStarted.WhileSubscribed(5_000),

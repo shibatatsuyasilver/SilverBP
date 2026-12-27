@@ -71,7 +71,7 @@
     <string name="integration_section">整合</string>
     <string name="health_connect">Health Connect</string>
     <string name="about_section">關於</string>
-    <string name="about_model">裝置端 AI 包括 Gemma 與 Gemini Nano。雲端 AI 可選擇 Google Gemini、OpenAI 或 Anthropic。</string>
+    <string name="about_model">裝置端 AI 包括 Gemma 與 Gemini Nano。雲端 AI 可選擇 Google Gemini、OpenAI、Anthropic 或 xAI（Grok）。</string>
     <string name="not_medical_device">⚠️ 本 App 並非醫療裝置;資訊僅供個人健康參考。</string>
 
     <!-- Capture / Recognition -->
@@ -465,7 +465,7 @@
 
     <!-- 引導 step 0 — 歡迎 + 醫療免責聲明 + 隱私同意 -->
     <string name="onboarding_welcome_title">歡迎使用 SilverBP</string>
-    <string name="onboarding_welcome_body">SilverBP 預設將健康紀錄保留在這台裝置上，您可選擇是否啟用 Google Drive 備份。若選用 Google Gemini、OpenAI 或 Anthropic 雲端 AI，只有所選服務商會收到您同意傳送的照片、訊息與健康摘要。聊天、教練與雲端訓練分析需個別授權。</string>
+    <string name="onboarding_welcome_body">SilverBP 預設將健康紀錄保留在這台裝置上，您可選擇是否啟用 Google Drive 備份。只有您選擇的雲端服務會收到您同意傳送的資料。Google Gemini、OpenAI 與 Anthropic 支援照片與文字，xAI（Grok）僅支援文字。使用 Gemini 需確認 API 為付費方案。聊天、教練與雲端訓練分析需個別授權。</string>
     <string name="onboarding_privacy_link">查看隱私政策</string>
     <string name="onboarding_accept">我已閱讀並同意上述隱私政策。</string>
 
@@ -532,7 +532,7 @@
     <string name="settings_ocr_prompt_help">留空 = 使用內建預設 prompt。下一張照片即套用,不需重新載入模型。</string>
 
     <!-- 設定頁:Gemini 雲端 -->
-    <string name="settings_gemini_help">可至 https://aistudio.google.com/app/apikey 取得金鑰。預設模型為 Gemini Helium，可在「模型」選單中切換。</string>
+    <string name="settings_gemini_help">請至 https://aistudio.google.com/app/apikey 查看 Gemini API 設定。傳送健康資料前，請使用已啟用計費的專案並確認付費方案。</string>
     <string name="settings_gemini_model_label">Gemini 模型</string>
 
     <!-- 設定頁:AICore (Gemini Nano) -->
@@ -847,7 +847,7 @@
     <string name="nutrition_analyze_failed">辨識失敗,可改用手動輸入</string>
     <string name="nutrition_manual_entry">手動輸入</string>
     <string name="nutrition_needs_model_title">設定飲食辨識</string>
-    <string name="nutrition_needs_model_body">請使用裝置上的 Gemma，或在「設定」中選擇 Google Gemini、OpenAI 或 Anthropic 並輸入該服務的 API 金鑰。Gemini Nano 無法提供完整的餐點估算。</string>
+    <string name="nutrition_needs_model_body">請使用裝置上的 Gemma，或設定支援圖片的 OpenAI、Anthropic 或付費方案的 Gemini API。您也可以手動輸入餐點。</string>
     <string name="nutrition_download_model_cta">下載模型</string>
     <string name="nutrition_model_ready_reselect">模型已就緒,請再選一次照片。</string>
     <string name="nutrition_model_loading_title">模型載入中</string>

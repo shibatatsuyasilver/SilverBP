@@ -1,6 +1,8 @@
 package com.silverbp.android.chat
 
 import com.silverbp.android.recognition.RecognitionBackend
+import com.silverbp.android.recognition.GeminiPaidTierRequired
+import com.silverbp.android.recognition.GeminiUsagePolicy
 import com.silverbp.android.settings.UserSettings
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
@@ -61,6 +63,9 @@ internal suspend fun Flow<UserSettings>.whileAuthorized(
     coroutineScope {
         val monitor = launch(start = CoroutineStart.UNDISPATCHED) {
             collect { current ->
+                if (current.recognitionBackend == snapshot.recognitionBackend && !GeminiUsagePolicy.allows(current)) {
+                    throw GeminiPaidTierRequired()
+                }
                 check(snapshot.sameCloudProvider(current) && current.healthPolicy(scope) == snapshot.healthPolicy(scope))
                 if (scope == HealthContextScope.Coach) check(current.enableCoach)
             }

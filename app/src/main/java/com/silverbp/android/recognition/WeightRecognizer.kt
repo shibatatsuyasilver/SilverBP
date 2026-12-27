@@ -65,8 +65,10 @@ object WeightRecognizerFactory {
         when (settings.recognitionBackend) {
             RecognitionBackend.OpenAI, RecognitionBackend.Anthropic ->
                 NativeCloudClient(settings).weightRecognizer()
+            RecognitionBackend.XAI -> UnsupportedImageRecognizer
             RecognitionBackend.Cloud -> GeminiCloudWeightRecognizer(
                 apiKey = settings.geminiApiKey,
+                paidConfirmed = GeminiUsagePolicy.allows(settings),
                 modelId = settings.geminiModel.ifBlank { GeminiCloudRecognizer.DEFAULT_MODEL },
             )
             RecognitionBackend.Local -> GemmaLocalWeightRecognizer()

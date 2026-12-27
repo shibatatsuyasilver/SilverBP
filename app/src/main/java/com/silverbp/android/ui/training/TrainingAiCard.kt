@@ -79,6 +79,7 @@ internal fun TrainingAiCard(
             val backend = result?.backend
             when {
                 !allowed -> StatusLine(stringResource(R.string.training_ai_rules), caution = true)
+                access.needsPaidConfirmation -> StatusLine(stringResource(R.string.gemini_paid_required), caution = true)
                 backend != null -> StatusLine(backendName(backend))
                 result != null -> StatusLine(stringResource(R.string.training_ai_fallback, backendName(access.backend)), true)
                 access.allowed -> Text(stringResource(R.string.training_ai_optional, backendName(access.backend)))

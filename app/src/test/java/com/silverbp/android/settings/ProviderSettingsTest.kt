@@ -15,7 +15,7 @@ import com.silverbp.android.security.KeystoreStringCipher
 import com.silverbp.android.sync.SettingsKvSyncMapper
 import com.silverbp.android.sync.engine.HlcClock
 import com.silverbp.android.ui.capture.PhotoConsent
-import com.silverbp.android.ui.settings.providerKey
+import com.silverbp.android.ui.settings.hasProviderKey
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,6 +79,7 @@ class ProviderSettingsTest {
         val s = repo.flow.first()
         assertEquals(RecognitionBackend.Cloud, s.recognitionBackend)
         assertEquals("AIza-legacy", s.geminiApiKey)
+        assertFalse(s.geminiPaidConfirmed)
         assertEquals("gemma-4-31b-it", s.geminiModel)
         assertTrue(s.trainingCloudConsent)
         assertEquals("", s.openAiApiKey)
@@ -93,7 +94,8 @@ class ProviderSettingsTest {
 
     @Test fun credentialsAreWrappedIndependentAndExcludedFromBackupsAndSync() = runTest {
         val repo = repository()
-        repo.setCloudProvider(RecognitionBackend.Cloud, "AIza-google", "gemini-2.5-pro")
+        repo.setCloudProvider(RecognitionBackend.Cloud, "AIza-google", "gemini-2.5-pro", confirmGeminiPaid = true)
+        repo.setCloudProvider(RecognitionBackend.XAI, "xai-fixture")
         repo.setCloudProvider(RecognitionBackend.OpenAI, "sk-openai", "gpt-custom")
         repo.setCloudProvider(RecognitionBackend.Anthropic, "sk-ant-private", "claude-custom", select = true)
         repo.setTrainingCloudConsent(true, RecognitionBackend.Anthropic)
@@ -104,15 +106,20 @@ class ProviderSettingsTest {
         assertEquals("sk-openai", s.openAiApiKey)
         assertEquals("sk-ant-private", s.anthropicApiKey)
         assertEquals("AIza-google", s.geminiApiKey)
+        assertTrue(s.geminiPaidConfirmed)
+        assertTrue(s.hasProviderKey(RecognitionBackend.XAI))
+        assertEquals("xai-fixture", reopened.readXaiApiKey(s.xaiKeyVersion))
         assertEquals("gpt-custom", s.openAiModel)
         assertEquals("claude-custom", s.anthropicModel)
         assertTrue(s.trainingCloudConsent)
-        for (name in listOf("gemini_api_key", "openai_api_key", "anthropic_api_key")) {
+        for (name in listOf("gemini_api_key", "openai_api_key", "anthropic_api_key", "xai_api_key")) {
             assertTrue(KeystoreStringCipher.isEncrypted(store.data.value[stringPreferencesKey(name)].orEmpty()))
             reopened.applyKvSingle(name, KvValue.T("overwritten"))
             reopened.removeKv(name)
         }
         reopened.applyKvSingle("recognition_backend", KvValue.T("cloud"))
+        reopened.applyKvSingle("gemini_paid_confirmed", KvValue.B(false))
+        reopened.applyKvSingle("xai_key_version", KvValue.L(99L))
         assertEquals(s, reopened.flow.first())
         val allowed = setOf("gemini_model", "openai_model", "anthropic_model")
         assertEquals(allowed, reopened.snapshotKv().keys)
@@ -125,6 +132,68 @@ class ProviderSettingsTest {
         assertEquals("", deleted.openAiApiKey)
         assertEquals(s.anthropicApiKey, deleted.anthropicApiKey)
         assertEquals(s.openAiModel, deleted.openAiModel)
+    }
+
+    @Test fun geminiConfirmationIsLocalRevocableAndBoundToTheSavedKey() = runTest {
+        val repo = repository()
+        val provider = RecognitionBackend.Cloud
+        repo.setCloudProvider(provider, "first", select = true)
+        assertFalse(repo.flow.first().geminiPaidConfirmed)
+        repo.applyKvSingle("gemini_paid_confirmed", KvValue.B(true))
+        assertFalse(repo.flow.first().geminiPaidConfirmed)
+        repo.setGeminiPaidConfirmed(true, "first")
+        repo.setCloudProvider(provider, modelId = "different-model")
+        assertTrue(repository().flow.first().geminiPaidConfirmed)
+        repo.setGeminiPaidConfirmed(false, "first")
+        assertFalse(repo.flow.first().geminiPaidConfirmed)
+        repo.setGeminiPaidConfirmed(true, "first")
+        repo.setCloudProvider(provider, "second")
+        assertTrue(runCatching { repo.setGeminiPaidConfirmed(true, "first") }.isFailure)
+        assertFalse(repo.flow.first().geminiPaidConfirmed)
+        repo.setGeminiPaidConfirmed(true, "second")
+        repo.setCloudProvider(provider, "")
+        assertFalse(repo.flow.first().geminiPaidConfirmed)
+        assertTrue(runCatching { repo.setGeminiPaidConfirmed(true, "") }.isFailure)
+    }
+
+    @Test fun xaiKeyVersionsAndVoiceSettingsAreDeviceLocalAndIndependentOfTextConsent() = runTest {
+        val repo = repository()
+        val provider = RecognitionBackend.XAI
+        assertFalse(repo.flow.first().coachVoiceEligible)
+        assertEquals(VoiceMode.Ara, repo.flow.first().coachVoice.mode)
+        assertEquals(listOf("ara", "rex", "eve", "leo"), VoiceMode.entries.map { it.raw })
+        for (mode in VoiceMode.entries) {
+            repo.setCoachVoiceSettings(CoachVoiceSettings(mode))
+            assertEquals(mode, repository().flow.first().coachVoice.mode)
+        }
+        store.edit { it[stringPreferencesKey("coach_voice_mode")] = "unknown" }
+        assertEquals(VoiceMode.Ara, repo.flow.first().coachVoice.mode)
+        repo.setRecognitionBackend(RecognitionBackend.OpenAI)
+        repo.setTrainingCloudConsent(true, RecognitionBackend.OpenAI)
+        repo.setCloudProvider(provider, "xai-first")
+        val saved = repo.flow.first()
+        assertEquals(RecognitionBackend.OpenAI, saved.recognitionBackend)
+        assertTrue(saved.trainingCloudConsent)
+        assertTrue(saved.coachVoiceEligible)
+        assertEquals("grok-4.7", saved.xaiModel)
+        assertTrue(repo.snapshotKv().isEmpty())
+        repo.setRecognitionBackend(provider)
+        assertFalse(repo.flow.first().trainingCloudConsent)
+        for (scope in HealthContextScope.entries) repo.setHealthContextPolicy(scope, automatic, provider)
+        repo.setTrainingCloudConsent(true, provider)
+        val before = repo.flow.first()
+        repo.setCloudProvider(provider, "xai-second")
+        val changed = repo.flow.first()
+        assertFalse(before.sameCloudProvider(changed))
+        assertEquals("", repo.readXaiApiKey(before.xaiKeyVersion))
+        assertEquals("xai-second", repo.readXaiApiKey(changed.xaiKeyVersion))
+        assertFalse(changed.trainingCloudConsent)
+        for (scope in HealthContextScope.entries) assertTrue(changed.healthPolicy(scope).reviewBeforeSend)
+        repo.setCloudProvider(provider, "")
+        assertFalse(repo.flow.first().coachVoiceEligible)
+        assertEquals("", repo.readXaiApiKey(changed.xaiKeyVersion))
+        repo.setCloudProvider(provider, "xai-third")
+        assertEquals("", repo.readXaiApiKey(changed.xaiKeyVersion))
     }
 
     @Test fun invalidInputAndKeystoreFailureCannotPartiallySaveOrSwitchProviders() = runTest {
@@ -143,11 +212,18 @@ class ProviderSettingsTest {
         }
         val broken = UserSettingsRepository(store, { error("Keystore unavailable") }, { "" })
         assertTrue(runCatching {
+            broken.setCloudProvider(RecognitionBackend.XAI, "xai-test", select = true)
+        }.isFailure)
+        assertTrue(runCatching {
+            repo.setCloudProvider(RecognitionBackend.XAI, "xai-test", "grok-voice-latest", select = true)
+        }.isFailure)
+        assertTrue(runCatching {
             broken.setCloudProvider(RecognitionBackend.OpenAI, "sk-test", "custom", select = true)
         }.isFailure)
         assertEquals(initial, repo.flow.first())
         store.edit {
             it[stringPreferencesKey("openai_api_key")] = "plaintext"
+            it[stringPreferencesKey("xai_api_key")] = "plaintext"
             it[stringPreferencesKey("anthropic_api_key")] = KeystoreStringCipher.SENTINEL + "corrupt"
         }
         assertEquals(initial, repo.flow.first())
@@ -189,7 +265,7 @@ class ProviderSettingsTest {
         val review = checkNotNull(consent.pending.value)
         val before = store.data.value
         val settings = repo.flow.first()
-        assertEquals(listOf(active), RecognitionBackend.entries.filter { settings.providerKey(it).isNotEmpty() })
+        assertEquals(listOf(active), RecognitionBackend.entries.filter { settings.hasProviderKey(it) })
         assertEquals(before, store.data.value)
 
         repo.setCloudProvider(RecognitionBackend.Anthropic, "sk-ant-test", "claude-custom")

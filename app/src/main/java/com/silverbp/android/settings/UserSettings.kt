@@ -10,6 +10,7 @@ import com.silverbp.android.recognition.ModelCatalog
 import com.silverbp.android.recognition.NativeCloudClient
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.VisionBackendOverride
+import com.silverbp.android.recognition.XaiConfig
 
 data class UserSettings(
     val guideline: HypertensionGuideline = HypertensionGuideline.Taiwan2022,
@@ -39,6 +40,8 @@ data class UserSettings(
     val selectedModelId: String = ModelCatalog.default.id,
     /** Google AI Studio API key for the cloud route. Keystore-wrapped at rest. */
     val geminiApiKey: String = "",
+    /** Explicit attestation for the current key, independent of all data sharing grants. */
+    val geminiPaidConfirmed: Boolean = false,
     /** Gemini API model ID, including custom and previously saved models. */
     val geminiModel: String = GeminiCloudRecognizer.DEFAULT_MODEL,
     /** Each provider has its own device-local, Keystore-wrapped key. */
@@ -46,6 +49,9 @@ data class UserSettings(
     val openAiModel: String = NativeCloudClient.DEFAULT_OPENAI_MODEL,
     val anthropicApiKey: String = "",
     val anthropicModel: String = NativeCloudClient.DEFAULT_ANTHROPIC_MODEL,
+    /** Zero means no saved credential. The key itself stays outside observable settings. */
+    val xaiKeyVersion: Long = 0,
+    val coachVoice: CoachVoiceSettings = CoachVoiceSettings(),
 
     /** LiteRT-LM KV-cache budget. Discrete options exposed in Settings: 1024 / 1536 / 2048 / 3072 / 4096. */
     val maxNumTokens: Int = 2048,
@@ -248,6 +254,13 @@ data class UserSettings(
     // Never include keys, prompts, identifiers or health settings in diagnostic output.
     override fun toString(): String = "UserSettings(redacted)"
 
+    val xaiKeyConfigured: Boolean get() = xaiKeyVersion > 0
+    internal val activeXaiKeyVersion: Long get() = if (recognitionBackend == RecognitionBackend.XAI) xaiKeyVersion else 0
+    val xaiModel: String get() = XaiConfig.TEXT_MODEL
+
+    /** Independent of the active text provider. Calls will still need per-call consent. */
+    val coachVoiceEligible: Boolean get() = xaiKeyConfigured
+
     /** Legacy readers see the effective Chat switch. The policy remains the only source of truth. */
     val chatIncludeRecordsContext: Boolean get() = chatHealthPolicy.enabledCategories.isNotEmpty()
 
@@ -259,10 +272,12 @@ data class UserSettings(
     // Do not use a stale key if credentials were removed or a different account was selected.
     internal fun sameCloudProvider(other: UserSettings): Boolean =
         recognitionBackend == other.recognitionBackend && when (recognitionBackend) {
-            RecognitionBackend.Cloud -> geminiApiKey == other.geminiApiKey && geminiModel == other.geminiModel
+            RecognitionBackend.Cloud -> geminiApiKey == other.geminiApiKey && geminiModel == other.geminiModel &&
+                geminiPaidConfirmed == other.geminiPaidConfirmed
             RecognitionBackend.OpenAI -> openAiApiKey == other.openAiApiKey && openAiModel == other.openAiModel
             RecognitionBackend.Anthropic ->
                 anthropicApiKey == other.anthropicApiKey && anthropicModel == other.anthropicModel
+            RecognitionBackend.XAI -> xaiKeyVersion == other.xaiKeyVersion
             RecognitionBackend.Local, RecognitionBackend.AICore -> false
         }
 }

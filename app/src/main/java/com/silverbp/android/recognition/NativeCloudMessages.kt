@@ -15,31 +15,50 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
-/** Chat Completions and Messages share text turns, but differ in system and image placement. */
+internal class NativeChatTurns(messages: List<ChatMessage>) {
+    val system = messages.filter { it.role == ChatMessage.Role.System }.joinToString("\n\n") { it.text }
+
+    // A trimmed history may start with a synthetic assistant marker. Claude needs a user first.
+    val turns = messages.filter { it.role != ChatMessage.Role.System }.dropWhile { it.role != ChatMessage.Role.User }
+
+    init {
+        require(turns.lastOrNull()?.role == ChatMessage.Role.User)
+    }
+}
+
+/** Chat Completions and Messages share text turns, but differ in options, system and image placement. */
 internal fun nativeRequestBody(
-    openAi: Boolean,
+    provider: RecognitionBackend,
     model: String,
     system: String,
     turns: List<ChatMessage>,
     jpeg: ByteArray?,
 ): String = buildJsonObject {
     put("model", model)
-    if (openAi) {
-        put("store", false)
-        put("max_completion_tokens", 4096)
-        if (model in NativeCloudClient.OPENAI_MODELS) put("reasoning_effort", "low")
-    } else {
-        // Adaptive thinking shares the output budget. Keep legacy and custom model requests unchanged.
-        if (model in NativeCloudClient.ANTHROPIC_MODELS) {
-            put("max_tokens", 4096)
-            putJsonObject("output_config") { put("effort", "low") }
-        } else {
-            put("max_tokens", 2048)
+    when (provider) {
+        RecognitionBackend.OpenAI -> {
+            put("store", false)
+            put("max_completion_tokens", 4096)
+            if (model in NativeCloudClient.OPENAI_MODELS) put("reasoning_effort", "low")
         }
-        if (system.isNotBlank()) put("system", system)
+        RecognitionBackend.Anthropic -> {
+            // Adaptive thinking shares the output budget. Keep legacy and custom model requests unchanged.
+            if (model in NativeCloudClient.ANTHROPIC_MODELS) {
+                put("max_tokens", 4096)
+                putJsonObject("output_config") { put("effort", "low") }
+            } else {
+                put("max_tokens", 2048)
+            }
+            if (system.isNotBlank()) put("system", system)
+        }
+        RecognitionBackend.XAI -> {
+            require(model == XaiConfig.TEXT_MODEL && jpeg == null && turns.none { it.imagePath != null })
+            put("max_completion_tokens", 4096)
+        }
+        else -> error("Unsupported cloud provider")
     }
     putJsonArray("messages") {
-        if (openAi && system.isNotBlank()) addJsonObject {
+        if (provider != RecognitionBackend.Anthropic && system.isNotBlank()) addJsonObject {
             put("role", "system")
             put("content", system)
         }
@@ -54,16 +73,20 @@ internal fun nativeRequestBody(
                     val encoded = Base64.getEncoder().encodeToString(image)
                     putJsonArray("content") {
                         addJsonObject {
-                            if (openAi) {
-                                put("type", "image_url")
-                                putJsonObject("image_url") { put("url", "data:image/jpeg;base64,$encoded") }
-                            } else {
-                                put("type", "image")
-                                putJsonObject("source") {
-                                    put("type", "base64")
-                                    put("media_type", "image/jpeg")
-                                    put("data", encoded)
+                            when (provider) {
+                                RecognitionBackend.OpenAI -> {
+                                    put("type", "image_url")
+                                    putJsonObject("image_url") { put("url", "data:image/jpeg;base64,$encoded") }
                                 }
+                                RecognitionBackend.Anthropic -> {
+                                    put("type", "image")
+                                    putJsonObject("source") {
+                                        put("type", "base64")
+                                        put("media_type", "image/jpeg")
+                                        put("data", encoded)
+                                    }
+                                }
+                                else -> error("Unsupported image provider")
                             }
                         }
                         if (turn.text.isNotBlank()) addJsonObject {
@@ -78,21 +101,25 @@ internal fun nativeRequestBody(
 }.toString()
 
 /** Reject refusals, truncated turns and non-text answers before the feature-specific validators. */
-internal fun nativeResponseText(openAi: Boolean, raw: String): String = try {
+internal fun nativeResponseText(provider: RecognitionBackend, raw: String): String = try {
     val response = Json.parseToJsonElement(raw).jsonObject
     require("error" !in response)
-    val answer = if (openAi) {
-        val choice = response.getValue("choices").jsonArray.first().jsonObject
-        require(choice.string("finish_reason") == "stop")
-        val message = choice.getValue("message").jsonObject
-        require((message["refusal"] ?: JsonNull) == JsonNull)
-        message.string("content")
-    } else {
-        require(response.string("stop_reason") in setOf("end_turn", "stop_sequence"))
-        response.getValue("content").jsonArray.mapNotNull { part ->
-            val block = part.jsonObject
-            if (block.string("type") == "text") block.string("text") else null
-        }.joinToString("")
+    val answer = when (provider) {
+        RecognitionBackend.OpenAI, RecognitionBackend.XAI -> {
+            val choice = response.getValue("choices").jsonArray.first().jsonObject
+            require(choice.string("finish_reason") == "stop")
+            val message = choice.getValue("message").jsonObject
+            require((message["refusal"] ?: JsonNull) == JsonNull)
+            message.string("content")
+        }
+        RecognitionBackend.Anthropic -> {
+            require(response.string("stop_reason") in setOf("end_turn", "stop_sequence"))
+            response.getValue("content").jsonArray.mapNotNull { part ->
+                val block = part.jsonObject
+                if (block.string("type") == "text") block.string("text") else null
+            }.joinToString("")
+        }
+        else -> error("Unsupported cloud provider")
     }
     answer.also { require(it.isNotBlank()) }
 } catch (_: Exception) {

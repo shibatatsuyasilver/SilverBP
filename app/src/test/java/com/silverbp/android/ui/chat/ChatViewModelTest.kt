@@ -43,7 +43,9 @@ class ChatViewModelTest {
 
     private val defaults = HealthContextPolicy.defaults(HealthContextScope.Chat)
     private val dao = MemoryChatDao()
-    private val saved = MutableStateFlow(UserSettings(recognitionBackend = RecognitionBackend.Cloud, chatPersona = "persona"))
+    private val saved = MutableStateFlow(UserSettings(
+        recognitionBackend = RecognitionBackend.Cloud, chatPersona = "persona", geminiPaidConfirmed = true,
+    ))
     private val writes = mutableListOf<HealthContextPolicy>()
     private val calls = mutableListOf<List<ChatMessage>>()
     private val backends = mutableListOf<RecognitionBackend>()
@@ -101,6 +103,46 @@ class ChatViewModelTest {
     private suspend fun preview(policy: HealthContextPolicy = defaults): HealthContextPreview {
         val review = requireNotNull(vm.ui.value.review)
         return review.build(policy, review.backend)
+    }
+
+    @Test fun geminiGateOverridesReviewWithoutLosingTheDraft() = runTest {
+        saved.value = saved.value.copy(geminiPaidConfirmed = false)
+        start()
+        vm.send("draft")
+        vm.confirmReview(preview(), remember = true)
+        runCurrent()
+        assertTrue(dao.rows.isEmpty() && backends.isEmpty() && writes.isEmpty())
+        assertEquals("draft", vm.ui.value.draft)
+        assertEquals("error", vm.ui.value.errorMessage)
+        saved.value = saved.value.copy(geminiPaidConfirmed = true)
+        vm.send("draft")
+        vm.confirmReview(preview(), remember = false)
+        runCurrent()
+        assertEquals(listOf(RecognitionBackend.Cloud), backends)
+    }
+
+    @Test fun xaiRejectsPhotosAndKeyReplacementInvalidatesReviewAndHistory() = runTest {
+        saved.value = saved.value.copy(xaiKeyVersion = 1)
+        start(backend = RecognitionBackend.XAI)
+        vm.stageImage("photo")
+        assertNull(vm.ui.value.stagedImagePath)
+        assertEquals("error", vm.ui.value.errorMessage)
+        vm.send("first")
+        vm.confirmReview(preview(), remember = false)
+        runCurrent()
+        vm.send("next")
+        val stale = preview()
+        saved.value = saved.value.copy(xaiKeyVersion = 2)
+        runCurrent()
+        assertNull(vm.ui.value.review)
+        vm.confirmReview(stale, remember = false)
+        runCurrent()
+        assertEquals(1, calls.size)
+        vm.send("next")
+        vm.confirmReview(preview(), remember = false)
+        runCurrent()
+        assertEquals(List(2) { RecognitionBackend.XAI }, backends)
+        assertEquals(listOf("next"), calls.last().filter { it.role == ChatMessage.Role.User }.map { it.text })
     }
 
     @Test fun reviewHappensBeforeWritingAndDismissalPreservesTextAndPhoto() = runTest {

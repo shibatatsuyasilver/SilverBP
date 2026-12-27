@@ -3,6 +3,7 @@ package com.silverbp.android.recognition
 import com.silverbp.android.chat.ChatMessage
 import com.silverbp.android.recognition.chat.ChatRecognizerFactory
 import com.silverbp.android.recognition.chat.GeminiCloudChatRecognizer
+import com.silverbp.android.settings.UserSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
@@ -31,6 +32,11 @@ import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 
 class GeminiCloudChatRecognizerTest {
+    private val confirmed = UserSettings(
+        recognitionBackend = RecognitionBackend.Cloud,
+        geminiApiKey = "test-key",
+        geminiPaidConfirmed = true,
+    )
     private val messages = listOf(ChatMessage(role = ChatMessage.Role.User, text = "test"))
     private val answer = """{"candidates":[{"content":{"parts":[{"text":"answer"}]}}]}"""
 
@@ -95,12 +101,34 @@ class GeminiCloudChatRecognizerTest {
     private fun recognizer(
         calls: AtomicInteger,
         model: String = "gemini-test",
+        currentSettings: suspend () -> UserSettings = { confirmed },
         respond: (Int) -> Pair<Int, ResponseBody>,
     ) = GeminiCloudChatRecognizer("test-key", model, OkHttpClient.Builder().addInterceptor { chain ->
         val (code, body) = respond(calls.incrementAndGet())
         Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
             .code(code).message("test").body(body).build()
-    }.build())
+    }.build(), paidConfirmed = true, currentSettings = currentSettings)
+
+    @Test
+    fun uncheckedSavedKeyCannotSendEvenIfCallerIgnoresReadiness() = runTest {
+        val recognizer = ChatRecognizerFactory.forSettings(confirmed.copy(geminiPaidConfirmed = false))
+        assertFalse(recognizer.isReady())
+        val error = runCatching { recognizer.chat(messages).toList() }.exceptionOrNull()
+        assertTrue(error is GeminiPaidTierRequired)
+    }
+
+    @Test
+    fun revocationBeforeStreamingOrFallbackPreventsTheNextSend() = runTest {
+        for (revokeAfter in 0..1) {
+            val calls = AtomicInteger()
+            val recognizer = recognizer(calls, currentSettings = {
+                confirmed.copy(geminiPaidConfirmed = calls.get() < revokeAfter)
+            }) { 405 to "".toResponseBody() }
+            val error = runCatching { recognizer.chat(messages).toList() }.exceptionOrNull()
+            assertTrue(error is GeminiPaidTierRequired)
+            assertEquals(revokeAfter, calls.get())
+        }
+    }
 
     @Test
     fun cancellationStopsAnAlreadyBlockingCallWithoutRetry() = runBlocking {
@@ -114,7 +142,7 @@ class GeminiCloudChatRecognizerTest {
             check(chain.call().isCanceled())
             throw IOException("cancelled")
         }.build()
-        val recognizer = GeminiCloudChatRecognizer("test-key", "gemini-test", client)
+        val recognizer = GeminiCloudChatRecognizer("test-key", "gemini-test", client, paidConfirmed = true) { confirmed }
         val job = launch { recognizer.chat(messages).toList() }
         withTimeout(3000) {
             started.await()

@@ -2,6 +2,11 @@
 <resources>
     <string name="provider_cloud_summary">雲端服務需使用網路與 API 金鑰，可能產生費用。供應商會收到照片、聊天訊息，以及你授權的健康資料。</string>
     <string name="provider_onboarding">拍照辨識、聊天與教練功能都需要網路。請輸入自己的 API 金鑰，使用時可能產生費用。可稍後在進階設定中更換模型。</string>
+    <string name="provider_xai_onboarding">請自備 xAI API 金鑰，用於聊天與教練文字對話，使用時可能產生費用。如需拍照辨識，請改選支援圖片的服務或手動輸入。</string>
+    <string name="provider_xai_summary">此版本僅傳送文字與你授權的健康摘要給 xAI，費用由你的 xAI 帳戶負擔。測試連線僅檢查文字模型。即時語音通話尚未開放。</string>
+    <string name="gemini_paid_confirmation">我確認我使用的是付費方案的 Gemini API（付費層資料不會用於模型訓練或改善產品）</string>
+    <string name="gemini_paid_after_save">請先儲存金鑰。更換金鑰後，需重新確認付費方案。</string>
+    <string name="gemini_paid_required">請至「設定」的「AI 供應商」，勾選確認使用付費方案的 Gemini API，才能將資料傳送至 Gemini。</string>
     <string name="provider_api_key">API 金鑰</string>
     <string name="provider_replace_key">新 API 金鑰</string>
     <string name="provider_key_saved">API 金鑰已儲存在此裝置</string>
@@ -9,7 +14,7 @@
     <string name="provider_key_private">金鑰由 Android Keystore 加密保護，僅存在此裝置，不會同步或備份。SilverBP 會在本機檢查格式。</string>
     <string name="provider_model_id">模型 ID</string>
     <string name="provider_invalid_model">請輸入以英文字母或數字開頭的模型 ID，最多 128 個字元。請勿輸入網址或 API 金鑰。</string>
-    <string name="provider_model_help">請選擇支援文字和圖片的模型，供聊天、教練與拍照辨識使用。</string>
+    <string name="provider_model_help">聊天與教練使用文字模型。若需拍照辨識，請選擇同時支援圖片的模型。</string>
     <string name="provider_default_model">使用預設模型（%1$s）</string>
     <string name="provider_save_error">無法安全儲存設定，請再試一次。</string>
     <string name="provider_remove_key">移除已儲存的 API 金鑰</string>
@@ -20,6 +25,10 @@
     <string name="provider_gemini">Gemini</string>
     <string name="provider_openai">OpenAI</string>
     <string name="provider_anthropic">Anthropic</string>
+    <string name="provider_xai">xAI（Grok）</string>
+    <string name="provider_xai_capabilities">文字與即時語音</string>
+    <string name="provider_xai_connected">文字模型連線正常</string>
+    <string name="provider_text_model">文字模型</string>
     <string name="provider_local_gemma">本機 Gemma</string>
     <string name="provider_local_short">本機</string>
     <string name="provider_aicore">AICore</string>
@@ -30,7 +39,7 @@
     <string name="provider_device">本機服務</string>
     <string name="provider_saved_key">已儲存金鑰</string>
     <string name="provider_saved">已儲存</string>
-    <string name="provider_no_key">未儲存金鑰</string>
+    <string name="provider_no_key">尚未設定</string>
     <string name="provider_not_downloaded">未下載</string>
     <string name="provider_details">模型詳情</string>
     <string name="provider_test">測試連線</string>

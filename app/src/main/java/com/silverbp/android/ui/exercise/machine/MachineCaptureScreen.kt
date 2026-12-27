@@ -39,6 +39,7 @@ import com.silverbp.android.R
 import com.silverbp.android.recognition.decodeFileWithExif
 import com.silverbp.android.ui.capture.CameraControls
 import com.silverbp.android.ui.capture.PhotoConsentDialog
+import com.silverbp.android.ui.capture.photoRestriction
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -131,8 +132,10 @@ fun MachineCaptureScreen(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                 )
             },
-            // Console entry is offered on recognition failure only.
-            onManualEntry = null,
+            // When recognition is disabled there is no failed capture to unlock the manual form.
+            onManualEntry = if (readiness.photoRestriction != null) {
+                { vm.discardPendingDraft(); onAnalyzed() }
+            } else null,
             onRequestPermission = { permLauncher.launch(Manifest.permission.CAMERA) },
             onRetry = { vm.discardPendingDraft(); vm.resetCapture() },
             onManualAfterError = { vm.resetCapture(); onAnalyzed() },

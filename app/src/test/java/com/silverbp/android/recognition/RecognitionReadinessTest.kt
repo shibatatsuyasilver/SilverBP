@@ -7,11 +7,14 @@ import org.junit.Test
 class RecognitionReadinessTest {
 
     @Test
-    fun `cloud is ready regardless of model phase`() {
-        val readiness = RecognitionReadiness(RecognitionBackend.Cloud, ModelLoadPhase.Idle)
+    fun `camera requires paid confirmation for Gemini and image support regardless of model phase`() {
+        val readiness = RecognitionReadiness(RecognitionBackend.Cloud, ModelLoadPhase.Idle, geminiPaidConfirmed = true)
 
         assertTrue(readiness.ready)
         assertFalse(readiness.showModelBanner)
+        assertFalse(RecognitionReadiness(RecognitionBackend.Cloud, ModelLoadPhase.Ready).ready)
+        assertFalse(RecognitionReadiness(RecognitionBackend.XAI, ModelLoadPhase.Ready).ready)
+        assertTrue(RecognitionReadiness(RecognitionBackend.OpenAI, ModelLoadPhase.Idle).ready)
     }
 
     @Test

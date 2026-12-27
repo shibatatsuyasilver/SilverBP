@@ -2,6 +2,7 @@ package com.silverbp.android.recognition.chat
 
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.recognition.GeminiCloudRecognizer
+import com.silverbp.android.recognition.GeminiUsagePolicy
 import com.silverbp.android.recognition.NativeCloudClient
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.settings.UserSettings
@@ -31,9 +32,11 @@ object ChatRecognizerFactory {
             (backend == RecognitionBackend.Local && settings.recognitionBackend == RecognitionBackend.AICore))
         return when (backend) {
             RecognitionBackend.OpenAI, RecognitionBackend.Anthropic -> NativeCloudClient(settings).chatRecognizer()
+            RecognitionBackend.XAI -> XaiTextClient(settings.xaiKeyVersion)
             RecognitionBackend.Cloud -> GeminiCloudChatRecognizer(
                 apiKey = settings.geminiApiKey,
                 modelId = geminiChatModel(settings.geminiModel),
+                paidConfirmed = GeminiUsagePolicy.allows(settings),
             )
             RecognitionBackend.Local -> GemmaLocalChatRecognizer()
             RecognitionBackend.AICore -> AICoreChatRecognizer()

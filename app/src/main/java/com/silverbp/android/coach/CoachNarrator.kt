@@ -11,6 +11,8 @@ import com.silverbp.android.chat.forWeeklyReport
 import com.silverbp.android.chat.whileAuthorized
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.recognition.RecognitionBackend
+import com.silverbp.android.recognition.GeminiPaidTierRequired
+import com.silverbp.android.recognition.GeminiUsagePolicy
 import com.silverbp.android.recognition.chat.ChatRecognizer
 import com.silverbp.android.recognition.chat.ChatRecognizerFactory
 import com.silverbp.android.settings.UserSettings
@@ -31,6 +33,7 @@ internal data class CoachAuthorization(
     val backend: RecognitionBackend,
     val enabled: Boolean,
     val weeklyFallback: Boolean,
+    val activeXaiKeyVersion: Long,
 )
 
 /**
@@ -122,6 +125,7 @@ class CoachNarrator(
         fun authorization(s: UserSettings): CoachAuthorization = CoachAuthorization(
             policy = s.coachHealthPolicy,
             enabled = s.enableCoach,
+            activeXaiKeyVersion = s.activeXaiKeyVersion,
             weeklyFallback = role == Role.Weekly && s.recognitionBackend == RecognitionBackend.AICore,
             backend = if (role == Role.Weekly) s.recognitionBackend.forWeeklyReport() else s.recognitionBackend,
         )
@@ -172,6 +176,7 @@ class CoachNarrator(
             check(authorization(latest) == auth)
             if (blocked()) return@flow
             currentCoroutineContext().ensureActive()
+            if (!GeminiUsagePolicy.allows(latest)) throw GeminiPaidTierRequired()
             val model = recognizer(latest, preview.backend)
             if (!model.isReady()) throw CoachModelUnavailable(preview.backend)
             val persona = when (role) {

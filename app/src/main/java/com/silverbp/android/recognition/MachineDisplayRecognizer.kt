@@ -55,8 +55,10 @@ object MachineDisplayRecognizerFactory {
         when (settings.recognitionBackend) {
             RecognitionBackend.OpenAI, RecognitionBackend.Anthropic ->
                 NativeCloudClient(settings).machineRecognizer()
+            RecognitionBackend.XAI -> UnsupportedImageRecognizer
             RecognitionBackend.Cloud -> GeminiCloudMachineRecognizer(
                 apiKey = settings.geminiApiKey,
+                paidConfirmed = GeminiUsagePolicy.allows(settings),
                 modelId = settings.geminiModel.ifBlank { GeminiCloudRecognizer.DEFAULT_MODEL },
             )
             RecognitionBackend.Local -> GemmaLocalMachineRecognizer()

@@ -57,7 +57,9 @@ internal fun AdjustmentEntry(overview: WeeklyOverview, state: WeeklyUiState, vm:
         ExpressivePrimaryButton(stringResource(R.string.training_ai_local_preview), {
             vm.preview(TrainingIntentParser.parse(input, snapshot.today), overview)
         }, enabled = enabled, fillWidth = true)
-        if (access != null && access.allowed && snapshot.safety == TrainingSafety.Allow && !snapshot.report.safetyHold) {
+        if (access?.needsPaidConfirmation == true) {
+            StatusLine(stringResource(R.string.gemini_paid_required), true)
+        } else if (access != null && access.allowed && snapshot.safety == TrainingSafety.Allow && !snapshot.report.safetyHold) {
             key(overview, access, input) {
                 RequestButton(
                     access, stringResource(R.string.training_ai_parse, backendName(access.backend)),

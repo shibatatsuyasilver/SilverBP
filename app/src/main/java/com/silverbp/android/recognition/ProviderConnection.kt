@@ -1,9 +1,13 @@
 package com.silverbp.android.recognition
 
+import com.silverbp.android.di.ServiceLocator
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
@@ -13,6 +17,18 @@ import okhttp3.Response
 internal enum class ProviderConnectionResult { Connected, Rejected, ModelUnavailable, RateLimited, Failed }
 
 private val providerClient by lazy { OkHttpClient() }
+
+/** Look up only the saved text model. No key is handed to the UI or used for a voice session. */
+internal suspend fun testXaiConnection(version: Long): ProviderConnectionResult = try {
+    withContext(Dispatchers.IO) {
+        val key = ServiceLocator.userSettings.readXaiApiKey(version)
+        testProviderConnection(RecognitionBackend.XAI, key, XaiConfig.TEXT_MODEL)
+    }
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    ProviderConnectionResult.Failed
+}
 
 /** User-initiated model metadata lookup. No prompt, health context or persistent state is involved. */
 internal suspend fun testProviderConnection(
@@ -39,6 +55,11 @@ internal suspend fun testProviderConnection(
                 url("https://api.anthropic.com/v1/models/$modelId")
                 header("x-api-key", apiKey)
                 header("anthropic-version", "2023-06-01")
+            }
+            RecognitionBackend.XAI -> {
+                if (modelId != XaiConfig.TEXT_MODEL) return ProviderConnectionResult.ModelUnavailable
+                url("https://api.x.ai/v1/models/$modelId")
+                header("Authorization", "Bearer $apiKey")
             }
             else -> return ProviderConnectionResult.Rejected
         }

@@ -72,7 +72,8 @@ internal class CoachFeedbackController(
             } catch (failure: Exception) {
                 val message = if (failure is CoachModelUnavailable) {
                     when (failure.backend) {
-                        RecognitionBackend.Cloud, RecognitionBackend.OpenAI, RecognitionBackend.Anthropic ->
+                        RecognitionBackend.Cloud, RecognitionBackend.OpenAI,
+                        RecognitionBackend.Anthropic, RecognitionBackend.XAI ->
                             R.string.chat_err_no_api_key
                         RecognitionBackend.Local -> R.string.coach_ai_gemma_unavailable
                         RecognitionBackend.AICore -> R.string.coach_ai_aicore_unavailable

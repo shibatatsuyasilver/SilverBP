@@ -1,6 +1,8 @@
 package com.silverbp.android.chat
 
 import com.silverbp.android.R
+import com.silverbp.android.recognition.GeminiPaidTierRequired
+import com.silverbp.android.recognition.ImageProviderRequired
 import com.silverbp.android.recognition.chat.ChatHttpException
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
@@ -9,6 +11,8 @@ import java.io.IOException
 /** Safe UI messages: exception messages can contain cloud response/health content. */
 internal fun chatFailureMessage(error: Exception): Int = when (error) {
     is CancellationException -> throw error
+    is GeminiPaidTierRequired -> R.string.gemini_paid_required
+    is ImageProviderRequired -> R.string.photo_image_provider_required
     is ChatHttpException -> when (error.statusCode) {
         401, 403 -> R.string.capture_err_invalid_key
         429 -> R.string.chat_err_quota

@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.Flow
  *  - [GemmaLocalChatRecognizer]   — reuses the LiteRT-LM engine loaded by GemmaBpService
  *  - [AICoreChatRecognizer]       — reuses the AICore client loaded by AICoreBpService
  *  - [com.silverbp.android.recognition.NativeCloudClient] — OpenAI or Anthropic
+ *  - [XaiTextClient]              — xAI text completions
  *  - [GeminiCloudChatRecognizer]  — calls Gemini :streamGenerateContent over HTTP
  *
  * The factory ([ChatRecognizerFactory]) picks one based on
@@ -27,9 +28,8 @@ interface ChatRecognizer {
     fun isReady(): Boolean
 
     /**
-     * Whether this backend can attach an image to the latest user turn. Cloud
-     * is always true; AICore depends on a runtime probe; Local follows the
-     * vision-encoder readiness of GemmaBpService.
+     * Whether this backend can attach an image to the latest user turn. xAI is text-only.
+     * AICore uses a runtime probe and Local follows the vision encoder's readiness.
      */
     fun supportsImages(): Boolean
 

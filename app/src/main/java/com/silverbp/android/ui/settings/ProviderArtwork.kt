@@ -54,6 +54,10 @@ internal fun RecognitionBackend.palette(): ProviderPalette {
             tone(0xFFFFEADB, 0xFF39221E), tone(0xFFFFA67F, 0xFF8A4227),
             tone(0xFFFFD88A, 0xFF674517), tone(0xFF702D14, 0xFFFFE4CD), tone(0xFFA4411C, 0xFFFFB68C),
         )
+        RecognitionBackend.XAI -> ProviderPalette(
+            tone(0xFFE7EBF0, 0xFF161B24), tone(0xFFADC7E2, 0xFF294363),
+            tone(0xFFCDD9E5, 0xFF343E50), tone(0xFF172132, 0xFFF1F5FA), tone(0xFF202B3B, 0xFFDCE7F8),
+        )
         RecognitionBackend.Local -> ProviderPalette(
             tone(0xFFD6EEDB, 0xFF102B20), tone(0xFF70BB84, 0xFF1B5633),
             tone(0xFFB9E28E, 0xFF3A501D), tone(0xFF103F29, 0xFFE1FFDB), tone(0xFF24663A, 0xFF9BDF90),
@@ -159,6 +163,28 @@ internal fun ProviderMark(backend: RecognitionBackend, tint: Color, modifier: Mo
                                 drawLine(tint, Offset(16f, 13.8f), Offset(16f, 16f - length), 2.7f, StrokeCap.Round)
                             }
                         }
+                    }
+                    RecognitionBackend.XAI -> {
+                        // Grok's split ring and the tapered diagonal through the centre.
+                        val arc = Path().apply {
+                            moveTo(5.5f, 23.5f)
+                            cubicTo(-2.7f, 12.1f, 12.1f, -2.7f, 23.5f, 5.5f)
+                            lineTo(20.8f, 7.9f)
+                            cubicTo(12.5f, 3.1f, 3.1f, 12.5f, 7.9f, 20.8f)
+                            close()
+                        }
+                        drawPath(arc, tint)
+                        rotate(180f, pivot) { drawPath(arc, tint) }
+                        drawPath(
+                            Path().apply {
+                                moveTo(1.5f, 30.5f)
+                                lineTo(14.4f, 14.4f)
+                                lineTo(30.5f, 1.5f)
+                                lineTo(17.6f, 17.6f)
+                                close()
+                            },
+                            tint,
+                        )
                     }
                     RecognitionBackend.Cloud -> drawPath(
                         Path().apply {

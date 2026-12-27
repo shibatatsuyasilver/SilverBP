@@ -76,6 +76,7 @@ import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.settings.BarcodeRegion
 import com.silverbp.android.settings.UserSettings
 import com.silverbp.android.ui.capture.PhotoConsentDialog
+import com.silverbp.android.ui.capture.photoRestriction
 import com.silverbp.android.ui.coach.components.GoalRing
 import com.silverbp.android.ui.components.AppTopBar
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
@@ -186,6 +187,7 @@ fun NutritionScreen(
 
                 // On-device model not yet ready: show download/loading progress and
                 // disable recognition until the model is fully downloaded and loaded.
+                readiness.photoRestriction?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
                 if (readiness.showModelBanner) {
                     ModelLoadBanner(phase = readiness.phase)
                     if (readiness.backend == RecognitionBackend.Local &&

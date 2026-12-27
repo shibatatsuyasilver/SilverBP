@@ -66,23 +66,23 @@ import com.silverbp.android.ui.components.approxSizeLabel
 import com.silverbp.android.ui.components.rememberCellularDownloadGate
 import com.silverbp.android.ui.components.rememberModelDownloadPermissionGate
 import com.silverbp.android.ui.settings.ProviderKeyField
+import com.silverbp.android.ui.settings.GeminiPaidConfirmation
 import com.silverbp.android.ui.settings.cloudProviderTitle
 import com.silverbp.android.ui.theme.AppSpacing
 import kotlinx.coroutines.launch
 
 private const val AI_STUDIO_KEY_URL = "https://aistudio.google.com/app/apikey"
 
-private fun RecommendedBackend.toBackend(): RecognitionBackend = when (this) {
+private fun RecommendedBackend.toBackend(): RecognitionBackend? = when (this) {
     RecommendedBackend.AICore -> RecognitionBackend.AICore
     RecommendedBackend.OnDevice -> RecognitionBackend.Local
-    RecommendedBackend.Cloud -> RecognitionBackend.Cloud
+    RecommendedBackend.None -> null
 }
 
 /**
  * First-launch AI backend picker. Shown by [com.silverbp.android.ui.nav.AppNavHost]
  * after onboarding is complete but before the Google sign-in gate, whenever
- * `pickedAiBackend` is still false. Pre-selects the option recommended for this
- * phone (Pixel AICore → on-device RAM → cloud) and explains each in plain terms.
+ * `pickedAiBackend` is still false. Only pre-select a suitable on-device model.
  *
  * The on-device choice only kicks off the multi-GB download when on Wi-Fi and
  * after an explicit confirm; the "type readings myself" escape hatch sets the
@@ -100,6 +100,7 @@ fun OnboardingModelScreen(onCompleted: () -> Unit) {
     var selected by remember { mutableStateOf<RecognitionBackend?>(null) }
     // Do not reuse typed credentials after switching to another provider.
     var apiKey by remember(selected) { mutableStateOf("") }
+    var paidConfirmed by remember(selected, apiKey) { mutableStateOf(false) }
     var keyError by remember(selected) { mutableStateOf(false) }
     var saveError by remember(selected) { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -126,6 +127,7 @@ fun OnboardingModelScreen(onCompleted: () -> Unit) {
 
     fun applyAndFinish(backend: RecognitionBackend, download: Boolean, allowMetered: Boolean = false) {
         if (saving) return
+        if (backend == RecognitionBackend.Cloud && !paidConfirmed) return
         val key = apiKey.trim()
         if (backend.isCloud && !NativeCloudClient.isValidApiKey(key, backend)) {
             keyError = true
@@ -136,7 +138,10 @@ fun OnboardingModelScreen(onCompleted: () -> Unit) {
             val s = ServiceLocator.userSettings
             val saved = chatOptional {
                 if (backend.isCloud) {
-                    s.setCloudProvider(backend, key = key, select = true)
+                    s.setCloudProvider(
+                        backend, key = key, select = true,
+                        confirmGeminiPaid = backend == RecognitionBackend.Cloud && paidConfirmed,
+                    )
                 } else {
                     s.setRecognitionBackend(backend)
                     if (backend == RecognitionBackend.Local) s.setSelectedModelId(chosenVariant.id)
@@ -184,7 +189,8 @@ fun OnboardingModelScreen(onCompleted: () -> Unit) {
                     )
                 }
             RecognitionBackend.Cloud, RecognitionBackend.OpenAI,
-            RecognitionBackend.Anthropic, RecognitionBackend.AICore -> applyAndFinish(choice, download = false)
+            RecognitionBackend.Anthropic, RecognitionBackend.XAI,
+            RecognitionBackend.AICore -> applyAndFinish(choice, download = false)
         }
     }
 
@@ -240,7 +246,7 @@ fun OnboardingModelScreen(onCompleted: () -> Unit) {
             )
 
             val choice = selected
-            if (choice == null) {
+            if (recommended == null) {
                 Spacer(Modifier.size(AppSpacing.screenV))
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
@@ -261,9 +267,13 @@ fun OnboardingModelScreen(onCompleted: () -> Unit) {
                 val gemini = provider == RecognitionBackend.Cloud
                 OptionCard(
                     title = stringResource(if (gemini) R.string.onboarding_model_cloud_title else cloudProviderTitle(provider)),
-                    desc = stringResource(if (gemini) R.string.onboarding_model_cloud_desc else R.string.provider_onboarding),
+                    desc = stringResource(when (provider) {
+                        RecognitionBackend.Cloud -> R.string.onboarding_model_cloud_desc
+                        RecognitionBackend.XAI -> R.string.provider_xai_onboarding
+                        else -> R.string.provider_onboarding
+                    }),
                     selected = selected == provider,
-                    recommended = gemini && recommended == RecommendedBackend.Cloud,
+                    recommended = false,
                     onSelect = { if (!saving) selected = provider },
                 ) {
                     if (selected == provider) {
@@ -288,6 +298,9 @@ fun OnboardingModelScreen(onCompleted: () -> Unit) {
                                 isError = keyError,
                                 enabled = !saving,
                             )
+                            if (gemini) {
+                                GeminiPaidConfirmation(paidConfirmed, { paidConfirmed = it }, enabled = !saving)
+                            }
                         }
                     }
                 }
@@ -335,8 +348,8 @@ fun OnboardingModelScreen(onCompleted: () -> Unit) {
             }
             ExpressivePrimaryButton(
                 text = stringResource(R.string.onboarding_model_confirm),
-                onClick = { onContinue(choice) },
-                enabled = !saving,
+                onClick = { choice?.let { onContinue(it) } },
+                enabled = !saving && choice != null && (choice != RecognitionBackend.Cloud || paidConfirmed),
                 fillWidth = true,
             )
             TextButton(

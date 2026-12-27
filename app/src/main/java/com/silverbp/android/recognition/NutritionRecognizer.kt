@@ -67,8 +67,10 @@ object NutritionRecognizerFactory {
         when (settings.recognitionBackend) {
             RecognitionBackend.OpenAI, RecognitionBackend.Anthropic ->
                 NativeCloudClient(settings).nutritionRecognizer()
+            RecognitionBackend.XAI -> UnsupportedImageRecognizer
             RecognitionBackend.Cloud -> GeminiCloudNutritionRecognizer(
                 apiKey = settings.geminiApiKey,
+                paidConfirmed = GeminiUsagePolicy.allows(settings),
                 modelId = settings.geminiModel.ifBlank { GeminiCloudRecognizer.DEFAULT_MODEL },
             )
             RecognitionBackend.Local, RecognitionBackend.AICore ->

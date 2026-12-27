@@ -5,6 +5,7 @@
     <string name="photo_review_prompt">你的自訂辨識指令</string>
     <string name="photo_review_expired">辨識設定已變更，未傳送任何資料。請重試或改用手動輸入。</string>
     <string name="photo_provider_unavailable">請到設定確認所選服務供應商的 API 金鑰與模型，或改用手動輸入。</string>
+    <string name="photo_image_provider_required">xAI 目前只支援文字。請到「AI 供應商」選擇支援圖片的服務，或改用手動輸入。</string>
     <string name="photo_bp_failed">無法辨識血壓計畫面。請重試或改用手動輸入。</string>
-    <string name="photo_nutrition_nano">Gemini Nano 無法分析餐點。請到設定選擇 Gemma 或雲端服務，或改用手動輸入。</string>
+    <string name="photo_nutrition_nano">Gemini Nano 無法分析餐點。請到設定選擇 Gemma 或支援照片的雲端服務，或改用手動輸入。</string>
 </resources>

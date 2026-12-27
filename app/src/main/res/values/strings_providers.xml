@@ -2,6 +2,11 @@
 <resources>
     <string name="provider_cloud_summary">Cloud AI uses the internet and your API key. Charges may apply. Providers receive photos, chat messages and the health data you authorize.</string>
     <string name="provider_onboarding">Uses the internet for photos, Chat and Coach. Enter your own API key. Charges may apply. You can change the model in Advanced settings.</string>
+    <string name="provider_xai_onboarding">Use your own xAI API key for Chat and Coach text. Charges may apply. For photos, choose an image provider or enter readings manually.</string>
+    <string name="provider_xai_summary">This version sends only text and authorized health summaries to xAI. Your xAI account may incur charges. A connection test checks only the text model. Voice calls are not available yet.</string>
+    <string name="gemini_paid_confirmation">I confirm that I use the paid Gemini API tier. Google does not use paid-tier data for model training or product improvement.</string>
+    <string name="gemini_paid_after_save">Save your key first. Confirm the paid tier again if you replace your key.</string>
+    <string name="gemini_paid_required">To send data to Gemini, open AI providers in Settings and confirm that you use the paid Gemini API tier.</string>
     <string name="provider_api_key">API key</string>
     <string name="provider_replace_key">New API key</string>
     <string name="provider_key_saved">API key saved on this device</string>
@@ -9,7 +14,7 @@
     <string name="provider_key_private">Android Keystore protects this key on your device. It stays out of sync and backups. SilverBP checks the format offline.</string>
     <string name="provider_model_id">Model ID</string>
     <string name="provider_invalid_model">Enter a model ID of up to 128 characters, starting with a letter or number. A URL or API key cannot be used here.</string>
-    <string name="provider_model_help">Choose a model that supports text and images for Chat, Coach and photo recognition.</string>
+    <string name="provider_model_help">Chat and Coach use text. Photo recognition requires a model that also supports images.</string>
     <string name="provider_default_model">Use default (%1$s)</string>
     <string name="provider_save_error">Could not save these settings securely. Please try again.</string>
     <string name="provider_remove_key">Remove saved API key</string>
@@ -20,6 +25,10 @@
     <string name="provider_gemini">Gemini</string>
     <string name="provider_openai">OpenAI</string>
     <string name="provider_anthropic">Anthropic</string>
+    <string name="provider_xai">xAI (Grok)</string>
+    <string name="provider_xai_capabilities">Text and real-time voice</string>
+    <string name="provider_xai_connected">Text model reachable</string>
+    <string name="provider_text_model">Text model</string>
     <string name="provider_local_gemma">Local Gemma</string>
     <string name="provider_local_short">Gemma</string>
     <string name="provider_aicore">AICore</string>

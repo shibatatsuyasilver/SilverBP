@@ -23,6 +23,7 @@ import com.silverbp.android.recognition.ModelCatalog
 import com.silverbp.android.recognition.NativeCloudClient
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.VisionBackendOverride
+import com.silverbp.android.recognition.XaiConfig
 import com.silverbp.android.security.KeystoreStringCipher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -56,11 +57,15 @@ class UserSettingsRepository internal constructor(
         val BACKEND = stringPreferencesKey("recognition_backend")
         val MODEL_ID = stringPreferencesKey("selected_model_id")
         val GEMINI_KEY = stringPreferencesKey("gemini_api_key")
+        val GEMINI_PAID_CONFIRMED = booleanPreferencesKey("gemini_paid_confirmed")
         val GEMINI_MODEL = stringPreferencesKey("gemini_model")
         val OPENAI_KEY = stringPreferencesKey("openai_api_key")
         val OPENAI_MODEL = stringPreferencesKey("openai_model")
         val ANTHROPIC_KEY = stringPreferencesKey("anthropic_api_key")
         val ANTHROPIC_MODEL = stringPreferencesKey("anthropic_model")
+        val XAI_KEY = stringPreferencesKey("xai_api_key")
+        val XAI_KEY_VERSION = longPreferencesKey("xai_key_version")
+        val COACH_VOICE_MODE = stringPreferencesKey("coach_voice_mode")
         val MAX_NUM_TOKENS = intPreferencesKey("max_num_tokens")
         val SYSTEM_PROMPT = stringPreferencesKey("system_prompt")
         val VISION_OVERRIDE = stringPreferencesKey("vision_backend_override")
@@ -132,6 +137,7 @@ class UserSettingsRepository internal constructor(
 
     val flow: Flow<UserSettings> = dataStore.data.map { prefs ->
         val backend = prefs.backend()
+        val geminiKey = prefs.apiKey(Keys.GEMINI_KEY, RecognitionBackend.Cloud)
         UserSettings(
             guideline = prefs[Keys.GUIDELINE]
                 ?.let { runCatching { HypertensionGuideline.fromRaw(it) }.getOrNull() }
@@ -144,12 +150,17 @@ class UserSettingsRepository internal constructor(
             pickedAiBackend = prefs[Keys.PICKED_AI_BACKEND] ?: false,
             recognitionBackend = backend,
             selectedModelId = prefs[Keys.MODEL_ID] ?: ModelCatalog.default.id,
-            geminiApiKey = prefs.apiKey(Keys.GEMINI_KEY, RecognitionBackend.Cloud),
+            geminiApiKey = geminiKey,
+            geminiPaidConfirmed = geminiKey.isNotEmpty() && prefs[Keys.GEMINI_PAID_CONFIRMED] == true,
             geminiModel = prefs[Keys.GEMINI_MODEL].orEmpty().ifBlank { GeminiCloudRecognizer.DEFAULT_MODEL },
             openAiApiKey = prefs.apiKey(Keys.OPENAI_KEY, RecognitionBackend.OpenAI),
             openAiModel = prefs[Keys.OPENAI_MODEL].orEmpty().ifBlank { NativeCloudClient.DEFAULT_OPENAI_MODEL },
             anthropicApiKey = prefs.apiKey(Keys.ANTHROPIC_KEY, RecognitionBackend.Anthropic),
             anthropicModel = prefs[Keys.ANTHROPIC_MODEL].orEmpty().ifBlank { NativeCloudClient.DEFAULT_ANTHROPIC_MODEL },
+            xaiKeyVersion = prefs[Keys.XAI_KEY_VERSION]?.takeIf {
+                KeystoreStringCipher.isEncrypted(prefs[Keys.XAI_KEY].orEmpty())
+            } ?: 0L,
+            coachVoice = CoachVoiceSettings(VoiceMode.fromRaw(prefs[Keys.COACH_VOICE_MODE])),
             maxNumTokens = (prefs[Keys.MAX_NUM_TOKENS] ?: 2048).coerceIn(512, 8192),
             systemPrompt = reveal(prefs[Keys.SYSTEM_PROMPT] ?: ""),
             visionBackendOverride = prefs[Keys.VISION_OVERRIDE]
@@ -228,14 +239,15 @@ class UserSettingsRepository internal constructor(
         if (!policy.reviewBeforeSend) this[key] = policy.copy(reviewBeforeSend = true).encode()
     }
 
+    private fun MutablePreferences.resetCloudGrants() {
+        requireReview(Keys.CHAT_HEALTH_POLICY)
+        requireReview(Keys.COACH_HEALTH_POLICY)
+        remove(Keys.TRAINING_CLOUD_CONSENT)
+        remove(Keys.TRAINING_CLOUD_BACKEND)
+    }
+
     private fun MutablePreferences.selectBackend(newBackend: RecognitionBackend) {
-        if (newBackend != backend()) {
-            // A provider change must never carry over automatic sends or a training grant.
-            requireReview(Keys.CHAT_HEALTH_POLICY)
-            requireReview(Keys.COACH_HEALTH_POLICY)
-            remove(Keys.TRAINING_CLOUD_CONSENT)
-            remove(Keys.TRAINING_CLOUD_BACKEND)
-        }
+        if (newBackend != backend()) resetCloudGrants()
         this[Keys.BACKEND] = newBackend.raw
     }
 
@@ -252,22 +264,57 @@ class UserSettingsRepository internal constructor(
         key: String? = null,
         modelId: String? = null,
         select: Boolean = false,
+        // Only onboarding submits a new key and its explicit confirmation in one edit.
+        confirmGeminiPaid: Boolean = false,
     ) {
         val (credential, model) = when (backend) {
             RecognitionBackend.Cloud -> Keys.GEMINI_KEY to Keys.GEMINI_MODEL
             RecognitionBackend.OpenAI -> Keys.OPENAI_KEY to Keys.OPENAI_MODEL
             RecognitionBackend.Anthropic -> Keys.ANTHROPIC_KEY to Keys.ANTHROPIC_MODEL
+            RecognitionBackend.XAI -> Keys.XAI_KEY to null
             else -> error("Expected a cloud provider")
         }
         require(key.isNullOrEmpty() || NativeCloudClient.isValidApiKey(key, backend))
         require(modelId == null || NativeCloudClient.isValidModelId(modelId))
+        require(backend != RecognitionBackend.XAI || modelId == null || modelId == XaiConfig.TEXT_MODEL)
+        require(!confirmGeminiPaid || (backend == RecognitionBackend.Cloud && !key.isNullOrEmpty()))
         dataStore.edit { prefs ->
             if (key != null) {
-                if (key.isEmpty()) prefs.remove(credential) else prefs[credential] = protect(key)
+                if (key.isEmpty()) prefs.remove(credential) else {
+                    val wrapped = protect(key)
+                    check(KeystoreStringCipher.isEncrypted(wrapped))
+                    prefs[credential] = wrapped
+                }
+                if (backend == RecognitionBackend.Cloud) {
+                    prefs[Keys.GEMINI_PAID_CONFIRMED] = confirmGeminiPaid
+                }
+                if (backend == RecognitionBackend.XAI) {
+                    // Keep advancing across deletion to invalidate outstanding tests and requests.
+                    prefs[Keys.XAI_KEY_VERSION] = (prefs[Keys.XAI_KEY_VERSION] ?: 0L) + 1
+                    if (prefs.backend() == backend) prefs.resetCloudGrants()
+                }
             }
-            if (modelId != null) prefs[model] = modelId
+            if (modelId != null && model != null) prefs[model] = modelId
             if (select) prefs.selectBackend(backend)
         }
+    }
+
+    suspend fun setGeminiPaidConfirmed(confirmed: Boolean, expectedKey: String) {
+        dataStore.edit { prefs ->
+            check(expectedKey.isNotEmpty() && prefs.apiKey(Keys.GEMINI_KEY, RecognitionBackend.Cloud) == expectedKey)
+            prefs[Keys.GEMINI_PAID_CONFIRMED] = confirmed
+        }
+    }
+
+    /** Only request builders need the cleartext. Never substitute a newer credential. */
+    internal suspend fun readXaiApiKey(version: Long): String {
+        val prefs = dataStore.data.first()
+        if (version <= 0L || prefs[Keys.XAI_KEY_VERSION] != version) return ""
+        return prefs.apiKey(Keys.XAI_KEY, RecognitionBackend.XAI)
+    }
+
+    suspend fun setCoachVoiceSettings(settings: CoachVoiceSettings) {
+        dataStore.edit { it[Keys.COACH_VOICE_MODE] = settings.mode.raw }
     }
 
     suspend fun setMaxNumTokens(v: Int) {

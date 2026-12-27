@@ -66,8 +66,10 @@ object GlucoseRecognizerFactory {
         when (settings.recognitionBackend) {
             RecognitionBackend.OpenAI, RecognitionBackend.Anthropic ->
                 NativeCloudClient(settings).glucoseRecognizer()
+            RecognitionBackend.XAI -> UnsupportedImageRecognizer
             RecognitionBackend.Cloud -> GeminiCloudGlucoseRecognizer(
                 apiKey = settings.geminiApiKey,
+                paidConfirmed = GeminiUsagePolicy.allows(settings),
                 modelId = settings.geminiModel.ifBlank { GeminiCloudRecognizer.DEFAULT_MODEL },
             )
             RecognitionBackend.Local -> GemmaLocalGlucoseRecognizer()

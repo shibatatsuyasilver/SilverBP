@@ -61,7 +61,7 @@
 
 <section id="en">
   <h1>SilverBP — Privacy Policy</h1>
-  <p class="meta">Effective date: 2026-12-27 · Version 4</p>
+  <p class="meta">Effective date: 2026-12-27 · Version 5</p>
 
   <p>SilverBP ("the app") is a personal blood-pressure tracking, exercise, and lifestyle-coach Android application developed by <strong>Silver</strong> ("we", "us"). Contact: <a href="mailto:shibatatsuyasilver@gmail.com">shibatatsuyasilver@gmail.com</a>. This policy explains what data the app handles, where it is stored, and your choices.</p>
 
@@ -74,7 +74,7 @@
     <li><strong>Exercise sessions</strong> — type (walk / run), duration, distance, GPS path, calories, optional notes. GPS is recorded only while you have explicitly started a session.</li>
     <li><strong>Health Connect data (optional)</strong> — when you opt in, SilverBP reads steps, sleep, nutrition, and weight from Health Connect, and writes blood-pressure, blood-glucose, weight, exercise (including route), and nutrition data back to Health Connect. Only the account owner's readings are written; other family members' readings stay on the device. With your permission it also reads these record types in the background to keep your trends current.</li>
     <li><strong>Microphone (optional)</strong> — the chat feature uses the Android Speech Recognizer to transcribe your voice into text in real time. Audio is processed by the system speech recognizer and is not stored or uploaded by SilverBP.</li>
-    <li><strong>Camera and photos (optional)</strong> — used to photograph or attach home blood-pressure monitor displays, food/nutrition items, exercise-machine displays, blood-glucose meters, body-weight scales, and chat images. Photos are processed locally by default and saved into the app's private storage; you can delete them at any time. If you choose cloud AI, the selected photo or chat image goes to your chosen provider as described below.</li>
+    <li><strong>Camera and photos (optional)</strong> — used to photograph or attach home blood-pressure monitor displays, food/nutrition items, exercise-machine displays, blood-glucose meters, body-weight scales, and chat images. Photos are processed locally by default and saved into the app's private storage; you can delete them at any time. If you approve sending a photo or chat image to the cloud, it goes to your selected image provider (Google Gemini, OpenAI or Anthropic).</li>
     <li><strong>Nickname</strong> — a short label you may enter during onboarding so the coach can address you. Optional and editable in Settings.</li>
     <li><strong>Hugging Face access token (optional)</strong> — only if you choose to download a gated Gemma model variant. Stored locally; used only for the download request.</li>
     <li><strong>LAN-sync peer keys (optional)</strong> — when you pair another device, we store the peer's public key locally so future syncs over the same Wi-Fi can be authenticated.</li>
@@ -85,7 +85,7 @@
   <ul>
     <li>All app data is kept on your device (Room database + Android DataStore), inside SilverBP's private app sandbox.</li>
     <li>Health Connect data is managed by the Android Health Connect platform; SilverBP only reads or writes it with permissions you grant in the system Health Connect app.</li>
-    <li>SilverBP does <strong>not</strong> have a server. Your health data is never uploaded to us or to any third-party analytics or advertising service. It can leave your device only through optional features you choose: cloud AI from Google Gemini, OpenAI or Anthropic (photos, messages and authorized Chat or Coach data) or Google Drive backup (see <a href="#drive-backup-en">Network use</a>), which uploads an encrypted snapshot to your own Drive.</li>
+    <li>SilverBP does <strong>not</strong> have a server. Your health data is never uploaded to us or to any third-party analytics or advertising service. If you choose cloud AI, Google Gemini, OpenAI or Anthropic can receive photos and text. xAI (Grok) can receive text only. Text may include messages and authorized health summaries. Optional <a href="#drive-backup-en">Google Drive backup</a> uploads an encrypted snapshot to your own Drive.</li>
   </ul>
 
   <h2>3. Network use</h2>
@@ -93,8 +93,10 @@
     <li><strong>Model download</strong> — when you initiate a download, the app fetches the Gemma model file over HTTPS from Hugging Face (or Google AI Edge). No personal data is sent — only your access token if you provided one.</li>
     <li><strong>Google Maps</strong> — exercise route maps are rendered by the Google Maps Android SDK. Your map view interactions are subject to <a href="https://policies.google.com/privacy">Google's Privacy Policy</a>. Recorded GPS coordinates remain on your device.</li>
     <li><strong>LAN sync (optional)</strong> — when paired with another of your devices on the same Wi-Fi, your health records (blood-pressure, blood-glucose, weight, exercise and related records) are exchanged peer-to-peer over an end-to-end encrypted Noise XK channel. The data does not pass through any cloud server.</li>
-    <li><strong>Cloud AI (optional)</strong> — SilverBP sends requests directly over HTTPS to the provider you select in Settings (Google Gemini, OpenAI or Anthropic). Its terms and privacy practices apply. Each provider has a separate API key protected by Android Keystore. SilverBP excludes the keys from backups and device sync.
+    <li><strong>Cloud AI (optional)</strong> — SilverBP sends requests directly over HTTPS to the provider you select in Settings (Google Gemini, OpenAI, Anthropic or xAI (Grok)). Its terms and privacy practices apply. Each provider has a separate API key protected by Android Keystore. SilverBP excludes the keys from backups and device sync.
       <ul>
+        <li>To send content to Gemini, you must confirm that your key uses the <a href="https://ai.google.dev/gemini-api/terms#paid-services">paid Gemini API tier</a>. SilverBP relies on your confirmation and does not verify billing. You can withdraw confirmation in AI providers. Changing or removing the key clears it.</li>
+        <li>xAI (Grok) receives only text requests, including authorized summaries. SilverBP sends no photos or audio to xAI. Testing a connection requests model information without sending user content.</li>
         <li>Before uploading a photo of a blood pressure monitor, glucose meter, scale, exercise machine or meal, SilverBP shows the destination and photo. A custom blood pressure recognition prompt is included if set.</li>
         <li>Chat sends your message, any attached image and instructions. It can use earlier turns with the same permissions and provider. Chat titles are created on this device. Sending without background data omits your custom instructions, earlier turns and record summaries.</li>
         <li>Chat and Coach have separate permissions for summaries of the device owner’s blood pressure, glucose, weight, exercise, sleep, diet and medication. Notes and nicknames require additional permission. You can review the data before each request or save your choices. With review off, Coach can also use authorized exercise data for the daily task title.</li>
@@ -106,7 +108,7 @@
   </ul>
 
   <h2>4. Sharing with third parties</h2>
-  <p>SilverBP does <strong>not</strong> share your data with third-party analytics, advertising, or tracking SDKs. The only third parties involved are the optional services you explicitly enable (Health Connect, Google Maps, Hugging Face downloads, cloud AI from Google Gemini, OpenAI or Anthropic, Google Drive backup), as described above.</p>
+  <p>SilverBP does <strong>not</strong> share your data with third-party analytics, advertising, or tracking SDKs. The only third parties involved are the optional services you explicitly enable (Health Connect, Google Maps, Hugging Face downloads, cloud AI from Google Gemini, OpenAI, Anthropic or xAI (Grok), Google Drive backup), as described above.</p>
   <!-- Data Safety form note: the Premium subscription introduces NO new data collection or sharing. Payments are processed entirely by Google Play; SilverBP never receives any payment/card data. The Play Console Data Safety form therefore remains UNCHANGED. -->
   <p>If you purchase the optional Premium subscription, the payment is processed entirely by <strong>Google Play</strong>; SilverBP never receives, stores, or processes your payment or card data, and no new personal data is collected by the app for billing.</p>
 
@@ -124,7 +126,7 @@
 
   <h2>6. Your choices and rights</h2>
   <ul>
-    <li>Every feature that uses sensitive data (Health Connect, GPS, microphone, notifications, LAN sync, cloud AI from Google Gemini, OpenAI or Anthropic, Google Drive backup, and chat record context) can be enabled or disabled in Settings or via the system permission screen.</li>
+    <li>Every feature that uses sensitive data (Health Connect, GPS, microphone, notifications, LAN sync, cloud AI from Google Gemini, OpenAI, Anthropic or xAI (Grok), Google Drive backup, and chat record context) can be enabled or disabled in Settings or via the system permission screen.</li>
     <li>Uninstalling SilverBP removes all data stored by the app on your device. Records that were synced to Health Connect remain in Health Connect; you can remove them in the system Health Connect app.</li>
     <li>You may contact us at <a href="mailto:shibatatsuyasilver@gmail.com">shibatatsuyasilver@gmail.com</a> with any privacy-related questions.</li>
   </ul>
@@ -148,7 +150,7 @@
 
 <section id="zh-tw" lang="zh-TW">
   <h1>SilverBP — 隱私政策</h1>
-  <p class="meta">生效日期:2026-12-27 · 版本 4</p>
+  <p class="meta">生效日期:2026-12-27 · 版本 5</p>
 
   <p>SilverBP(以下稱「本 App」)是一款由 <strong>Silver</strong>(以下稱「我們」)所開發的個人血壓追蹤、運動與生活方式教練的 Android 應用程式。聯絡信箱:<a href="mailto:shibatatsuyasilver@gmail.com">shibatatsuyasilver@gmail.com</a>。本政策說明本 App 處理哪些資料、儲存於何處,以及您的選擇。</p>
 
@@ -161,7 +163,7 @@
     <li><strong>運動紀錄</strong> — 類型(走路 / 跑步)、時間、距離、GPS 路徑、卡路里以及備註。GPS 僅在您主動開始 session 時記錄。</li>
     <li><strong>Health Connect 資料(選用)</strong> — 啟用後,本 App 會從 Health Connect 讀取步數、睡眠、營養與體重,並把血壓、血糖、體重、運動(含路徑)與營養資料寫回 Health Connect。僅帳號擁有者本人的讀數會寫回,其他家庭成員的讀數僅保留於本機。經您授權後,也會在背景讀取這些資料類型,讓您的趨勢保持最新。</li>
     <li><strong>麥克風(選用)</strong> — 聊天功能使用 Android Speech Recognizer 即時把您的語音轉成文字。音訊由系統語音辨識服務處理,本 App 不儲存、不上傳。</li>
-    <li><strong>相機與照片(選用)</strong> — 用於拍攝或附加家用血壓計螢幕、食物/營養照片、運動器材螢幕、血糖機、體重計與聊天圖片。照片預設在本機處理並儲存於本 App 私有空間,您可隨時刪除。若您選擇雲端 AI，所選照片或聊天圖片會依下方說明傳送給您選擇的服務提供者。</li>
+    <li><strong>相機與照片(選用)</strong> — 用於拍攝或附加家用血壓計螢幕、食物/營養照片、運動器材螢幕、血糖機、體重計與聊天圖片。照片預設在本機處理並儲存於本 App 私有空間,您可隨時刪除。若您同意將照片或聊天圖片傳送至雲端，接收者為您選擇的圖片服務提供者（Google Gemini、OpenAI 或 Anthropic）。</li>
     <li><strong>暱稱</strong> — 您在引導頁可選擇輸入一個簡短稱呼,讓教練稱呼您。可選,可在設定中修改。</li>
     <li><strong>Hugging Face access token(選用)</strong> — 只有在您下載受授權保護的 Gemma 模型版本時才需要。儲存於本機,僅用於下載請求。</li>
     <li><strong>區網同步對端公鑰(選用)</strong> — 配對另一台裝置時,我們把對端的公鑰儲存於本機,日後在同一 Wi-Fi 同步時用於認證。</li>
@@ -172,7 +174,7 @@
   <ul>
     <li>所有資料都儲存在您的裝置(Room 資料庫 + Android DataStore),位於 SilverBP 私有的 App sandbox 內。</li>
     <li>Health Connect 資料由 Android Health Connect 平台管理;SilverBP 僅在您於系統 Health Connect App 授權後讀寫。</li>
-    <li>SilverBP <strong>沒有伺服器</strong>。您的健康資料絕不上傳至我們或任何第三方分析、廣告平台。資料只有在您選用特定功能時才會離開裝置:Google Gemini、OpenAI 或 Anthropic 雲端 AI（照片、訊息及已授權的聊天或教練資料）或 Google Drive 備份(請見<a href="#drive-backup-zh">網路使用</a>),後者會將加密後的快照上傳至您自己的 Drive。</li>
+    <li>SilverBP <strong>沒有伺服器</strong>。您的健康資料絕不上傳至我們或任何第三方分析、廣告平台。若您選用雲端 AI，Google Gemini、OpenAI 或 Anthropic 可接收照片與文字，xAI（Grok）僅接收文字。文字可包含訊息與您授權的健康摘要。若您啟用<a href="#drive-backup-zh">Google Drive 備份</a>，加密後的快照會上傳至您自己的 Drive。</li>
   </ul>
 
   <h2>3. 網路使用</h2>
@@ -180,8 +182,10 @@
     <li><strong>模型下載</strong> — 當您主動下載時,本 App 透過 HTTPS 從 Hugging Face(或 Google AI Edge)取得 Gemma 模型檔。除了您所提供的 access token 之外,不會傳送任何個人資料。</li>
     <li><strong>Google 地圖</strong> — 運動路徑地圖由 Google Maps Android SDK 繪製,適用 <a href="https://policies.google.com/privacy">Google 隱私政策</a>。您所記錄的 GPS 座標仍儲存在本機。</li>
     <li><strong>區網同步(選用)</strong> — 在同一 Wi-Fi 上配對另一台您的裝置時,您的健康紀錄(血壓、血糖、體重、運動及相關紀錄)透過端對端加密的 Noise XK 通道直接交換。資料不經任何雲端伺服器。</li>
-    <li><strong>雲端 AI（選用）</strong> — SilverBP 透過 HTTPS 直接將請求傳送給您在「設定」中選擇的服務提供者（Google Gemini、OpenAI 或 Anthropic）。資料處理適用該服務的條款和隱私政策。各服務的 API 金鑰分開儲存，由 Android Keystore 保護，不納入備份或裝置同步。
+    <li><strong>雲端 AI（選用）</strong> — SilverBP 透過 HTTPS 直接將請求傳送給您在「設定」中選擇的服務提供者（Google Gemini、OpenAI、Anthropic 或 xAI（Grok））。資料處理適用該服務的條款和隱私政策。各服務的 API 金鑰分開儲存，由 Android Keystore 保護，不納入備份或裝置同步。
       <ul>
+        <li>傳送內容給 Gemini 前，您須確認金鑰使用的是<a href="https://ai.google.dev/gemini-api/terms#paid-services">付費方案的 Gemini API</a>。SilverBP 依您的勾選確認，不會查驗帳單。您可在「AI 供應商」取消勾選。更換或移除金鑰會清除確認狀態。</li>
+        <li>xAI（Grok）僅接收文字請求，包含您授權的摘要。SilverBP 不會傳送照片或音訊給 xAI。測試連線時只查詢模型資訊，不會傳送使用者內容。</li>
         <li>上傳血壓計、血糖機、體重計、運動器材或餐點照片前，SilverBP 會顯示接收資料的服務與照片。若您設定了血壓辨識提示詞，該提示詞也會一併傳送。</li>
         <li>聊天會傳送您的訊息、所附圖片與提示詞，並可能使用相同權限和服務下的先前對話。聊天標題在裝置上產生。選擇不附加背景資料時，不會傳送自訂角色提示、先前對話或紀錄摘要。</li>
         <li>聊天與教練各自管理裝置擁有者的血壓、血糖、體重、運動、睡眠、飲食及用藥摘要權限。備註和暱稱需額外授權。您可逐次檢閱資料或儲存選項。關閉檢閱後，教練也可使用已授權的運動資料撰寫今日任務標題。</li>
@@ -193,7 +197,7 @@
   </ul>
 
   <h2>4. 第三方分享</h2>
-  <p>SilverBP 不與任何第三方分析、廣告或追蹤 SDK 分享您的資料。唯一涉及的第三方,是您主動啟用的選用服務(Health Connect、Google Maps、Hugging Face 下載、Google Gemini、OpenAI 或 Anthropic 雲端 AI、Google Drive 備份),如上所述。</p>
+  <p>SilverBP 不與任何第三方分析、廣告或追蹤 SDK 分享您的資料。唯一涉及的第三方,是您主動啟用的選用服務(Health Connect、Google Maps、Hugging Face 下載、Google Gemini、OpenAI、Anthropic 或 xAI（Grok）雲端 AI、Google Drive 備份),如上所述。</p>
   <!-- Data Safety form note: the Premium subscription introduces NO new data collection or sharing. Payments are processed entirely by Google Play; SilverBP never receives any payment/card data. The Play Console Data Safety form therefore remains UNCHANGED. -->
   <p>若您購買選用的 Premium 訂閱,付款完全由 <strong>Google Play</strong> 處理;SilverBP 絕不接收、儲存或處理您的付款或信用卡資料,本 App 也不會為了計費而蒐集任何新的個人資料。</p>
 
@@ -211,7 +215,7 @@
 
   <h2>6. 您的選擇與權利</h2>
   <ul>
-    <li>所有使用敏感資料的功能(Health Connect、GPS、麥克風、通知、區網同步、Google Gemini、OpenAI 或 Anthropic 雲端 AI、Google Drive 備份與聊天紀錄脈絡)都可在設定或系統權限頁面隨時啟用或關閉。</li>
+    <li>所有使用敏感資料的功能(Health Connect、GPS、麥克風、通知、區網同步、Google Gemini、OpenAI、Anthropic 或 xAI（Grok）雲端 AI、Google Drive 備份與聊天紀錄脈絡)都可在設定或系統權限頁面隨時啟用或關閉。</li>
     <li>移除 SilverBP 即清除本 App 在裝置上儲存的所有資料。已同步到 Health Connect 的紀錄會留在 Health Connect 中,您可在系統 Health Connect App 內刪除。</li>
     <li>如有任何隱私相關問題,請來信:<a href="mailto:shibatatsuyasilver@gmail.com">shibatatsuyasilver@gmail.com</a>。</li>
   </ul>

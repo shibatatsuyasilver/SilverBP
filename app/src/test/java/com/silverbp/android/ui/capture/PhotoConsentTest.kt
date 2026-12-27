@@ -1,6 +1,8 @@
 package com.silverbp.android.ui.capture
 
 import com.silverbp.android.recognition.GlucoseRecognizerFactory
+import com.silverbp.android.recognition.GeminiPaidTierRequired
+import com.silverbp.android.recognition.ImageProviderRequired
 import com.silverbp.android.recognition.MachineDisplayRecognizerFactory
 import com.silverbp.android.recognition.NutritionRecognizerFactory
 import com.silverbp.android.recognition.RecognitionBackend
@@ -24,6 +26,7 @@ class PhotoConsentTest {
     private val configured = UserSettings(
         recognitionBackend = RecognitionBackend.OpenAI,
         geminiApiKey = "gemini-test",
+        geminiPaidConfirmed = true,
         openAiApiKey = "openai-test",
         anthropicApiKey = "anthropic-test",
         systemPrompt = "private BP instructions",
@@ -31,7 +34,7 @@ class PhotoConsentTest {
     )
 
     @Test fun everyPhotoFeatureWaitsForTheSelectedCloudAndExposesOnlyItsOwnInput() = runTest {
-        for (backend in RecognitionBackend.entries.filter { it.isCloud }) {
+        for (backend in RecognitionBackend.entries.filter { it.isCloud && it.supportsImages }) {
             val settings = MutableStateFlow(configured.copy(recognitionBackend = backend))
             suspend fun <R> review(factory: (UserSettings) -> R, bp: Boolean = false, ready: (R) -> Boolean) {
                 val consent = PhotoConsent<String>(settings, includeBpPrompt = bp)
@@ -54,6 +57,27 @@ class PhotoConsentTest {
             review(MachineDisplayRecognizerFactory::forSettings) { it.isReady() }
             review(NutritionRecognizerFactory::forSettings) { it.isReady() }
         }
+    }
+
+    @Test fun unconfirmedGeminiAndTextOnlyProvidersNeverReachPhotoReview() = runTest {
+        val gemini = configured.copy(recognitionBackend = RecognitionBackend.Cloud, geminiPaidConfirmed = false)
+        val settings = MutableStateFlow(gemini)
+        val consent = PhotoConsent<String>(settings)
+        suspend fun blocked() = runCatching {
+            consent.recognizer("photo", { error("unexpected recognizer") }) { true }
+        }.exceptionOrNull()
+        assertTrue(blocked() is GeminiPaidTierRequired)
+        settings.value = configured.copy(recognitionBackend = RecognitionBackend.XAI, xaiKeyVersion = 2)
+        assertTrue(blocked() is ImageProviderRequired)
+        assertNull(consent.pending.value)
+
+        settings.value = gemini.copy(geminiPaidConfirmed = true)
+        val pending = async(start = CoroutineStart.UNDISPATCHED) {
+            runCatching { consent.recognizer("photo", { it }) { true } }
+        }
+        settings.value = gemini
+        checkNotNull(consent.pending.value).decide(true)
+        assertTrue(pending.await().exceptionOrNull() is GeminiPaidTierRequired)
     }
 
     @Test fun dismissalCancellationAndOldApprovalsCannotReleaseANewPhoto() = runTest {

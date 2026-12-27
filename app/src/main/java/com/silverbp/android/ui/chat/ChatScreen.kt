@@ -347,7 +347,7 @@ fun ChatScreen(
                 onInputChange = vm::editDraft,
                 stagedImagePath = state.stagedImagePath,
                 onClearImage = vm::clearStagedImage,
-                onAttach = { showAttachSheet = true },
+                onAttach = { showAttachSheet = vm.canAttachImage() },
                 onMic = {
                     val granted = ContextCompat.checkSelfPermission(
                         context, Manifest.permission.RECORD_AUDIO,

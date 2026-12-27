@@ -5,9 +5,11 @@ import com.silverbp.android.recognition.RecognitionBackend.Anthropic
 import com.silverbp.android.recognition.RecognitionBackend.Cloud
 import com.silverbp.android.recognition.RecognitionBackend.Local
 import com.silverbp.android.recognition.RecognitionBackend.OpenAI
+import com.silverbp.android.recognition.RecognitionBackend.XAI
 import com.silverbp.android.recognition.chat.AICoreChatRecognizer
 import com.silverbp.android.recognition.chat.ChatRecognizerFactory
 import com.silverbp.android.recognition.chat.GemmaLocalChatRecognizer
+import com.silverbp.android.recognition.chat.XaiTextClient
 import com.silverbp.android.settings.UserSettings
 import com.silverbp.android.ui.chat.ChatUiState
 import org.junit.Assert.*
@@ -16,8 +18,10 @@ import org.junit.Test
 class ProviderRoutingTest {
     private val allKeys = UserSettings(
         geminiApiKey = "AIza-fixture",
+        geminiPaidConfirmed = true,
         openAiApiKey = "sk-proj-fixture",
         anthropicApiKey = "sk-ant-fixture",
+        xaiKeyVersion = 1,
     )
 
     private fun readiness(settings: UserSettings) = listOf(
@@ -35,17 +39,39 @@ class ProviderRoutingTest {
             val withoutKey = when (backend) {
                 Cloud -> settings.copy(geminiApiKey = "")
                 OpenAI -> settings.copy(openAiApiKey = "")
-                else -> settings.copy(anthropicApiKey = "")
+                Anthropic -> settings.copy(anthropicApiKey = "")
+                else -> error("Expected an image-capable cloud provider")
             }
             assertTrue(readiness(settings).all { it })
             assertTrue(readiness(withoutKey).none { it })
             assertTrue(ChatRecognizerFactory.forSettings(settings).supportsImages())
             assertEquals("ai_cloud", NutritionRecognizerFactory.forSettings(settings).backendTag)
             assertTrue(ChatUiState(sessionId = "session", backend = backend).canSend("draft"))
-            val camera = RecognitionReadiness(backend, ModelLoadPhase.Failed("offline"))
+            val camera = RecognitionReadiness(backend, ModelLoadPhase.Failed("offline"), geminiPaidConfirmed = true)
             assertTrue(camera.ready)
             assertFalse(camera.showModelBanner)
         }
+    }
+
+    @Test fun xaiOnlyRoutesTextEvenWhenOtherCloudKeysAndLocalModelsExist() {
+        val selected = allKeys.copy(recognitionBackend = XAI, modelDownloaded = true)
+        assertEquals(XAI, RecognitionBackend.fromRaw("xai"))
+        assertTrue(XAI.isCloud)
+        val chat = ChatRecognizerFactory.forSettings(selected)
+        assertTrue(chat is XaiTextClient)
+        assertFalse(chat.supportsImages())
+        assertEquals(listOf(true, false, false, false, false, false), readiness(selected))
+        assertTrue(readiness(selected.copy(xaiKeyVersion = 0)).none { it })
+        val camera = RecognitionReadiness(XAI, ModelLoadPhase.Ready)
+        assertFalse(camera.ready)
+        assertFalse(camera.showModelBanner)
+        assertTrue(ChatUiState(sessionId = "session", backend = XAI).canSend("draft"))
+    }
+
+    @Test fun savedGeminiKeyAloneCannotEnableAnyContentRoute() {
+        val selected = allKeys.copy(recognitionBackend = Cloud, geminiPaidConfirmed = false)
+        assertTrue(readiness(selected).none { it })
+        assertFalse(RecognitionReadiness(Cloud, ModelLoadPhase.Ready).ready)
     }
 
     @Test fun localChoicesAndUnknownSettingsNeverResolveToCloud() {
@@ -67,7 +93,7 @@ class ProviderRoutingTest {
 
     @Test fun explicitOverridesCanNeverChangeTheCloudDestination() {
         for (selected in RecognitionBackend.entries) {
-            for (requested in listOf(Cloud, OpenAI, Anthropic).filterNot { it == selected }) {
+            for (requested in RecognitionBackend.entries.filter { it.isCloud && it != selected }) {
                 assertThrows(IllegalArgumentException::class.java) {
                     ChatRecognizerFactory.forSettings(allKeys.copy(recognitionBackend = selected), requested)
                 }

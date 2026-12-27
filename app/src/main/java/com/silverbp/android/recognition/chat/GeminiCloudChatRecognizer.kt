@@ -7,16 +7,15 @@ import android.graphics.Bitmap
 import android.util.Base64
 import com.silverbp.android.chat.ChatMessage
 import com.silverbp.android.recognition.GeminiContent
+import com.silverbp.android.recognition.GeminiContentClient
 import com.silverbp.android.recognition.GeminiGenConfig
 import com.silverbp.android.recognition.GeminiInlineData
 import com.silverbp.android.recognition.GeminiPart
-import com.silverbp.android.recognition.NativeCloudClient
-import com.silverbp.android.recognition.RecognitionBackend
+import com.silverbp.android.recognition.GeminiUsagePolicy
 import com.silverbp.android.recognition.decodeFileWithExif
 import com.silverbp.android.recognition.geminiGenerationConfig
+import com.silverbp.android.settings.UserSettings
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
@@ -28,11 +27,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -49,30 +44,25 @@ import java.util.concurrent.TimeUnit
  * streaming endpoints or network failures before visible output may fall back
  * once to `:generateContent`. Partial answers and cancellations are never retried.
  */
-class GeminiCloudChatRecognizer(
-    private val apiKey: String,
+internal class GeminiCloudChatRecognizer(
+    apiKey: String,
     private val modelId: String,
     client: OkHttpClient = OkHttpClient.Builder()
-        .followRedirects(false)
-        .followSslRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .build(),
+    paidConfirmed: Boolean = false,
+    currentSettings: suspend () -> UserSettings = GeminiUsagePolicy::currentSettings,
 ) : ChatRecognizer {
-
-    // API keys use a custom header: OkHttp only strips Authorization on a
-    // cross-origin redirect, so disable redirects even for an injected client.
-    private val client = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
-
+    private val contentClient = GeminiContentClient(apiKey, modelId, paidConfirmed, client, currentSettings)
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    override fun isReady(): Boolean = NativeCloudClient.isValidApiKey(apiKey, RecognitionBackend.Cloud) &&
-        NativeCloudClient.isValidModelId(modelId)
+    override fun isReady(): Boolean = contentClient.ready
     override fun supportsImages(): Boolean = true
 
     override fun chat(messages: List<ChatMessage>): Flow<String> = flow {
-        require(isReady()) { "Invalid Gemini configuration" }
+        contentClient.requireReady()
 
         val systemText = messages
             .filter { it.role == ChatMessage.Role.System }
@@ -248,33 +238,9 @@ class GeminiCloudChatRecognizer(
         return t
     }
 
-    // execute() and body reads block. Propagate a timeout or consent withdrawal immediately,
-    // even when there is no next chunk on which to check the coroutine's cancellation.
-    private suspend inline fun <T> execute(request: Request, read: (Response) -> T): T {
-        val call = client.newCall(request)
-        val cancellation = Job(currentCoroutineContext().job)
-        cancellation.invokeOnCompletion { cause -> if (cause != null) call.cancel() }
-        return try {
-            currentCoroutineContext().ensureActive()
-            call.execute().use(read)
-        } finally {
-            cancellation.complete()
-        }
-    }
-
     /** Returns true iff at least one delta was emitted. Caller passes the FlowCollector. */
     private suspend fun streamSse(collector: FlowCollector<String>, payload: String): Boolean {
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:streamGenerateContent?alt=sse"
-        val request = Request.Builder()
-            .url(url)
-            .addHeader("x-goog-api-key", apiKey)
-            .addHeader("Content-Type", "application/json")
-            .addHeader("Accept", "text/event-stream")
-            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-
-        currentCoroutineContext().ensureActive()
-        return execute(request) { response ->
+        return contentClient.execute(payload, stream = true) { response ->
             if (!response.isSuccessful) {
                 // Retry only endpoints that do not support streaming. Never log bodies.
                 if (response.code in setOf(400, 404, 405, 501)) return@execute false
@@ -308,15 +274,7 @@ class GeminiCloudChatRecognizer(
     }
 
     private suspend fun generateContentOnce(payload: String): String {
-        currentCoroutineContext().ensureActive()
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent"
-        val request = Request.Builder()
-            .url(url)
-            .addHeader("x-goog-api-key", apiKey)
-            .addHeader("Content-Type", "application/json")
-            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-        return execute(request) { response ->
+        return contentClient.execute(payload) { response ->
             if (!response.isSuccessful) throw ChatHttpException(response.code)
             val raw = response.body?.readLimitedText().orEmpty()
             currentCoroutineContext().ensureActive()
@@ -346,7 +304,6 @@ class GeminiCloudChatRecognizer(
     }
 
     companion object {
-        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private const val CHAT_IMAGE_MAX_DIM = 1536
 
         internal fun supportsThinkingConfig(modelId: String): Boolean =

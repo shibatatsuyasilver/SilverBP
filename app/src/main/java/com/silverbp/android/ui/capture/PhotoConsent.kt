@@ -4,6 +4,10 @@ import android.content.Context
 import androidx.annotation.StringRes
 import com.silverbp.android.R
 import com.silverbp.android.recognition.BpExtractionError
+import com.silverbp.android.recognition.GeminiPaidTierRequired
+import com.silverbp.android.recognition.GeminiUsagePolicy
+import com.silverbp.android.recognition.ImageProviderRequired
+import com.silverbp.android.recognition.RecognitionReadiness
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.settings.UserSettings
 import kotlinx.coroutines.CancellationException
@@ -42,6 +46,8 @@ internal class PhotoConsent<Image>(
         ready: (R) -> Boolean,
     ): R? {
         val snapshot = settings.first()
+        if (!snapshot.recognitionBackend.supportsImages) throw ImageProviderRequired()
+        if (!GeminiUsagePolicy.allows(snapshot)) throw GeminiPaidTierRequired()
         val recognizer = create(snapshot)
         if (!snapshot.recognitionBackend.isCloud) return recognizer
         if (!ready(recognizer)) throw PhotoProviderUnavailable()
@@ -55,6 +61,9 @@ internal class PhotoConsent<Image>(
         try {
             if (!request.approved()) return null
             val current = settings.first()
+            if (snapshot.recognitionBackend == current.recognitionBackend && !GeminiUsagePolicy.allows(current)) {
+                throw GeminiPaidTierRequired()
+            }
             if (!snapshot.sameCloudProvider(current) ||
                 (includeBpPrompt && current.systemPrompt != snapshot.systemPrompt)
             ) throw PhotoReviewExpired()
@@ -68,8 +77,18 @@ internal class PhotoConsent<Image>(
 internal class PhotoProviderUnavailable : IllegalStateException()
 internal class PhotoReviewExpired : IllegalStateException()
 
+@get:StringRes
+internal val RecognitionReadiness.photoRestriction: Int?
+    get() = when {
+        needsPaidConfirmation -> R.string.gemini_paid_required
+        !backend.supportsImages -> R.string.photo_image_provider_required
+        else -> null
+    }
+
 /** Never include exception messages or response bodies in user-visible errors. */
 internal fun Context.photoError(error: Throwable, @StringRes fallback: Int): String = when (error) {
+    is GeminiPaidTierRequired -> getString(R.string.gemini_paid_required)
+    is ImageProviderRequired -> getString(R.string.photo_image_provider_required)
     is PhotoReviewExpired -> getString(R.string.photo_review_expired)
     is PhotoProviderUnavailable -> getString(R.string.photo_provider_unavailable)
     is BpExtractionError.NetworkError -> getString(R.string.capture_err_no_network)

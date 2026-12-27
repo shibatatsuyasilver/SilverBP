@@ -86,18 +86,17 @@
    - 「是否收集或分享必要的使用者資料?」→ **是**
    - 「資料是否在傳輸過程中加密?」→ **是**(HTTPS/Noise XK/加密備份)
    - 「是否提供刪除資料的方式?」→ **是**(app 內可刪記錄、解除連結可刪雲端備份)
-3. **資料類型**頁,勾選以下並逐一設定(每項都填:已收集 ✓ / 未分享 /
-   可選提供 / 用途「應用程式功能」):
+3. **資料類型**頁，發布前依實際資料流逐項核對收集與分享狀態。特別檢查使用者自選的雲端 AI 所接收的健康摘要、文字訊息與照片。
 
    | 類別 → 資料類型 | 收集 | 分享 | 必要或可選 | 備註 |
    |---|---|---|---|---|
-   | 健康與健身 → 健康資訊 | ✓ | ✗ | 必要(核心功能) | 血壓、血糖、體重、運動、睡眠、營養 |
+   | 健康與健身 → 健康資訊 | ✓ | ✗ | 必要(核心功能) | 血壓、血糖、體重、運動、睡眠、營養。另核對選用雲端 AI 時傳送的授權摘要 |
    | 位置 → 精確位置 | ✓ | ✗ | 可選(GPS 運動才用) | 僅裝置端 |
-   | 相片和影片 → 相片 | ✓ | ✓* | 可選 | *僅當使用者自選 Gemini 雲端 AI 時,辨識照片或聊天圖片傳 Google API |
+   | 相片和影片 → 相片 | ✓ | ✓* | 可選 | *依使用者選擇將辨識照片或聊天圖片傳給 Gemini、OpenAI 或 Anthropic，xAI 僅支援文字 |
    | 個人資訊 → 電子郵件地址 | ✓ | ✗ | 可選(Drive 備份才用) | 可跳過登入 |
    | 應用程式活動 → 其他動作 | ✓ | ✗ | 必要 | 用藥、飲食打卡等記錄 |
 
-   - 語音:**不勾**(系統語音辨識即時轉文字,app 不儲存音訊)。
+   - 此版聊天聽寫使用系統語音辨識，未啟用 xAI 即時語音。日後開放即時語音前，須重新檢視音訊外送與資料安全申報。
 4. 每種類型的「資料用途」勾「**應用程式功能**」即可,不勾廣告/分析。
 5. 「資料是否由使用者主動提供或自動收集」:健康資料選兩者
    (手動輸入 + Health Connect 背景讀取)。
@@ -543,8 +542,8 @@ SilverBP 是一款專為長輩與家人設計的血壓管理 App。介面字大�
 
 【拍照記血壓,不用打字】
 拿手機對準血壓計螢幕拍一張,App 自動辨識收縮壓、舒張壓與脈搏並填入。
-辨識可選「在手機本機完成」(免設定、免網路)或「雲端辨識」(需自備你自己的免費
-Google Gemini API 金鑰,可在 Google AI Studio 免費申請);看不清楚也能手動修改後再儲存。
+辨識可使用支援的裝置端模型，或自備金鑰使用雲端服務。以 Gemini 處理健康資料前，
+需確認使用付費方案的 Gemini API。你也可以手動輸入或修改讀值後再儲存。
 
 【血壓趨勢與報告】
 所有紀錄自動整理成趨勢圖,可依 7 天、30 天或自訂區間查看。
@@ -576,8 +575,9 @@ Google Gemini API 金鑰,可在 Google AI Studio 免費申請);看不清楚也�
 
 【你的資料,你作主】
 所有紀錄預設只存在你的手機本機。可選擇啟用 AES-256 本機加密,或加密備份到你自己的
-Google Drive,並用回復碼或指紋/臉部解鎖保護隱私。Gemini 雲端 AI、Drive 備份、
-Health Connect 皆為選用功能,不開也能正常使用核心記錄。
+Google Drive,並用回復碼或指紋/臉部解鎖保護隱私。雲端 AI、Drive 備份與
+Health Connect 皆為選用功能。照片可使用 Gemini、OpenAI 或 Anthropic。聊天與教練
+文字功能另可選擇 xAI（Grok）。雲端 AI 費用由你的 API 帳戶負擔，Premium 不含這些費用。
 
 【選用的 Premium 進階】
 核心記錄永久免費,而且整個 App 沒有廣告。若選購 Premium,可額外解鎖:新增與管理
@@ -599,9 +599,10 @@ health coach, it keeps every day's health records easy to manage.
 
 Log BP by photo — no typing
 Point your phone at the monitor's screen and SilverBP reads the systolic,
-diastolic and pulse for you. On-device recognition needs no setup; cloud
-recognition uses your own free Google Gemini API key (get one at no cost from
-Google AI Studio). You can always correct a value before saving.
+diastolic and pulse for you. Use a supported on-device model or bring your
+own key for cloud recognition. To send health data to Gemini, you must
+confirm you use the paid Gemini API tier. You can always enter or correct
+readings manually before saving.
 
 Trends & reports
 Readings turn into trend charts (7-day, 30-day or custom ranges). Generate a
@@ -636,8 +637,10 @@ nutrition and weight back in.
 Your data, your control
 By default everything stays on your phone. You can optionally enable AES-256
 at-rest encryption, or back up — encrypted — to your own Google Drive and
-protect it with a recovery code or fingerprint/face unlock. Gemini cloud AI,
-Drive backup and Health Connect are all optional; core logging works without them.
+protect it with a recovery code or fingerprint/face unlock. Cloud AI, Drive
+backup and Health Connect are optional. Gemini, OpenAI and Anthropic support
+photos. For text in Chat and Coach you can also choose xAI (Grok). Any API
+charges are billed to your provider account and are separate from Premium.
 
 Optional Premium
 Core logging is free forever, and the whole app is ad-free. Premium adds:

@@ -128,7 +128,9 @@ internal fun CameraControls(
                         ModelLoadBanner(phase = readiness.phase)
                         CameraHint(stringResource(R.string.capture_model_needed_hint), icon)
                     }
-                    if (showFrame) CameraHint(guidance, icon)
+                    val restriction = readiness.photoRestriction
+                    if (restriction != null) CameraHint(stringResource(restriction), icon)
+                    else if (showFrame) CameraHint(guidance, icon)
                     if (error != null || !hasPermission) {
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(AppSpacing.screenH)

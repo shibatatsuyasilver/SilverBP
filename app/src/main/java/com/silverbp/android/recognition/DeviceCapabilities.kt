@@ -56,14 +56,14 @@ object DeviceCapabilities {
     }
 
     /** Which AI backend the first-launch picker should pre-select for this device. */
-    enum class RecommendedBackend { AICore, OnDevice, Cloud }
+    enum class RecommendedBackend { AICore, OnDevice, None }
 
     /**
      * Minimum total device RAM to recommend the on-device LiteRT-LM path.
      * The smallest variant (Gemma E2B) mmaps ~2 GB of weights at runtime, plus
      * the vision encoder's ~290 MiB attention buffer and normal app/runtime
      * headroom. Below ~6 GB total RAM the on-device path is likely to thrash or
-     * OOM, so we steer those phones to the cloud API instead.
+     * OOM, so leave the choice to the user on those phones.
      */
     const val ON_DEVICE_MIN_RAM_BYTES: Long = 6L * 1024 * 1024 * 1024
 
@@ -89,14 +89,14 @@ object DeviceCapabilities {
      * Recommendation for the first-launch backend picker:
      *  - [RecommendedBackend.AICore] when Gemini Nano via AICore is usable (Pixel 9/10);
      *  - [RecommendedBackend.OnDevice] when the phone has enough RAM for LiteRT-LM;
-     *  - [RecommendedBackend.Cloud] otherwise (older / low-RAM phones).
+     *  - [RecommendedBackend.None] otherwise. Never preselect a cloud destination.
      * Since AICore is recommended exactly when [AICoreBpService.isAvailable], the
      * picker can also use the return value to decide whether to show the AICore card.
      */
     suspend fun recommendBackend(context: Context): RecommendedBackend = when {
         AICoreBpService.isAvailable() -> RecommendedBackend.AICore
         totalRamBytes(context) >= ON_DEVICE_MIN_RAM_BYTES -> RecommendedBackend.OnDevice
-        else -> RecommendedBackend.Cloud
+        else -> RecommendedBackend.None
     }
 
     fun currentSocModel(): String =

@@ -71,7 +71,7 @@
     <string name="integration_section">Integrations</string>
     <string name="health_connect">Health Connect</string>
     <string name="about_section">About</string>
-    <string name="about_model">On-device AI options include Gemma and Gemini Nano. Cloud AI options include Google Gemini, OpenAI and Anthropic.</string>
+    <string name="about_model">On-device AI includes Gemma and Gemini Nano. Cloud options include Google Gemini, OpenAI, Anthropic and xAI (Grok).</string>
     <string name="not_medical_device">⚠️ This app is not a medical device. Information is for personal health reference only.</string>
 
     <!-- Capture / Recognition -->
@@ -465,7 +465,7 @@
 
     <!-- Onboarding step 0 — welcome + medical disclaimer + privacy consent -->
     <string name="onboarding_welcome_title">Welcome to SilverBP</string>
-    <string name="onboarding_welcome_body">SilverBP keeps your health records on this device by default. Google Drive backup is optional. If you choose Google Gemini, OpenAI or Anthropic for cloud AI, the selected provider receives the photos, messages and health summaries you authorize. Chat, Coach and cloud training have separate permissions.</string>
+    <string name="onboarding_welcome_body">SilverBP keeps your health records on this device by default. Google Drive backup is optional. Only your chosen cloud provider receives the data you authorize. Google Gemini, OpenAI and Anthropic support photos and text. xAI (Grok) supports text only. Gemini requires a paid API tier. Chat, Coach and cloud training analysis have separate permissions.</string>
     <string name="onboarding_privacy_link">Read the privacy policy</string>
     <string name="onboarding_accept">I have read and agree to the privacy policy.</string>
 
@@ -532,7 +532,7 @@
     <string name="settings_ocr_prompt_help">Leave blank to use the built-in default prompt. Applies to the next photo — no reload needed.</string>
 
     <!-- Settings — Gemini cloud -->
-    <string name="settings_gemini_help">Get a key at https://aistudio.google.com/app/apikey. Gemini Helium is the default. Use the Model menu to switch.</string>
+    <string name="settings_gemini_help">View Gemini API setup at https://aistudio.google.com/app/apikey. To send health data, use a project with active billing and confirm the paid tier.</string>
     <string name="settings_gemini_model_label">Gemini model</string>
 
     <!-- Settings — AICore (Gemini Nano) -->
@@ -849,7 +849,7 @@
     <string name="nutrition_analyze_failed">Could not analyze — enter manually</string>
     <string name="nutrition_manual_entry">Manual entry</string>
     <string name="nutrition_needs_model_title">Set up food recognition</string>
-    <string name="nutrition_needs_model_body">Use Gemma on this device, or select Google Gemini, OpenAI or Anthropic and enter the corresponding API key in Settings. Gemini Nano cannot process full meal estimates.</string>
+    <string name="nutrition_needs_model_body">Use Gemma on this device or set up an image provider such as OpenAI, Anthropic or the paid Gemini API. You can also enter meals manually.</string>
     <string name="nutrition_download_model_cta">Download model</string>
     <string name="nutrition_model_ready_reselect">Model ready — pick the photo again.</string>
     <string name="nutrition_model_loading_title">Loading model</string>

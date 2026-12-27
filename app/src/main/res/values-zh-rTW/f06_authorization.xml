@@ -51,4 +51,5 @@
     <string name="ai_data_save_error">無法儲存授權設定。請重試。</string>
     <string name="ai_data_openai">OpenAI · 雲端處理</string>
     <string name="ai_data_anthropic">Anthropic · 雲端處理</string>
+    <string name="ai_data_xai">xAI（Grok）· 雲端文字處理</string>
 </resources>

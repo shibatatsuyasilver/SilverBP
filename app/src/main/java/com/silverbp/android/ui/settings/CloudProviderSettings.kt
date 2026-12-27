@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -73,6 +75,7 @@ import com.silverbp.android.recognition.NativeCloudClient
 import com.silverbp.android.recognition.ProviderConnectionResult
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.testProviderConnection
+import com.silverbp.android.recognition.testXaiConnection
 import com.silverbp.android.settings.UserSettings
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.theme.AppSpacing
@@ -84,7 +87,26 @@ internal fun cloudProviderTitle(backend: RecognitionBackend): Int = when (backen
     RecognitionBackend.Cloud -> R.string.settings_backend_cloud_title
     RecognitionBackend.OpenAI -> R.string.ai_data_openai
     RecognitionBackend.Anthropic -> R.string.ai_data_anthropic
-    else -> error("Expected a cloud provider")
+    RecognitionBackend.XAI -> R.string.ai_data_xai
+    RecognitionBackend.Local, RecognitionBackend.AICore -> error("Expected a cloud provider")
+}
+
+@Composable
+internal fun GeminiPaidConfirmation(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
+) {
+    Row(
+        Modifier.fillMaxWidth().testTag("providers.geminiPaid")
+            .toggleable(checked, enabled, role = Role.Checkbox, onValueChange = onCheckedChange)
+            .heightIn(min = AppSpacing.touchTarget).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Checkbox(checked, onCheckedChange = null, enabled = enabled)
+        Text(stringResource(R.string.gemini_paid_confirmation), style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 /** The saved key is never loaded into a text field or saved instance state. */
@@ -117,17 +139,22 @@ internal fun ProviderKeyField(
     )
 }
 
-internal fun UserSettings.providerKey(backend: RecognitionBackend) = when (backend) {
+// The xAI connection lookup uses a version instead of exposing the stored credential to Compose.
+private fun UserSettings.providerKey(backend: RecognitionBackend) = when (backend) {
     RecognitionBackend.Cloud -> geminiApiKey
     RecognitionBackend.OpenAI -> openAiApiKey
     RecognitionBackend.Anthropic -> anthropicApiKey
-    else -> ""
+    RecognitionBackend.XAI, RecognitionBackend.Local, RecognitionBackend.AICore -> ""
 }
+
+internal fun UserSettings.hasProviderKey(backend: RecognitionBackend) =
+    if (backend == RecognitionBackend.XAI) xaiKeyConfigured else providerKey(backend).isNotEmpty()
 
 private fun UserSettings.providerModel(backend: RecognitionBackend) = when (backend) {
     RecognitionBackend.Cloud -> geminiModel
     RecognitionBackend.OpenAI -> openAiModel
     RecognitionBackend.Anthropic -> anthropicModel
+    RecognitionBackend.XAI -> xaiModel
     RecognitionBackend.Local -> ModelCatalog.byId(selectedModelId).id
     RecognitionBackend.AICore -> error("AICore manages its own model")
 }
@@ -138,8 +165,10 @@ internal fun ProviderSettings(
     localDownloaded: Boolean,
     onActivate: (RecognitionBackend) -> Unit,
     save: suspend (RecognitionBackend, String?, String?) -> Boolean,
+    onGeminiPaidConfirmed: (Boolean, String) -> Unit,
     onConsent: () -> Unit,
     testConnection: suspend (RecognitionBackend, String, String) -> ProviderConnectionResult = ::testProviderConnection,
+    testXai: suspend (Long) -> ProviderConnectionResult = ::testXaiConnection,
     localControls: @Composable () -> Unit = {},
 ) {
     val active = settings.recognitionBackend
@@ -151,24 +180,28 @@ internal fun ProviderSettings(
     }
     val browsing = deckProviders[pager.currentPage]
     val savedKey = settings.providerKey(browsing)
+    val hasKey = settings.hasProviderKey(browsing)
+    val xaiVersion = if (browsing == RecognitionBackend.XAI) settings.xaiKeyVersion else 0L
     val model = settings.providerModel(browsing)
     val scope = rememberCoroutineScope()
     val keyFocus = remember { FocusRequester() }
+    val selectedTileFocus = remember { FocusRequester() }
     val localAnchor = remember { BringIntoViewRequester() }
-    var testing by remember(browsing, savedKey, model) { mutableStateOf(false) }
-    var result by remember(browsing, savedKey, model) { mutableStateOf<ProviderConnectionResult?>(null) }
-    LaunchedEffect(testing, browsing, savedKey, model) {
+    var testing by remember(browsing, savedKey, xaiVersion, model) { mutableStateOf(false) }
+    var result by remember(browsing, savedKey, xaiVersion, model) { mutableStateOf<ProviderConnectionResult?>(null) }
+    LaunchedEffect(testing, browsing, savedKey, xaiVersion, model) {
         if (testing) {
-            result = testConnection(browsing, savedKey, model)
+            result = if (browsing == RecognitionBackend.XAI) testXai(xaiVersion)
+            else testConnection(browsing, savedKey, model)
             testing = false
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap)) {
-        ProviderDeck(pager, settings, localDownloaded, model, testing, result) {
+        ProviderDeck(pager, settings, localDownloaded, model, testing, result, selectedTileFocus) {
             when {
                 !browsing.isCloud -> scope.launch { localAnchor.bringIntoView() }
-                savedKey.isEmpty() -> keyFocus.requestFocus()
+                !hasKey -> keyFocus.requestFocus()
                 else -> testing = true
             }
         }
@@ -190,8 +223,12 @@ internal fun ProviderSettings(
             }
             if (browsing.isCloud) {
                 // Never carry an unsaved key, model or delete confirmation into another account.
-                key(browsing) {
-                    CloudControls(browsing, model, savedKey.isNotEmpty(), keyFocus, scope, save)
+                key(browsing, xaiVersion) {
+                    CloudControls(
+                        browsing, model, hasKey, keyFocus, selectedTileFocus, scope, save,
+                        geminiPaidConfirmed = settings.geminiPaidConfirmed,
+                        onGeminiPaidConfirmed = { onGeminiPaidConfirmed(it, savedKey) },
+                    )
                 }
             } else {
                 Column(Modifier.bringIntoViewRequester(localAnchor), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -211,7 +248,7 @@ internal fun ProviderSettings(
         }
         if (browsing.isCloud) {
             Text(
-                stringResource(R.string.provider_cloud_summary),
+                stringResource(if (browsing == RecognitionBackend.XAI) R.string.provider_xai_summary else R.string.provider_cloud_summary),
                 Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -233,9 +270,12 @@ private fun CloudControls(
     savedModel: String,
     hasKey: Boolean,
     keyFocus: FocusRequester,
+    selectedTileFocus: FocusRequester,
     // A change of tile discards drafts but must not cancel a submitted write.
     saveScope: CoroutineScope,
     save: suspend (RecognitionBackend, String?, String?) -> Boolean,
+    geminiPaidConfirmed: Boolean,
+    onGeminiPaidConfirmed: (Boolean) -> Unit,
 ) {
     val focus = LocalFocusManager.current
     var saving by remember { mutableStateOf(false) }
@@ -245,9 +285,15 @@ private fun CloudControls(
     var confirmRemove by remember(hasKey) { mutableStateOf(false) }
     val invalidKey = draft.isNotEmpty() && !NativeCloudClient.isValidApiKey(draft.trim(), backend)
 
+    fun finishEditing() {
+        // Clearing keyboard focus can focus the next pager preview and scroll to a different
+        // provider just before activation. Keep focus on the tile being edited instead.
+        if (!selectedTileFocus.requestFocus()) focus.clearFocus()
+    }
+
     fun submit(newKey: String? = null, newModel: String? = null) {
         saving = true
-        focus.clearFocus()
+        finishEditing()
         saveScope.launch {
             failed = !save(backend, newKey, newModel)
             if (!failed && newKey != null) {
@@ -258,7 +304,24 @@ private fun CloudControls(
         }
     }
 
-    ModelChooser(backend, savedModel, !saving) { submit(newModel = it) }
+    if (backend == RecognitionBackend.Cloud) {
+        GeminiPaidConfirmation(
+            checked = geminiPaidConfirmed,
+            onCheckedChange = onGeminiPaidConfirmed,
+            enabled = hasKey && !editingKey && !saving,
+        )
+        if (!hasKey || editingKey) {
+            Text(stringResource(R.string.gemini_paid_after_save), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        HorizontalDivider()
+    }
+    if (backend == RecognitionBackend.XAI) {
+        PanelHeading(Icons.Outlined.Layers, R.string.provider_text_model)
+        Text(savedModel, Modifier.testTag("providers.model"), fontFamily = FontFamily.Monospace)
+    } else {
+        ModelChooser(backend, savedModel, !saving) { submit(newModel = it) }
+    }
     HorizontalDivider()
     FlowRow(
         Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -312,7 +375,7 @@ private fun CloudControls(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (hasKey) {
                 OutlinedButton(
-                    onClick = { draft = ""; editingKey = false; failed = false },
+                    onClick = { finishEditing(); draft = ""; editingKey = false; failed = false },
                     enabled = !saving, modifier = Modifier.heightIn(min = AppSpacing.touchTarget),
                 ) { Text(stringResource(R.string.cancel)) }
             }
@@ -358,7 +421,8 @@ private fun ModelChooser(backend: RecognitionBackend, model: String, enabled: Bo
             RecognitionBackend.Cloud -> GeminiCloudRecognizer.SUPPORTED_MODELS
             RecognitionBackend.OpenAI -> NativeCloudClient.OPENAI_MODELS
             RecognitionBackend.Anthropic -> NativeCloudClient.ANTHROPIC_MODELS
-            else -> error("Expected a cloud provider")
+            RecognitionBackend.XAI, RecognitionBackend.Local, RecognitionBackend.AICore ->
+                error("Expected a provider with a selectable cloud model")
         }
         (defaults + model).distinct()
     }

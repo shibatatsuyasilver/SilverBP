@@ -21,12 +21,17 @@ interface BpRecognizer {
 /**
  * User-selectable inference backend. Mirror the plain enum in [com.silverbp.android.settings.UserSettings].
  */
-enum class RecognitionBackend(val raw: String, val isCloud: Boolean = false) {
+enum class RecognitionBackend(
+    val raw: String,
+    val isCloud: Boolean = false,
+    val supportsImages: Boolean = true,
+) {
     Local("local"),
     /** The original "cloud" setting always means Google Gemini. */
     Cloud("cloud", isCloud = true),
     OpenAI("openai", isCloud = true),
     Anthropic("anthropic", isCloud = true),
+    XAI("xai", isCloud = true, supportsImages = false),
 
     /**
      * Gemini Nano via AICore (ML Kit GenAI Prompt API). Pixel 9/10 series only.

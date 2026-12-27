@@ -11,6 +11,8 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
@@ -47,14 +49,16 @@ class ProviderSettingsTest {
     private val activations = mutableListOf<RecognitionBackend>()
     private val writes = mutableListOf<Triple<RecognitionBackend, String?, String?>>()
     private val checks = mutableListOf<Triple<RecognitionBackend, String, String>>()
+    private val xaiChecks = mutableListOf<Long>()
     private var consentOpened = false
 
-    private fun show(openAiKey: String = "", beforeWrite: suspend () -> Unit = {}) {
+    private fun show(openAiKey: String = "", xaiKeyVersion: Long = 0, beforeWrite: suspend () -> Unit = {}) {
         val settings = mutableStateOf(
             UserSettings(
                 recognitionBackend = RecognitionBackend.Cloud,
                 geminiApiKey = "AIza-fixture",
                 openAiApiKey = openAiKey,
+                xaiKeyVersion = xaiKeyVersion,
                 trainingCloudConsent = true,
             ),
         )
@@ -71,11 +75,22 @@ class ProviderSettingsTest {
                         save = { backend, key, model ->
                             beforeWrite()
                             writes += Triple(backend, key, model)
+                            if (backend == RecognitionBackend.XAI && key != null) {
+                                settings.value = settings.value.copy(xaiKeyVersion = if (key.isEmpty()) 0 else xaiKeyVersion + 1)
+                            }
                             true
+                        },
+                        onGeminiPaidConfirmed = { confirmed, expectedKey ->
+                            assertEquals(settings.value.geminiApiKey, expectedKey)
+                            settings.value = settings.value.copy(geminiPaidConfirmed = confirmed)
                         },
                         onConsent = { consentOpened = true },
                         testConnection = { backend, key, model ->
                             checks += Triple(backend, key, model)
+                            ProviderConnectionResult.Connected
+                        },
+                        testXai = { version ->
+                            xaiChecks += version
                             ProviderConnectionResult.Connected
                         },
                     )
@@ -90,6 +105,49 @@ class ProviderSettingsTest {
         hasText(InstrumentationRegistry.getInstrumentation().targetContext.getString(id)) and
             hasAnyAncestor(isDialog()),
     )
+
+    @Test fun geminiConfirmationIsReversibleAndMetadataTestLeavesItOff() {
+        show()
+        node("geminiPaid").assertIsOff()
+        click("test")
+        compose.runOnIdle { assertEquals(RecognitionBackend.Cloud, checks.single().first) }
+        node("geminiPaid").assertIsOff()
+        click("geminiPaid")
+        node("geminiPaid").assertIsOn()
+        click("geminiPaid")
+        node("geminiPaid").assertIsOff()
+        click("select.XAI")
+        node("geminiPaid").assertDoesNotExist()
+    }
+
+    @Test fun xaiChecksOnlyTheTextModelAndChangingTheKeyClearsTheResult() {
+        show(xaiKeyVersion = 7)
+        assertEquals(
+            listOf(RecognitionBackend.Cloud, RecognitionBackend.OpenAI, RecognitionBackend.Anthropic,
+                RecognitionBackend.XAI, RecognitionBackend.Local),
+            deckProviders,
+        )
+        click("select.XAI")
+        node("select.XAI").assertIsSelected()
+        node("model").assert(hasText("grok-4.7"))
+        node("custom").assertDoesNotExist()
+        click("test")
+        val connected = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.provider_xai_connected)
+        compose.onNodeWithText(connected).assertIsDisplayed()
+        click("updateKey")
+        node("key").performScrollTo().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+            .performTextReplacement("xai-replacement")
+        click("saveKey")
+        node("select.XAI").assertIsSelected()
+        compose.onNodeWithText(connected).assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(listOf(7L), xaiChecks)
+            assertEquals(Triple(RecognitionBackend.XAI, "xai-replacement", null), writes.single())
+            assertTrue(checks.isEmpty() && activations.isEmpty())
+        }
+        click("activate")
+        compose.runOnIdle { assertEquals(listOf(RecognitionBackend.XAI), activations) }
+    }
 
     @Test fun swipesAndTilesBrowseUntilExplicitActivation() {
         show(openAiKey = "sk-fixture")

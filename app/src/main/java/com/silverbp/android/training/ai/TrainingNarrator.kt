@@ -6,6 +6,7 @@ import com.silverbp.android.chat.HealthContextPolicy
 import com.silverbp.android.chat.HealthContextPreview
 import com.silverbp.android.chat.HealthContextSection
 import com.silverbp.android.recognition.RecognitionBackend
+import com.silverbp.android.recognition.GeminiUsagePolicy
 import com.silverbp.android.recognition.chat.ChatRecognizer
 import com.silverbp.android.settings.UserSettings
 import com.silverbp.android.training.TrainingAlternative
@@ -34,13 +35,19 @@ internal data class TrainingAuthorization(
     val backend: RecognitionBackend,
     val enabled: Boolean,
     val cloudConsent: Boolean,
+    val needsPaidConfirmation: Boolean,
+    val activeXaiKeyVersion: Long,
 ) {
     val allowed get() = enabled && HealthCategory.Exercise in policy.enabledCategories &&
-        (!backend.isCloud || cloudConsent)
+        (!backend.isCloud || cloudConsent) && !needsPaidConfirmation
 }
 
 private fun UserSettings.authorization() =
-    TrainingAuthorization(coachHealthPolicy, recognitionBackend, enableCoach, trainingCloudConsent)
+    TrainingAuthorization(
+        coachHealthPolicy, recognitionBackend, enableCoach, trainingCloudConsent,
+        needsPaidConfirmation = !GeminiUsagePolicy.allows(this),
+        activeXaiKeyVersion = activeXaiKeyVersion,
+    )
 
 internal data class TrainingResult<T>(
     val value: T,

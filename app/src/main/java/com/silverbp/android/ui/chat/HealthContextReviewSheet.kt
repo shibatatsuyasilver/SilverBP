@@ -59,6 +59,7 @@ internal fun backendLabel(backend: RecognitionBackend) = stringResource(
         RecognitionBackend.Cloud -> R.string.ai_data_cloud
         RecognitionBackend.OpenAI -> R.string.ai_data_openai
         RecognitionBackend.Anthropic -> R.string.ai_data_anthropic
+        RecognitionBackend.XAI -> R.string.ai_data_xai
         RecognitionBackend.Local -> R.string.ai_data_gemma
         RecognitionBackend.AICore -> R.string.ai_data_aicore
     },

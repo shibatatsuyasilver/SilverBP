@@ -5,7 +5,9 @@ import com.silverbp.android.chat.ChatMessage.Role
 import com.silverbp.android.core.network.MAX_CLOUD_RESPONSE_BYTES
 import com.silverbp.android.recognition.RecognitionBackend.Anthropic
 import com.silverbp.android.recognition.RecognitionBackend.OpenAI
+import com.silverbp.android.recognition.RecognitionBackend.XAI
 import com.silverbp.android.recognition.chat.ChatHttpException
+import com.silverbp.android.recognition.chat.XaiTextClient
 import com.silverbp.android.settings.UserSettings
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
@@ -67,39 +69,110 @@ class NativeCloudClientTest {
     private fun Request.payload() = JSONObject(Buffer().also { body!!.writeTo(it) }.readUtf8())
 
     @Test fun presetsUseProviderSpecificEffortOptionsWithoutChangingLegacyRequests() {
-        fun payload(openAi: Boolean, id: String) =
-            JSONObject(nativeRequestBody(openAi, id, "", listOf(user), null))
+        fun payload(provider: RecognitionBackend, id: String) =
+            JSONObject(nativeRequestBody(provider, id, "", listOf(user), null))
 
         assertEquals(
             listOf("gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.1-terra", "gpt-6-luna"),
             NativeCloudClient.OPENAI_MODELS,
         )
         for (id in NativeCloudClient.OPENAI_MODELS) {
-            val body = payload(true, id)
+            val body = payload(OpenAI, id)
             assertEquals("low", body.getString("reasoning_effort"))
             assertTrue(body.has("max_completion_tokens"))
             assertFalse(body.getBoolean("store"))
             assertFalse(body.has("max_tokens") || body.has("output_config"))
         }
-        assertFalse(payload(true, "gpt-5.4-mini").has("reasoning_effort"))
+        assertFalse(payload(OpenAI, "gpt-5.4-mini").has("reasoning_effort"))
 
         assertEquals(
             listOf("claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5"),
             NativeCloudClient.ANTHROPIC_MODELS,
         )
         for (id in NativeCloudClient.ANTHROPIC_MODELS) {
-            val body = payload(false, id)
+            val body = payload(Anthropic, id)
             assertEquals("low", body.getJSONObject("output_config").getString("effort"))
             assertTrue(body.has("max_tokens"))
             assertFalse(body.has("thinking") || body.has("temperature") || body.has("reasoning_effort"))
         }
-        assertFalse(payload(false, "claude-haiku-4-5").has("output_config"))
+        assertFalse(payload(Anthropic, "claude-haiku-4-5").has("output_config"))
     }
 
-    private fun answer(provider: RecognitionBackend, text: String) = if (provider == OpenAI) {
+    private fun answer(provider: RecognitionBackend, text: String) = if (provider == OpenAI || provider == XAI) {
         """{"choices":[{"message":{"content":${JSONObject.quote(text)},"refusal":null},"finish_reason":"stop"}]}"""
     } else {
         """{"stop_reason":"end_turn","content":[{"type":"text","text":${JSONObject.quote(text)}}]}"""
+    }
+
+    @Test
+    fun xaiUsesOnlyItsOwnKeyAndTextModelForReviewedMessages() = runBlocking {
+        val fixture = Fixture().apply { body = answer(XAI, "ok") }
+        var lookups = 0
+        val client = XaiTextClient(9, fixture.http) { version ->
+            assertEquals(9L, version)
+            lookups++
+            "xai-synthetic"
+        }
+        assertTrue(client.isReady())
+        assertFalse(client.supportsImages())
+        val response = client.chat(history.map { it.copy(imagePath = null) })
+        assertEquals(0, lookups)
+        assertEquals("ok", response.single())
+        assertEquals(1, lookups)
+        val sent = fixture.sent.single()
+        assertEquals("POST", sent.method)
+        assertEquals("https://api.x.ai/v1/chat/completions", sent.url.toString())
+        assertTrue(sent.body!!.isOneShot())
+        assertEquals("application/json; charset=utf-8", sent.body!!.contentType().toString())
+        assertEquals("Bearer xai-synthetic", sent.header("Authorization"))
+        assertNull(sent.header("x-api-key"))
+        assertNull(sent.header("x-goog-api-key"))
+        assertNull(sent.header("anthropic-version"))
+        val body = sent.payload()
+        assertEquals("grok-4.7", body.getString("model"))
+        assertEquals(4096, body.getInt("max_completion_tokens"))
+        assertEquals(setOf("model", "max_completion_tokens", "messages"), body.keys().asSequence().toSet())
+        val turns = body.getJSONArray("messages")
+        assertEquals(4, turns.length())
+        assertEquals("system", turns.getJSONObject(0).getString("role"))
+        assertEquals("persona\n\nreviewed summary", turns.getJSONObject(0).getString("content"))
+        assertEquals("assistant", turns.getJSONObject(2).getString("role"))
+        assertEquals(user.text, turns.getJSONObject(3).getString("content"))
+        assertFalse(body.toString().contains("synthetic"))
+    }
+
+    @Test
+    fun xaiDoesNotFollowRedirectsOrRepeatFailedRequests() = runBlocking {
+        for (status in listOf(307, 503)) {
+            val fixture = Fixture().apply { this.status = status }
+            val client = XaiTextClient(1, fixture.http) { "xai-synthetic" }
+            val error = runCatching { client.chat(listOf(user)).single() }.exceptionOrNull()
+            assertEquals(status, (error as ChatHttpException).statusCode)
+            assertFalse(error.toString().contains("private"))
+            assertFalse(error.toString().contains("xai-synthetic"))
+            assertTrue(fixture.sent.single().body!!.isOneShot())
+        }
+    }
+
+    @Test
+    fun xaiRejectsImagesAndMissingReplacedOrWrongKeysBeforeHttp() = runBlocking {
+        val fixture = Fixture()
+        val configured = XaiTextClient(1, fixture.http) { error("Unexpected key read") }
+        val imageFailure = runCatching { configured.chat(history).single() }.exceptionOrNull()
+        assertTrue(imageFailure is IllegalArgumentException)
+        assertThrows(IllegalArgumentException::class.java) {
+            nativeRequestBody(XAI, XaiConfig.TEXT_MODEL, "private", listOf(user), jpeg)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            NativeCloudClient(settings.copy(recognitionBackend = XAI), fixture.http)
+        }
+        for (key in listOf("", settings.openAiApiKey, settings.anthropicApiKey, settings.geminiApiKey)) {
+            val client = XaiTextClient(8, fixture.http) { key }
+            val failure = runCatching { client.chat(listOf(user)).single() }.exceptionOrNull()
+            assertTrue(failure is IllegalStateException)
+            assertFalse(failure.toString().contains("synthetic"))
+        }
+        assertTrue(fixture.sent.isEmpty())
     }
 
     @Test
@@ -289,11 +362,11 @@ class NativeCloudClientTest {
             """{"stop_reason":"end_turn","content":[{"type":"thinking","thinking":"private"}]}""",
             """{"stop_reason":"end_turn","content":[{"type":"text"}]}""",
         )
-        for (provider in providers) {
-            val examples = if (provider == OpenAI) openAi else claude
+        for (provider in providers + XAI) {
+            val examples = if (provider == Anthropic) claude else openAi
             for (body in examples + listOf("{private", "{}", answer(provider, "  "))) {
                 val error = assertThrows(SerializationException::class.java) {
-                    nativeResponseText(provider == OpenAI, body)
+                    nativeResponseText(provider, body)
                 }
                 assertFalse(error.toString().contains("private"))
                 assertNull(error.cause)

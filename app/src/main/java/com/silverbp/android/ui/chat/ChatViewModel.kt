@@ -21,6 +21,9 @@ import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.recognition.ModelLoadPhase
 import com.silverbp.android.recognition.ModelLoadStatus
 import com.silverbp.android.recognition.RecognitionBackend
+import com.silverbp.android.recognition.GeminiPaidTierRequired
+import com.silverbp.android.recognition.GeminiUsagePolicy
+import com.silverbp.android.recognition.ImageProviderRequired
 import com.silverbp.android.recognition.chat.ChatRecognizer
 import com.silverbp.android.recognition.chat.ChatRecognizerFactory
 import com.silverbp.android.settings.UserSettings
@@ -84,6 +87,7 @@ data class ChatUiState(
     val isGenerating: Boolean = false,
     val modelPhase: ModelLoadPhase = ModelLoadPhase.Idle,
     val backend: RecognitionBackend = RecognitionBackend.Local,
+    val activeXaiKeyVersion: Long = 0,
     val policy: HealthContextPolicy = HealthContextPolicy.defaults(HealthContextScope.Chat),
     val review: ChatReview? = null,
     val savingPolicy: Boolean = false,
@@ -169,11 +173,12 @@ class ChatViewModel(
                 messagesFlow,
                 sessionsFlow,
                 modelStatus.phase,
-                settings.map { it.recognitionBackend to it.chatHealthPolicy }.distinctUntilChanged(),
+                settings.map { Triple(it.recognitionBackend, it.chatHealthPolicy, it.activeXaiKeyVersion) }
+                    .distinctUntilChanged(),
             ) { sid, msgs, sessions, phase, authorization ->
                 Quint(sid, msgs, sessions, phase, authorization)
             }.collect { (sid, msgs, sessions, phase, authorization) ->
-                val (backend, policy) = authorization
+                val (backend, policy, keyVersion) = authorization
                 _ui.update {
                     it.copy(
                         sessionId = sid,
@@ -181,9 +186,11 @@ class ChatViewModel(
                         sessions = sessions,
                         modelPhase = phase,
                         backend = backend,
+                        activeXaiKeyVersion = keyVersion,
                         policy = policy,
                         review = it.review?.takeIf { request ->
-                            request.backend == backend && request.defaults == policy && sid == it.sessionId
+                            request.backend == backend && request.defaults == policy && sid == it.sessionId &&
+                                keyVersion == it.activeXaiKeyVersion
                         },
                     )
                 }
@@ -195,7 +202,14 @@ class ChatViewModel(
         _ui.update { it.copy(draft = text, review = null) }
     }
 
+    fun canAttachImage(): Boolean {
+        if (ui.value.backend.supportsImages) return true
+        _ui.update { it.copy(errorMessage = string(R.string.photo_image_provider_required)) }
+        return false
+    }
+
     fun stageImage(path: String) {
+        if (!canAttachImage()) return
         _ui.update { it.copy(stagedImagePath = path, errorMessage = null, review = null) }
     }
 
@@ -310,6 +324,7 @@ class ChatViewModel(
     private data class HistoryWindow(
         val policy: HealthContextPolicy,
         val backend: RecognitionBackend,
+        val activeXaiKeyVersion: Long,
         val messageIds: List<String>,
     )
     private val historyWindows = mutableMapOf<String, HistoryWindow>()
@@ -350,6 +365,9 @@ class ChatViewModel(
                 check(preview.backend == state.backend && (reviewed != null || preview.policy == state.policy))
                 val settingsSnap = settings.first()
                 check(settingsSnap.recognitionBackend == state.backend && settingsSnap.chatHealthPolicy == state.policy)
+                check(settingsSnap.activeXaiKeyVersion == state.activeXaiKeyVersion)
+                if (!GeminiUsagePolicy.allows(settingsSnap)) throw GeminiPaidTierRequired()
+                if (image != null && !state.backend.supportsImages) throw ImageProviderRequired()
                 if (remember && !persistPolicy(preview.policy, preview.backend)) return@launch
 
                 val persona = if (isolated) CHAT_SYSTEM_PERSONA else settingsSnap.chatPersona.ifBlank { CHAT_SYSTEM_PERSONA }
@@ -367,7 +385,8 @@ class ChatViewModel(
                     )
                 }
                 val prior = historyWindows[sessionId]?.takeIf {
-                    !isolated && it.policy == preview.policy && it.backend == preview.backend
+                    !isolated && it.policy == preview.policy && it.backend == preview.backend &&
+                        it.activeXaiKeyVersion == state.activeXaiKeyVersion
                 }
                 // Rebuild in send order, ignoring rows from other devices or a restore.
                 // Images are explicit attachments to one turn only.
@@ -395,6 +414,8 @@ class ChatViewModel(
 
                 val latest = settings.first()
                 check(latest.recognitionBackend == preview.backend)
+                check(latest.activeXaiKeyVersion == state.activeXaiKeyVersion)
+                if (!GeminiUsagePolicy.allows(latest)) throw GeminiPaidTierRequired()
                 val expectedPolicy = if (remember) preview.policy else state.policy
                 check(latest.chatHealthPolicy == expectedPolicy)
                 currentCoroutineContext().ensureActive()
@@ -437,7 +458,7 @@ class ChatViewModel(
                     // An image-only question would become an invalid empty turn without its photo.
                     if (!isolated && trimmed.isNotEmpty()) {
                         val ids = transcript.filter { it.id in history }.map { it.id } + responseId
-                        historyWindows[sessionId] = HistoryWindow(preview.policy, preview.backend, ids)
+                        historyWindows[sessionId] = HistoryWindow(preview.policy, preview.backend, state.activeXaiKeyVersion, ids)
                     }
                     maybeAutoTitle(sessionId, trimmed)
                 }
@@ -493,6 +514,7 @@ class ChatViewModel(
      * and stage its path. Runs off the main thread.
      */
     suspend fun persistAndStageBitmap(context: Context, bitmap: Bitmap) {
+        if (!canAttachImage()) return
         val path = withContext(Dispatchers.IO) {
             val dir = File(context.cacheDir, "chat-images").apply { mkdirs() }
             val file = File(dir, "${UUID.randomUUID()}.jpg")

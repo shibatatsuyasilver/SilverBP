@@ -40,6 +40,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -69,7 +71,8 @@ import com.silverbp.android.ui.theme.AppSpacing
 import kotlinx.coroutines.launch
 
 internal val deckProviders = listOf(
-    RecognitionBackend.Cloud, RecognitionBackend.OpenAI, RecognitionBackend.Anthropic, RecognitionBackend.Local,
+    RecognitionBackend.Cloud, RecognitionBackend.OpenAI, RecognitionBackend.Anthropic,
+    RecognitionBackend.XAI, RecognitionBackend.Local,
 )
 
 @Composable
@@ -78,6 +81,7 @@ internal fun RecognitionBackend.providerName(): String = stringResource(
         RecognitionBackend.Cloud -> R.string.provider_gemini
         RecognitionBackend.OpenAI -> R.string.provider_openai
         RecognitionBackend.Anthropic -> R.string.provider_anthropic
+        RecognitionBackend.XAI -> R.string.provider_xai
         RecognitionBackend.Local -> R.string.provider_local_gemma
         RecognitionBackend.AICore -> R.string.provider_aicore
     },
@@ -121,6 +125,7 @@ internal fun ProviderDeck(
     model: String,
     testing: Boolean,
     result: ProviderConnectionResult?,
+    selectedTileFocus: FocusRequester,
     onAction: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -128,7 +133,7 @@ internal fun ProviderDeck(
         scope.launch { pager.animateScrollToPage(page) }
     }
     fun configured(provider: RecognitionBackend) =
-        if (provider.isCloud) settings.providerKey(provider).isNotEmpty() else localDownloaded
+        if (provider.isCloud) settings.hasProviderKey(provider) else localDownloaded
 
     val selected = pager.currentPage
     val fontScale = LocalDensity.current.fontScale
@@ -175,22 +180,24 @@ internal fun ProviderDeck(
         }
     }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp).selectableGroup()) {
-        val columns = when {
-            maxWidth / fontScale < 168.dp -> 1
-            maxWidth / fontScale < 340.dp -> 2
-            else -> 4
-        }
         val gap = 7.dp
-        val tileWidth = (maxWidth - gap * (columns - 1)) / columns
+        // Reserve room for the longest localized label plus both 8 dp insets. On a phone
+        // the second row stretches to fill its width, so no tab is clipped or offscreen.
+        val minTileWidth = 74.dp * fontScale + 16.dp
+        val columns = listOf(5, 3, 2).firstOrNull { minTileWidth * it + gap * (it - 1) <= maxWidth } ?: 1
         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
             deckProviders.chunked(columns).forEach { row ->
+                val tileWidth = (this@BoxWithConstraints.maxWidth - gap * (row.size - 1)) / row.size
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                     row.forEach { provider ->
                         val index = deckProviders.indexOf(provider)
                         ProviderTile(
                             provider, selected == index, configured(provider),
                             compact = tileWidth / fontScale < 88.dp,
-                            onClick = { browse(index) }, modifier = Modifier.weight(1f),
+                            onClick = { browse(index) },
+                            modifier = Modifier.weight(1f).then(
+                                if (selected == index) Modifier.focusRequester(selectedTileFocus) else Modifier,
+                            ),
                         )
                     }
                 }
@@ -326,7 +333,13 @@ private fun ProviderHero(
                         style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        stringResource(if (provider.isCloud) R.string.provider_cloud else R.string.provider_device),
+                        stringResource(
+                            when {
+                                provider == RecognitionBackend.XAI -> R.string.provider_xai_capabilities
+                                provider.isCloud -> R.string.provider_cloud
+                                else -> R.string.provider_device
+                            },
+                        ),
                         color = palette.ink, style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -335,7 +348,7 @@ private fun ProviderHero(
                 }
             }
             HeroActions(
-                cloud = provider.isCloud, configured = configured, testing = testing, result = result,
+                provider = provider, configured = configured, testing = testing, result = result,
                 stacked = stackActions, ink = palette.ink, onAction = onAction,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = inset),
             )
@@ -345,7 +358,7 @@ private fun ProviderHero(
 
 @Composable
 private fun HeroActions(
-    cloud: Boolean,
+    provider: RecognitionBackend,
     configured: Boolean,
     testing: Boolean,
     result: ProviderConnectionResult?,
@@ -354,9 +367,11 @@ private fun HeroActions(
     onAction: () -> Unit,
     modifier: Modifier,
 ) {
+    val cloud = provider.isCloud
     val status = when {
         testing -> R.string.provider_testing
         result == null -> configurationLabel(cloud, configured)
+        result == ProviderConnectionResult.Connected && provider == RecognitionBackend.XAI -> R.string.provider_xai_connected
         result == ProviderConnectionResult.Connected -> R.string.provider_connected
         result == ProviderConnectionResult.Rejected -> R.string.provider_rejected
         result == ProviderConnectionResult.ModelUnavailable -> R.string.provider_unavailable

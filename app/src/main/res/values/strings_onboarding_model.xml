@@ -5,7 +5,7 @@
          is still false. The recommended option is pre-selected from the
          device's RAM / AICore availability. -->
     <string name="onboarding_model_title">Choose your AI provider</string>
-    <string name="onboarding_model_subtitle">This choice applies to photo recognition, Chat and Coach. You can change it later in Settings.</string>
+    <string name="onboarding_model_subtitle">Choose a provider for Chat and Coach. Photo recognition requires image support. You can change your choice in Settings.</string>
     <string name="onboarding_model_recommended">Recommended for your phone</string>
 
     <string name="onboarding_model_local_title">On-device AI</string>
@@ -17,9 +17,9 @@
     <string name="onboarding_model_blurb_other">Same model as the iOS app</string>
 
     <string name="onboarding_model_cloud_title">Cloud AI (Google Gemini)</string>
-    <string name="onboarding_model_cloud_desc">Best for older phones. Uses the internet, no large download. Needs a free Google key.</string>
-    <string name="onboarding_model_cloud_get_key">Get a free key</string>
-    <string name="onboarding_model_cloud_key_help">Tap “Get a free key”, sign in, create a key, then copy it here.</string>
+    <string name="onboarding_model_cloud_desc">Uses your Google API key for photos and text. Health data requires the paid Gemini API tier.</string>
+    <string name="onboarding_model_cloud_get_key">View Gemini API setup</string>
+    <string name="onboarding_model_cloud_key_help">Paste a key from a Google Cloud project with active billing, then confirm the paid tier below.</string>
 
     <string name="onboarding_model_aicore_title">Gemini Nano (built-in)</string>
     <string name="onboarding_model_aicore_desc">Your Pixel runs Gemini Nano on-device — fast and private, with no download or key.</string>
