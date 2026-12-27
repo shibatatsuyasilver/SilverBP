@@ -92,7 +92,7 @@ object TrainingSafetyPolicy {
         return if (tired) TrainingSafety.LightRecovery else TrainingSafety.Allow
     }
 
-    private fun BpReading.validRestingReading(): Boolean =
+    internal fun BpReading.validRestingReading(): Boolean =
         systolic in 61..259 && diastolic in 31..159 && systolic > diastolic &&
             (pulse == null || pulse in 20..250) && confidence > 0.0 && confidence <= 1.0 &&
             (measurementSessionId == null || sessionEndedAt != null)

@@ -1,10 +1,15 @@
 package com.silverbp.android.training
 
 import com.silverbp.android.coach.BpWorkoutAssociationRepository
+import com.silverbp.android.core.BpReading
 import com.silverbp.android.core.BpRepository
 import com.silverbp.android.core.db.DatabaseUnavailableException
+import com.silverbp.android.core.db.TrainingCheckinEntity
+import com.silverbp.android.core.db.TrainingFeedbackEntity
+import com.silverbp.android.core.db.TrainingProfileEntity
 import com.silverbp.android.exercise.ActivityKind
 import java.time.Clock
+import java.time.Instant
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -41,19 +46,7 @@ class WorkoutStartCoordinator(
         val recent = training.recentFeedback(now.minus(24, ChronoUnit.HOURS).toEpochMilli(), now.toEpochMilli())
         val readings = bp.observeRange(owner, now.minus(7, ChronoUnit.DAYS), now).first()
         val post = associations.postReadingIds(readings.map { it.id.toString() })
-        val fatigue = maxOf(
-            checkin?.fatigueLevel ?: 0,
-            checkin?.sorenessLevel ?: 0,
-            recent.maxOfOrNull { maxOf(it.fatigueLevel ?: 0, it.sorenessLevel ?: 0) } ?: 0,
-        )
-        TrainingSafetyPolicy.evaluate(
-            readings, clock.instant(), owner, post,
-            emergency = checkin?.readinessRaw == "emergency",
-            restricted = !profile?.restrictionsRaw.isNullOrBlank(),
-            needsRest = checkin?.readinessRaw in setOf("rest", "pain") ||
-                recent.any { it.discomfortReported || !it.painNotes.isNullOrBlank() } || fatigue >= 8,
-            tired = checkin?.readinessRaw == "tired" || fatigue >= 6,
-        )
+        evaluateWorkoutSafety(owner, clock.instant(), checkin, profile, recent, readings, post)
     })
 
     suspend fun current(): TrainingSafety = try {
@@ -93,4 +86,29 @@ class WorkoutStartCoordinator(
         if (safety == expected && safety.canStart(activity)) onAuthorized(Clearance(activity))
         return safety
     }
+}
+
+/** Shared by the workout coordinator and the voice coach's read-only local safety check. */
+internal fun evaluateWorkoutSafety(
+    owner: String,
+    now: Instant,
+    checkin: TrainingCheckinEntity?,
+    profile: TrainingProfileEntity?,
+    recent: List<TrainingFeedbackEntity>,
+    readings: List<BpReading>,
+    post: Set<String>,
+): TrainingSafety {
+    val fatigue = maxOf(
+        checkin?.fatigueLevel ?: 0,
+        checkin?.sorenessLevel ?: 0,
+        recent.maxOfOrNull { maxOf(it.fatigueLevel ?: 0, it.sorenessLevel ?: 0) } ?: 0,
+    )
+    return TrainingSafetyPolicy.evaluate(
+        readings, now, owner, post,
+        emergency = checkin?.readinessRaw == "emergency",
+        restricted = !profile?.restrictionsRaw.isNullOrBlank(),
+        needsRest = checkin?.readinessRaw in setOf("rest", "pain") ||
+            recent.any { it.discomfortReported || !it.painNotes.isNullOrBlank() } || fatigue >= 8,
+        tired = checkin?.readinessRaw == "tired" || fatigue >= 6,
+    )
 }
