@@ -71,6 +71,7 @@ import com.silverbp.android.ui.coach.CoachLogDietScreen
 import com.silverbp.android.ui.coach.CoachLogMedicationScreen
 import com.silverbp.android.ui.coach.CoachLogSleepScreen
 import com.silverbp.android.ui.coach.CoachScreen
+import com.silverbp.android.ui.coach.CoachVoiceScreen
 import com.silverbp.android.ui.coach.CoachWeeklyPlanScreen
 import com.silverbp.android.ui.coach.CoachWeeklyReportScreen
 import com.silverbp.android.ui.coach.MedicationEditScreen
@@ -694,6 +695,12 @@ fun AppNavHost() {
         composable(Routes.MEMBER_MANAGE) {
             MemberManagementScreen(onClose = { rootNav.popBackStack() })
         }
+        composable(Routes.SETTINGS_XAI) {
+            com.silverbp.android.ui.settings.AdvancedSettingsScreen(
+                onClose = { rootNav.popBackStack() },
+                browseXai = true,
+            )
+        }
         composable(Routes.SETTINGS_ADVANCED) {
             com.silverbp.android.ui.settings.AdvancedSettingsScreen(
                 onClose = { rootNav.popBackStack() },
@@ -776,6 +783,16 @@ fun AppNavHost() {
             )
         }
         // Coach sub-routes — modal-style, hide bottom bar like Settings/Report.
+        composable(Routes.COACH_VOICE) { entry ->
+            CoachVoiceScreen(
+                onClose = { if (rootNav.currentBackStackEntry == entry) rootNav.popBackStack() },
+                onSettings = {
+                    if (rootNav.currentBackStackEntry == entry) {
+                        rootNav.navigate(Routes.SETTINGS_XAI) { popUpTo(Routes.COACH_VOICE) { inclusive = true } }
+                    }
+                },
+            )
+        }
         composable(Routes.COACH_WEEKLY_REPORT) {
             CoachWeeklyReportScreen(onClose = { rootNav.popBackStack() })
         }
@@ -1023,6 +1040,9 @@ private fun NavGraphBuilder.tabsGraph(rootNav: NavHostController, tabsNav: NavHo
     }
     composable(TabDestination.Coach.route) {
         CoachScreen(
+            onVoice = { rootNav.navigate(Routes.COACH_VOICE) { launchSingleTop = true } },
+            onXaiSettings = { rootNav.navigate(Routes.SETTINGS_XAI) },
+            onMembers = { rootNav.navigate(Routes.MEMBER_MANAGE) },
             onTraining = { rootNav.navigate(Routes.TRAINING_ANALYSIS) },
             onOpenSchedule = { rootNav.navigate(Routes.TRAINING_SCHEDULE) },
             onOpenReview = { rootNav.navigate(Routes.TRAINING_REVIEW) },

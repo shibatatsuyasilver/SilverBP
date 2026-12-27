@@ -169,13 +169,18 @@ internal fun ProviderSettings(
     onConsent: () -> Unit,
     testConnection: suspend (RecognitionBackend, String, String) -> ProviderConnectionResult = ::testProviderConnection,
     testXai: suspend (Long) -> ProviderConnectionResult = ::testXaiConnection,
+    browseXai: Boolean = false,
     localControls: @Composable () -> Unit = {},
 ) {
     val active = settings.recognitionBackend
     // SettingsViewModel initially emits Local while DataStore loads. Follow the actual
     // backend on load/change, but never write it back from a scroll or tile selection.
-    val initial = if (active == RecognitionBackend.AICore) RecognitionBackend.Local else active
-    val pager = key(active) {
+    val initial = when {
+        browseXai -> RecognitionBackend.XAI
+        active == RecognitionBackend.AICore -> RecognitionBackend.Local
+        else -> active
+    }
+    val pager = key(initial) {
         rememberPagerState(initialPage = deckProviders.indexOf(initial)) { deckProviders.size }
     }
     val browsing = deckProviders[pager.currentPage]

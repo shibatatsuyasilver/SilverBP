@@ -52,7 +52,12 @@ class ProviderSettingsTest {
     private val xaiChecks = mutableListOf<Long>()
     private var consentOpened = false
 
-    private fun show(openAiKey: String = "", xaiKeyVersion: Long = 0, beforeWrite: suspend () -> Unit = {}) {
+    private fun show(
+        openAiKey: String = "",
+        xaiKeyVersion: Long = 0,
+        browseXai: Boolean = false,
+        beforeWrite: suspend () -> Unit = {},
+    ) {
         val settings = mutableStateOf(
             UserSettings(
                 recognitionBackend = RecognitionBackend.Cloud,
@@ -68,6 +73,7 @@ class ProviderSettingsTest {
                     ProviderSettings(
                         settings = settings.value,
                         localDownloaded = false,
+                        browseXai = browseXai,
                         onActivate = {
                             activations += it
                             settings.value = settings.value.copy(recognitionBackend = it)
@@ -118,6 +124,14 @@ class ProviderSettingsTest {
         node("geminiPaid").assertIsOff()
         click("select.XAI")
         node("geminiPaid").assertDoesNotExist()
+    }
+
+    @Test fun coachShortcutBrowsesXaiWithoutChangingTheActiveTextProvider() {
+        show(browseXai = true)
+        node("select.XAI").assertIsSelected()
+        node("activate").assertExists()
+        node("key").assertExists()
+        compose.runOnIdle { assertTrue(activations.isEmpty() && writes.isEmpty() && xaiChecks.isEmpty()) }
     }
 
     @Test fun xaiChecksOnlyTheTextModelAndChangingTheKeyClearsTheResult() {

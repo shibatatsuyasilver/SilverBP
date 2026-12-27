@@ -64,6 +64,9 @@ fun CoachScreen(
     onStartExercise: () -> Unit = {},
     onMeasureBp: () -> Unit = {},
     vm: CoachViewModel = viewModel(),
+    onVoice: () -> Unit = {},
+    onXaiSettings: () -> Unit = {},
+    onMembers: () -> Unit = {},
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val training = viewModel<WeeklyTrainingViewModel>()
@@ -109,6 +112,7 @@ fun CoachScreen(
                         }
                     }
                 },
+                voice = { CoachVoiceEntry(onVoice, onXaiSettings, onMembers) },
                 onTraining = onTraining,
                 onOpenWeeklyReport = onOpenWeeklyReport,
                 onOpenWeeklyPlan = onOpenWeeklyPlan,
@@ -127,6 +131,7 @@ fun CoachScreen(
 private fun ReadyContent(
     state: CoachUiState.Ready,
     today: @Composable () -> Unit,
+    voice: @Composable () -> Unit,
     onTraining: () -> Unit,
     onOpenWeeklyReport: () -> Unit,
     onOpenWeeklyPlan: () -> Unit,
@@ -142,6 +147,7 @@ private fun ReadyContent(
         verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
     ) {
         today()
+        voice()
         TrainingLink(onTraining)
 
         // Switch to one column before scaled labels would crowd the goal rings.

@@ -101,6 +101,7 @@ import kotlinx.coroutines.launch
 fun AdvancedSettingsScreen(
     onClose: () -> Unit = {},
     vm: SettingsViewModel = viewModel(),
+    browseXai: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -200,6 +201,7 @@ fun AdvancedSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
             ProviderSettings(
+                browseXai = browseXai,
                 settings = state,
                 localDownloaded = localDownloaded,
                 onActivate = vm::setRecognitionBackend,
