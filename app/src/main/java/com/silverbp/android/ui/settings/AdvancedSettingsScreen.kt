@@ -1,52 +1,66 @@
 package com.silverbp.android.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silverbp.android.R
+import com.silverbp.android.chat.HealthContextScope
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.recognition.BpPrompt
 import com.silverbp.android.recognition.DeviceCapabilities
@@ -58,13 +72,12 @@ import com.silverbp.android.recognition.ModelVariant
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.VisionBackendOverride
 import com.silverbp.android.ui.chat.CHAT_SYSTEM_PERSONA
-import com.silverbp.android.ui.components.AppTopBar
+import com.silverbp.android.ui.chat.HealthContextBadge
+import com.silverbp.android.ui.chat.HealthContextReviewSheet
+import com.silverbp.android.ui.chat.backendLabel
 import com.silverbp.android.ui.components.ExpressivePrimaryButton
-import com.silverbp.android.ui.components.RadioListRow
 import com.silverbp.android.ui.components.ReadingStatus
 import com.silverbp.android.ui.components.ReadingStatusLabel
-import com.silverbp.android.ui.components.SettingsDivider
-import com.silverbp.android.ui.components.SettingsGroup
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.components.SwitchListRow
 import com.silverbp.android.ui.components.approxSizeLabel
@@ -94,22 +107,78 @@ fun AdvancedSettingsScreen(
     var hfToken by remember { mutableStateOf("") }
     // Bumped after a model delete so each ModelVariantRow re-reads the disk and
     // drops its "Downloaded" chip (file existence isn't a reactive State).
-    var modelsRefresh by remember { mutableStateOf(0) }
+    var modelsRefresh by remember { mutableIntStateOf(0) }
     var pendingDelete by remember { mutableStateOf<ModelVariant?>(null) }
 
+    val downloader = remember(context) { ModelDownloader(context) }
+    val localDownloaded = remember(state.selectedModelId, modelPhase, modelsRefresh) {
+        downloader.isDownloaded(ModelCatalog.byId(state.selectedModelId))
+    }
+
+    val active = state.recognitionBackend
+    var showConsent by remember(active) { mutableStateOf(false) }
+    var editingPolicy by remember(active) { mutableStateOf<HealthContextScope?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val policyError = stringResource(R.string.ai_data_save_error)
+    LaunchedEffect(vm, active) {
+        vm.policySaveErrors.collect {
+            showConsent = false
+            snackbar.showSnackbar(policyError)
+        }
+    }
+    if (showConsent) {
+        ModalBottomSheet(onDismissRequest = { showConsent = false }) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(AppSpacing.screenH),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
+            ) {
+                Text(stringResource(R.string.ai_data_title), style = MaterialTheme.typography.titleLarge)
+                HealthContextScope.entries.forEach { policyScope ->
+                    HealthContextBadge(policyScope, active, state.healthPolicy(policyScope), onClick = {
+                        showConsent = false
+                        editingPolicy = policyScope
+                    })
+                }
+                if (active.isCloud && state.enableCoach) {
+                    SwitchListRow(
+                        title = stringResource(R.string.training_ai_cloud_consent, backendLabel(active)),
+                        subtitle = stringResource(R.string.training_ai_cloud_disclosure),
+                        checked = state.trainingCloudConsent,
+                        onCheckedChange = { vm.setTrainingCloudConsent(it, active) },
+                    )
+                } else if (active == RecognitionBackend.AICore) {
+                    Text(stringResource(R.string.ai_data_weekly_local), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+    editingPolicy?.let { selected ->
+        HealthContextReviewSheet(
+            scope = selected,
+            backend = active,
+            initialPolicy = state.healthPolicy(selected),
+            onDismiss = { editingPolicy = null },
+            onConfirm = { preview, _ ->
+                vm.setHealthContextPolicy(selected, preview.policy, preview.backend)
+                editingPolicy = null
+            },
+        )
+    }
+
     Scaffold(
+        modifier = Modifier.providerBackdrop(providerDark),
+        containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            AppTopBar(
-                title = stringResource(R.string.settings_advanced_screen_title),
-                navigationIcon = {
-                    IconButton(onClick = onClose) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.cancel),
-                        )
-                    }
-                },
-            )
+            Box(
+                Modifier.fillMaxWidth().windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.widthIn(max = 640.dp)) { ProviderNavigation(active, onClose) }
+            }
         },
     ) { padding ->
         Column(
@@ -117,55 +186,19 @@ fun AdvancedSettingsScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .imePadding()
+                .wrapContentWidth()
+                .widthIn(max = 640.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = AppSpacing.screenH, vertical = AppSpacing.screenV),
+                .padding(top = 4.dp, bottom = AppSpacing.screenV),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap),
         ) {
-            // ===== Provider shared by chat, coaching and image recognition =====
-            SettingsGroup(title = stringResource(R.string.settings_recognition_section)) {
-                RadioListRow(
-                    title = stringResource(R.string.settings_backend_local_title),
-                    selected = state.recognitionBackend == RecognitionBackend.Local,
-                    onClick = { vm.setRecognitionBackend(RecognitionBackend.Local) },
-                )
-                Text(
-                    stringResource(R.string.settings_backend_local_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 14.dp),
-                )
-                SettingsDivider()
-                RadioListRow(
-                    title = stringResource(R.string.settings_backend_aicore_title),
-                    selected = state.recognitionBackend == RecognitionBackend.AICore,
-                    onClick = { vm.setRecognitionBackend(RecognitionBackend.AICore) },
-                )
-                Text(
-                    stringResource(R.string.settings_backend_aicore_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 14.dp),
-                )
-                for (provider in RecognitionBackend.entries.filter { it.isCloud }) {
-                    SettingsDivider()
-                    RadioListRow(
-                        title = stringResource(cloudProviderTitle(provider)),
-                        selected = state.recognitionBackend == provider,
-                        onClick = { vm.setRecognitionBackend(provider) },
-                    )
-                }
-                Text(
-                    stringResource(R.string.provider_cloud_summary),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = AppSpacing.compactCardPadding),
-                )
-            }
-
-            // ===== Local model picker (when Local backend active) =====
-            if (state.recognitionBackend == RecognitionBackend.Local) {
-                StandardCard(title = stringResource(R.string.settings_local_model_section)) {
-                    val downloader = remember { ModelDownloader(context) }
+            ProviderSettings(
+                settings = state,
+                localDownloaded = localDownloaded,
+                onActivate = vm::setRecognitionBackend,
+                save = vm::saveCloudProvider,
+                onConsent = { showConsent = true },
+                localControls = {
                     ModelCatalog.variants.forEach { variant ->
                         val isSelected = state.selectedModelId == variant.id
                         val isDownloaded = remember(variant.id, modelPhase, modelsRefresh) {
@@ -220,6 +253,8 @@ fun AdvancedSettingsScreen(
                         value = hfToken,
                         onValueChange = { hfToken = it },
                         label = { Text(stringResource(R.string.settings_hf_token_label)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                     )
@@ -237,9 +272,12 @@ fun AdvancedSettingsScreen(
                         checked = state.allowDownloadOverCellular,
                         onCheckedChange = { vm.setAllowDownloadOverCellular(it) },
                     )
-                }
+                },
+            )
 
-                StandardCard(title = stringResource(R.string.settings_model_tuning_section)) {
+            val cardMargin = Modifier.padding(horizontal = AppSpacing.screenH)
+            if (active == RecognitionBackend.Local) {
+                StandardCard(cardMargin, title = stringResource(R.string.settings_model_tuning_section)) {
                     Text(stringResource(R.string.settings_max_tokens_label), fontWeight = FontWeight.Medium)
                     Text(
                         stringResource(R.string.settings_max_tokens_help),
@@ -327,16 +365,26 @@ fun AdvancedSettingsScreen(
                 }
             }
 
-            if (state.recognitionBackend.isCloud) {
-                // A provider change disposes any unsaved key and the associated input state.
-                key(state.recognitionBackend) {
-                    CloudProviderSettings(state, vm::saveCloudProvider)
+            // Android also offers a system-managed model outside the four-card deck.
+            if (active != RecognitionBackend.AICore) {
+                Column(
+                    cardMargin.fillMaxWidth().frosted(24.dp, elevation = 3.dp).padding(AppSpacing.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                ) {
+                    Text(stringResource(R.string.settings_backend_aicore_title), style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.settings_backend_aicore_desc), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.provider_switch_notice), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(
+                        onClick = { vm.setRecognitionBackend(RecognitionBackend.AICore) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = AppSpacing.touchTarget),
+                    ) {
+                        Text(stringResource(R.string.provider_activate, RecognitionBackend.AICore.providerName()),
+                            color = MaterialTheme.colorScheme.primary)
+                    }
                 }
-            }
-
-            // ===== AICore (Gemini Nano) configuration =====
-            if (state.recognitionBackend == RecognitionBackend.AICore) {
-                StandardCard(title = stringResource(R.string.settings_aicore_section)) {
+            } else {
+                StandardCard(cardMargin, title = stringResource(R.string.settings_aicore_section)) {
                     Text(
                         stringResource(R.string.settings_aicore_help),
                         style = MaterialTheme.typography.bodySmall,
@@ -407,7 +455,7 @@ fun AdvancedSettingsScreen(
             }
 
             // ===== Chat persona (system-prompt override) =====
-            StandardCard(title = stringResource(R.string.settings_chat_section)) {
+            StandardCard(cardMargin, title = stringResource(R.string.settings_chat_section)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         stringResource(R.string.settings_chat_persona_label),

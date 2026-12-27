@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="provider_cloud_summary">雲端服務商會收到照片、聊天訊息及你授權的健康資料。切換服務商後，聊天與教練會重新開啟傳送前確認，訓練教練的雲端授權也會重設。使用雲端服務需要網路與該服務商的 API 金鑰，並可能產生費用。</string>
+    <string name="provider_cloud_summary">雲端服務需使用網路與 API 金鑰，可能產生費用。供應商會收到照片、聊天訊息，以及你授權的健康資料。</string>
     <string name="provider_onboarding">拍照辨識、聊天與教練功能都需要網路。請輸入自己的 API 金鑰，使用時可能產生費用。可稍後在進階設定中更換模型。</string>
     <string name="provider_api_key">API 金鑰</string>
-    <string name="provider_replace_key">更換 API 金鑰（選填）</string>
+    <string name="provider_replace_key">新 API 金鑰</string>
     <string name="provider_key_saved">API 金鑰已儲存在此裝置</string>
     <string name="provider_invalid_key">請輸入所選服務商的金鑰，請勿包含空格或換行。</string>
     <string name="provider_key_private">金鑰由 Android Keystore 加密保護，僅存在此裝置，不會同步或備份。SilverBP 會在本機檢查格式。</string>
@@ -14,4 +14,40 @@
     <string name="provider_save_error">無法安全儲存設定，請再試一次。</string>
     <string name="provider_remove_key">移除已儲存的 API 金鑰</string>
     <string name="provider_remove_title">要移除 %1$s 的 API 金鑰嗎？</string>
+
+    <string name="provider_hint">左右滑動或點選卡片，瀏覽 AI 服務</string>
+    <string name="provider_counter">%1$d / %2$d</string>
+    <string name="provider_gemini">Gemini</string>
+    <string name="provider_openai">OpenAI</string>
+    <string name="provider_anthropic">Anthropic</string>
+    <string name="provider_local_gemma">本機 Gemma</string>
+    <string name="provider_aicore">AICore</string>
+    <string name="provider_in_use">使用中 · %1$s</string>
+    <string name="provider_active">目前使用中</string>
+    <string name="provider_preview">瀏覽中</string>
+    <string name="provider_cloud">雲端服務</string>
+    <string name="provider_device">本機服務</string>
+    <string name="provider_saved_key">已儲存金鑰</string>
+    <string name="provider_saved">已儲存</string>
+    <string name="provider_no_key">未儲存金鑰</string>
+    <string name="provider_not_downloaded">未下載</string>
+    <string name="provider_details">模型詳情</string>
+    <string name="provider_test">測試連線</string>
+    <string name="provider_testing">測試中…</string>
+    <string name="provider_connected">連線正常</string>
+    <string name="provider_rejected">存取遭拒</string>
+    <string name="provider_unavailable">模型無法使用</string>
+    <string name="provider_limited">請稍後再試</string>
+    <string name="provider_failed">連線失敗</string>
+    <string name="provider_add_key">新增金鑰</string>
+    <string name="provider_update_key">更新金鑰</string>
+    <string name="provider_save_key">儲存金鑰</string>
+    <string name="provider_remove_notice">金鑰將從此裝置刪除。再次使用這項服務時，需重新輸入金鑰。</string>
+    <string name="provider_activate">改用 %1$s</string>
+    <string name="provider_switch_notice">切換後會重新開啟傳送前檢閱，並重設訓練教練的雲端授權。</string>
+    <string name="provider_keystore">Android Keystore</string>
+    <string name="provider_model">模型</string>
+    <string name="provider_custom">使用自訂模型 ID</string>
+    <string name="provider_apply_model">套用模型</string>
+    <string name="provider_consent_status">%1$s · 聊天 %2$d/%4$d 類 · 教練 %3$d/%4$d 類</string>
 </resources>

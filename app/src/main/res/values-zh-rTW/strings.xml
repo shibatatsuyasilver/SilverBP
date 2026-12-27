@@ -498,16 +498,16 @@
     <string name="settings_review_consent">重新檢視同意條款</string>
 
     <!-- 設定頁:辨識引擎選擇 -->
-    <string name="settings_recognition_section">AI 服務提供者</string>
+    <string name="settings_recognition_section">AI 供應商</string>
     <string name="settings_backend_local_title">本機模型 (LiteRT-LM)</string>
-    <string name="settings_backend_local_desc">離線運作,無 API 費用,首次需下載</string>
+    <string name="settings_backend_local_desc">可離線使用，免 API 費用。首次使用需下載模型。</string>
     <string name="settings_backend_cloud_title">雲端 API (Google Gemini)</string>
-    <string name="settings_backend_aicore_title">AICore (Gemini Nano,Pixel 9/10 only)</string>
-    <string name="settings_backend_aicore_desc">系統內建 Gemini Nano + Tensor TPU 加速。模型由 Android 管理,APK 不增重。</string>
+    <string name="settings_backend_aicore_title">AICore (Gemini Nano)</string>
+    <string name="settings_backend_aicore_desc">適用於 Pixel 9 和 10 系列。Android 會管理 Gemini Nano 模型，並透過 Tensor TPU 在本機運算。</string>
 
     <!-- 設定頁:本機模型 -->
     <string name="settings_local_model_section">選擇本機模型</string>
-    <string name="settings_hf_token_label">Hugging Face token (gated 模型才需要)</string>
+    <string name="settings_hf_token_label">Hugging Face 權杖（選填）</string>
     <string name="settings_hf_token_help">Gemma 模型在 HF 受授權保護:登入 huggingface.co → 接受 Gemma 條款 → Settings → Access Tokens 產一個 read token。</string>
 
     <!-- 設定頁:進階(模型微調) -->
@@ -532,7 +532,7 @@
     <string name="settings_ocr_prompt_help">留空 = 使用內建預設 prompt。下一張照片即套用,不需重新載入模型。</string>
 
     <!-- 設定頁:Gemini 雲端 -->
-    <string name="settings_gemini_help">至 https://aistudio.google.com/app/apikey 取得 API 金鑰。\n雲端 AI 可處理辨識照片、聊天訊息及圖片，以及您分別授權給一般聊天或生活教練的健康資料。Flash 適合大多數情況，Pro 適用於模糊或反光的照片。</string>
+    <string name="settings_gemini_help">可至 https://aistudio.google.com/app/apikey 取得金鑰。一般照片可選 Flash，畫面模糊或有反光時可改用 Pro。</string>
     <string name="settings_gemini_model_label">Gemini 模型</string>
 
     <!-- 設定頁:AICore (Gemini Nano) -->

@@ -14,6 +14,10 @@ import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.security.KeystoreStringCipher
 import com.silverbp.android.sync.SettingsKvSyncMapper
 import com.silverbp.android.sync.engine.HlcClock
+import com.silverbp.android.ui.capture.PhotoConsent
+import com.silverbp.android.ui.settings.providerKey
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -156,6 +160,31 @@ class ProviderSettingsTest {
         repo.setRecognitionBackend(RecognitionBackend.Local)
         assertFalse(repo.flow.first().trainingCloudConsent)
         assertTrue(runCatching { repo.setTrainingCloudConsent(true, RecognitionBackend.Local) }.isFailure)
+    }
+
+    @Test fun checkingKeysAndEditingAnInactiveProviderPreservePendingReviewAndGrants() = runTest {
+        val repo = repository()
+        val active = RecognitionBackend.OpenAI
+        repo.setCloudProvider(active, "sk-test", select = true)
+        repo.setHealthContextPolicy(HealthContextScope.Chat, automatic, active)
+        repo.setTrainingCloudConsent(true, active)
+        val consent = PhotoConsent<String>(repo.flow)
+        val pending = async(start = CoroutineStart.UNDISPATCHED) {
+            consent.recognizer("photo", { it.recognitionBackend }) { true }
+        }
+        val review = checkNotNull(consent.pending.value)
+        val before = store.data.value
+        val settings = repo.flow.first()
+        assertEquals(listOf(active), RecognitionBackend.entries.filter { settings.providerKey(it).isNotEmpty() })
+        assertEquals(before, store.data.value)
+
+        repo.setCloudProvider(RecognitionBackend.Anthropic, "sk-ant-test", "claude-custom")
+        val after = repo.flow.first()
+        assertEquals(automatic, after.chatHealthPolicy)
+        assertTrue(after.trainingCloudConsent)
+        assertFalse(pending.isCompleted)
+        review.decide(true)
+        assertEquals(active, pending.await())
     }
 
     @Test fun importedPoliciesAndLegacySwitchCannotEnableAutomaticSends() = runTest {

@@ -498,16 +498,16 @@
     <string name="settings_review_consent">Review consent</string>
 
     <!-- Settings — recognition backend selector -->
-    <string name="settings_recognition_section">AI provider</string>
+    <string name="settings_recognition_section">AI providers</string>
     <string name="settings_backend_local_title">Local model (LiteRT-LM)</string>
-    <string name="settings_backend_local_desc">Runs offline, no API cost — initial download required</string>
+    <string name="settings_backend_local_desc">Runs offline without API fees after the initial download.</string>
     <string name="settings_backend_cloud_title">Cloud API (Google Gemini)</string>
-    <string name="settings_backend_aicore_title">AICore (Gemini Nano, Pixel 9/10 only)</string>
-    <string name="settings_backend_aicore_desc">System-installed Gemini Nano with Tensor TPU acceleration. Model is managed by Android — no extra APK weight.</string>
+    <string name="settings_backend_aicore_title">AICore (Gemini Nano)</string>
+    <string name="settings_backend_aicore_desc">On Pixel 9 and 10 phones, Android manages Gemini Nano and runs it on the device using the Tensor TPU.</string>
 
     <!-- Settings — local model section -->
     <string name="settings_local_model_section">Choose a local model</string>
-    <string name="settings_hf_token_label">Hugging Face token (only for gated models)</string>
+    <string name="settings_hf_token_label">Hugging Face token (optional)</string>
     <string name="settings_hf_token_help">Gemma models on HF are gated: log in to huggingface.co → accept the Gemma terms → Settings → Access Tokens → generate a read token.</string>
 
     <!-- Settings — advanced (model tuning) -->
@@ -532,7 +532,7 @@
     <string name="settings_ocr_prompt_help">Leave blank to use the built-in default prompt. Applies to the next photo — no reload needed.</string>
 
     <!-- Settings — Gemini cloud -->
-    <string name="settings_gemini_help">Get an API key at https://aistudio.google.com/app/apikey.\nCloud AI can process recognition photos, chat messages and images, and health data you authorize for Chat or Coach. Flash works for most cases. Use Pro for blurry or reflective photos.</string>
+    <string name="settings_gemini_help">Get a key at https://aistudio.google.com/app/apikey. Use Flash for everyday photos or Pro for blurry images and glare.</string>
     <string name="settings_gemini_model_label">Gemini model</string>
 
     <!-- Settings — AICore (Gemini Nano) -->
