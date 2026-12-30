@@ -465,7 +465,7 @@
 
     <!-- 引導 step 0 — 歡迎 + 醫療免責聲明 + 隱私同意 -->
     <string name="onboarding_welcome_title">歡迎使用 SilverBP</string>
-    <string name="onboarding_welcome_body">SilverBP 預設將健康紀錄保留在這台裝置上，您可選擇是否啟用 Google Drive 備份。只有您選擇的雲端服務會收到您同意傳送的資料。Google Gemini、OpenAI 與 Anthropic 支援照片與文字，xAI（Grok）僅支援文字。使用 Gemini 需確認 API 為付費方案。聊天、教練與雲端訓練分析需個別授權。</string>
+    <string name="onboarding_welcome_body">SilverBP 預設將健康紀錄保留在這台裝置上，您可選擇是否啟用 Google Drive 備份。只有您選擇的雲端服務會收到您同意傳送的資料。Google Gemini、OpenAI 與 Anthropic 支援照片與文字。使用 Gemini 需確認 API 為付費方案。聊天、教練與雲端訓練分析需個別授權。\n\n聊天助理只會傳送文字給 xAI（Grok）。只有在您使用自己的 xAI API 金鑰，於「AI 教練」同意並主動發起 Grok Voice 語音通話時，SilverBP 才會將麥克風音訊即時串流至 xAI。您可選擇附上唯讀的血壓與訓練摘要。xAI 會回傳合成語音。</string>
     <string name="onboarding_privacy_link">查看隱私政策</string>
     <string name="onboarding_accept">我已閱讀並同意上述隱私政策。</string>
 
@@ -588,7 +588,7 @@
     <string name="a11y_back">返回</string>
     <string name="a11y_chat_list">對話列表</string>
     <string name="a11y_attach">附加</string>
-    <string name="a11y_voice_input">語音輸入</string>
+    <string name="a11y_voice_input">系統聽寫</string>
     <string name="a11y_cancel">取消</string>
     <string name="a11y_send">傳送</string>
     <string name="a11y_remove_image">移除圖片</string>
@@ -599,7 +599,7 @@
     <string name="chat_input_placeholder">輸入訊息…</string>
     <string name="chat_image_attached">已附加圖片</string>
     <string name="chat_empty_title">問問你的健康紀錄</string>
-    <string name="chat_empty_subtitle">可用文字、語音或照片提問。點選上方的資料授權，選擇要附加的紀錄。</string>
+    <string name="chat_empty_subtitle">可打字或用系統聽寫提問。若模型支援圖片，也可附上照片。點選上方的資料授權，選擇要附加的紀錄。</string>
     <string name="chat_suggestion_latest">我最新的血壓是多少?</string>
     <string name="chat_suggestion_weekly_avg">本週血壓的平均</string>
     <string name="chat_suggestion_last_exercise">上次運動表現如何?</string>

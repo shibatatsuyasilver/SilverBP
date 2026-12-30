@@ -2,8 +2,8 @@
 <resources>
     <string name="provider_cloud_summary">雲端服務需使用網路與 API 金鑰，可能產生費用。供應商會收到照片、聊天訊息，以及你授權的健康資料。</string>
     <string name="provider_onboarding">拍照辨識、聊天與教練功能都需要網路。請輸入自己的 API 金鑰，使用時可能產生費用。可稍後在進階設定中更換模型。</string>
-    <string name="provider_xai_onboarding">請自備 xAI API 金鑰，用於聊天與教練文字對話，使用時可能產生費用。如需拍照辨識，請改選支援圖片的服務或手動輸入。</string>
-    <string name="provider_xai_summary">AI 教練已開放即時語音通話。經你同意後，音訊和你選取的健康摘要會傳送給 xAI。費用由你的 xAI 帳戶負擔。測試連線僅檢查文字模型。</string>
+    <string name="provider_xai_onboarding">請自備 xAI API 金鑰，用於聊天與教練文字對話。只有您在「AI 教練」主動發起 Grok Voice 通話時，才會傳送麥克風音訊給 xAI。使用時可能產生費用。如需拍照辨識，請改選支援圖片的服務或手動輸入。</string>
+    <string name="provider_xai_summary">聊天助理只會傳送文字給 xAI。只有在您使用自己的 xAI API 金鑰，於「AI 教練」同意並主動發起 Grok Voice 通話時，SilverBP 才會將麥克風音訊即時串流至 xAI。您可選擇附上唯讀的血壓與訓練摘要。xAI 會回傳合成語音，費用由您的 xAI 帳戶負擔。測試連線僅檢查文字模型。</string>
     <string name="gemini_paid_confirmation">我確認我使用的是付費方案的 Gemini API（付費層資料不會用於模型訓練或改善產品）</string>
     <string name="gemini_paid_after_save">請先儲存金鑰。更換金鑰後，需重新確認付費方案。</string>
     <string name="gemini_paid_required">請至「設定」的「AI 供應商」，勾選確認使用付費方案的 Gemini API，才能將資料傳送至 Gemini。</string>

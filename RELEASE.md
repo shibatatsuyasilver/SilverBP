@@ -84,19 +84,20 @@
 1. 「概覽」頁按「開始」。
 2. **資料收集與安全性**:
    - 「是否收集或分享必要的使用者資料?」→ **是**
-   - 「資料是否在傳輸過程中加密?」→ **是**(HTTPS/Noise XK/加密備份)
+   - 「資料是否在傳輸過程中加密?」→ **是**(HTTPS/WSS/Noise XK/加密備份)
    - 「是否提供刪除資料的方式?」→ **是**(app 內可刪記錄、解除連結可刪雲端備份)
-3. **資料類型**頁，發布前依實際資料流逐項核對收集與分享狀態。特別檢查使用者自選的雲端 AI 所接收的健康摘要、文字訊息與照片。
+3. **資料類型**頁，發布前依實際資料流逐項核對收集與分享狀態。特別檢查使用者自選的雲端 AI 所接收的健康摘要、文字訊息、照片與通話音訊。
 
    | 類別 → 資料類型 | 收集 | 分享 | 必要或可選 | 備註 |
    |---|---|---|---|---|
-   | 健康與健身 → 健康資訊 | ✓ | ✗ | 必要(核心功能) | 血壓、血糖、體重、運動、睡眠、營養。另核對選用雲端 AI 時傳送的授權摘要 |
+   | 健康與健身 → 健康資訊 | ✓ | 需核對 | 必要(核心功能) | 血壓、血糖、體重、運動、睡眠、營養。另核對選用雲端 AI 時傳送的授權摘要，含 Grok Voice 通話選附的摘要 |
    | 位置 → 精確位置 | ✓ | ✗ | 可選(GPS 運動才用) | 僅裝置端 |
-   | 相片和影片 → 相片 | ✓ | ✓* | 可選 | *依使用者選擇將辨識照片或聊天圖片傳給 Gemini、OpenAI 或 Anthropic，xAI 僅支援文字 |
+   | 相片和影片 → 相片 | ✓ | ✓* | 可選 | *依使用者選擇將辨識照片或聊天圖片傳給 Gemini、OpenAI 或 Anthropic，照片不會傳給 xAI |
+   | 音訊檔案 → 語音或錄音 | 需核對 | 需核對 | 可選 | 僅限使用者自備 xAI 金鑰並主動發起的 AI 教練 Grok Voice 通話。核對即時串流的資料安全申報 |
    | 個人資訊 → 電子郵件地址 | ✓ | ✗ | 可選(Drive 備份才用) | 可跳過登入 |
    | 應用程式活動 → 其他動作 | ✓ | ✗ | 必要 | 用藥、飲食打卡等記錄 |
 
-   - 此版聊天聽寫使用系統語音辨識，未啟用 xAI 即時語音。日後開放即時語音前，須重新檢視音訊外送與資料安全申報。
+   - 聊天助理使用系統聽寫，僅傳送文字給 xAI。只有使用者以個人 xAI API 金鑰（BYOK）在「AI 教練」同意並主動發起 Grok Voice 通話時，SilverBP 才會透過 `wss://api.x.ai/v1/realtime` 將麥克風音訊即時串流至 xAI，並接收合成語音回覆。僅附上使用者為本次通話勾選並預覽的近 7 天唯讀血壓與訓練摘要，也可不附摘要。
 4. 每種類型的「資料用途」勾「**應用程式功能**」即可,不勾廣告/分析。
 5. 「資料是否由使用者主動提供或自動收集」:健康資料選兩者
    (手動輸入 + Health Connect 背景讀取)。
@@ -577,7 +578,9 @@ SilverBP 是一款專為長輩與家人設計的血壓管理 App。介面字大�
 所有紀錄預設只存在你的手機本機。可選擇啟用 AES-256 本機加密,或加密備份到你自己的
 Google Drive,並用回復碼或指紋/臉部解鎖保護隱私。雲端 AI、Drive 備份與
 Health Connect 皆為選用功能。照片可使用 Gemini、OpenAI 或 Anthropic。聊天與教練
-文字功能另可選擇 xAI（Grok）。雲端 AI 費用由你的 API 帳戶負擔，Premium 不含這些費用。
+文字功能另可選擇 xAI（Grok）。只有你使用自己的 xAI API 金鑰，在 AI 教練主動發起
+Grok Voice 通話時，App 才會將麥克風音訊即時串流至 xAI，並接收合成語音回覆。
+你可選擇附上唯讀的血壓與訓練摘要。雲端 AI 費用由你的 API 帳戶負擔，Premium 不含這些費用。
 
 【選用的 Premium 進階】
 核心記錄永久免費,而且整個 App 沒有廣告。若選購 Premium,可額外解鎖:新增與管理
@@ -639,7 +642,10 @@ By default everything stays on your phone. You can optionally enable AES-256
 at-rest encryption, or back up — encrypted — to your own Google Drive and
 protect it with a recovery code or fingerprint/face unlock. Cloud AI, Drive
 backup and Health Connect are optional. Gemini, OpenAI and Anthropic support
-photos. For text in Chat and Coach you can also choose xAI (Grok). Any API
+photos. For text in Chat and Coach you can also choose xAI (Grok). SilverBP
+streams microphone audio to xAI only when you start a Grok Voice call in AI
+Coach using your own xAI API key. You can include read-only blood pressure
+and training summaries. xAI returns synthesized speech. Any API
 charges are billed to your provider account and are separate from Premium.
 
 Optional Premium

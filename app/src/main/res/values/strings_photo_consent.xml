@@ -5,7 +5,7 @@
     <string name="photo_review_prompt">Your custom recognition instructions</string>
     <string name="photo_review_expired">Your recognition settings changed. Nothing was sent. Try again or enter manually.</string>
     <string name="photo_provider_unavailable">Check the selected provider’s API key and model in Settings, or enter manually.</string>
-    <string name="photo_image_provider_required">xAI accepts text only. Choose a provider that supports images in AI providers, or enter the information manually.</string>
+    <string name="photo_image_provider_required">Chat sends only text to xAI. SilverBP cannot send photos to xAI for recognition. Choose a provider that supports images in AI providers, or enter the information manually.</string>
     <string name="photo_bp_failed">Could not read the monitor. Try again or enter manually.</string>
     <string name="photo_nutrition_nano">Gemini Nano cannot analyze meals. Choose Gemma or a cloud provider that supports photos, or enter manually.</string>
 </resources>

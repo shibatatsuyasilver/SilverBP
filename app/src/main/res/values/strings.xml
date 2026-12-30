@@ -465,7 +465,7 @@
 
     <!-- Onboarding step 0 — welcome + medical disclaimer + privacy consent -->
     <string name="onboarding_welcome_title">Welcome to SilverBP</string>
-    <string name="onboarding_welcome_body">SilverBP keeps your health records on this device by default. Google Drive backup is optional. Only your chosen cloud provider receives the data you authorize. Google Gemini, OpenAI and Anthropic support photos and text. xAI (Grok) supports text only. Gemini requires a paid API tier. Chat, Coach and cloud training analysis have separate permissions.</string>
+    <string name="onboarding_welcome_body">SilverBP keeps your health records on this device by default. Google Drive backup is optional. Only your chosen cloud provider receives the data you authorize. Google Gemini, OpenAI and Anthropic support photos and text. Gemini requires confirmation of a paid API tier. Chat, Coach and cloud training analysis have separate permissions.\n\nChat sends only text to xAI (Grok). SilverBP streams microphone audio to xAI only when you agree to start a Grok Voice call in AI Coach using your own xAI API key. You can include read-only blood pressure and training summaries. xAI returns synthesized speech.</string>
     <string name="onboarding_privacy_link">Read the privacy policy</string>
     <string name="onboarding_accept">I have read and agree to the privacy policy.</string>
 
@@ -588,7 +588,7 @@
     <string name="a11y_back">Back</string>
     <string name="a11y_chat_list">Chats</string>
     <string name="a11y_attach">Attach</string>
-    <string name="a11y_voice_input">Voice input</string>
+    <string name="a11y_voice_input">System dictation</string>
     <string name="a11y_cancel">Cancel</string>
     <string name="a11y_send">Send</string>
     <string name="a11y_remove_image">Remove image</string>
@@ -599,7 +599,7 @@
     <string name="chat_input_placeholder">Type a message…</string>
     <string name="chat_image_attached">Image attached</string>
     <string name="chat_empty_title">Ask about your health records</string>
-    <string name="chat_empty_subtitle">Ask by text, voice or photo. Tap the data review above to choose which records to share.</string>
+    <string name="chat_empty_subtitle">Type or use system dictation. You can attach photos if the model supports them. Tap the data review above to choose which records to share.</string>
     <string name="chat_suggestion_latest">What\'s my latest blood pressure?</string>
     <string name="chat_suggestion_weekly_avg">What\'s my weekly BP average?</string>
     <string name="chat_suggestion_last_exercise">How did my last workout go?</string>

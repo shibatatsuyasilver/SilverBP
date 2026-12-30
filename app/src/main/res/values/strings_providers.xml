@@ -2,8 +2,8 @@
 <resources>
     <string name="provider_cloud_summary">Cloud AI uses the internet and your API key. Charges may apply. Providers receive photos, chat messages and the health data you authorize.</string>
     <string name="provider_onboarding">Uses the internet for photos, Chat and Coach. Enter your own API key. Charges may apply. You can change the model in Advanced settings.</string>
-    <string name="provider_xai_onboarding">Use your own xAI API key for Chat and Coach text. Charges may apply. For photos, choose an image provider or enter readings manually.</string>
-    <string name="provider_xai_summary">AI Coach now offers real-time voice calls. With your permission, xAI receives your audio and selected health summaries. Your xAI account pays for usage. The connection test checks only the text model.</string>
+    <string name="provider_xai_onboarding">Use your own xAI API key for text in Chat and Coach. Only a Grok Voice call you start in AI Coach sends microphone audio to xAI. Charges may apply. For photos, choose an image provider or enter readings manually.</string>
+    <string name="provider_xai_summary">Chat sends only text to xAI. SilverBP streams microphone audio to xAI only when you consent to and start a Grok Voice call in AI Coach with your own xAI API key. You can include read-only blood pressure and training summaries. xAI returns synthesized speech and bills your account. The connection test checks only the text model.</string>
     <string name="gemini_paid_confirmation">I confirm that I use the paid Gemini API tier. Google does not use paid-tier data for model training or product improvement.</string>
     <string name="gemini_paid_after_save">Save your key first. Confirm the paid tier again if you replace your key.</string>
     <string name="gemini_paid_required">To send data to Gemini, open AI providers in Settings and confirm that you use the paid Gemini API tier.</string>
