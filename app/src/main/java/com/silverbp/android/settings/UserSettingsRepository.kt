@@ -14,14 +14,20 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.silverbp.android.backup.auto.AutoBackupFrequency
 import com.silverbp.android.billing.EntitlementSnapshot
 import com.silverbp.android.billing.EntitlementStore
+import com.silverbp.android.chat.ChatModel
 import com.silverbp.android.chat.HealthContextPolicy
+import com.silverbp.android.chat.assistantProviders
+import com.silverbp.android.chat.catalogIds
+import com.silverbp.android.chat.chatModelDirectory
 import com.silverbp.android.chat.HealthContextScope
 import com.silverbp.android.coach.DayOfWeekMask
 import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.recognition.GeminiCloudRecognizer
 import com.silverbp.android.recognition.ModelCatalog
 import com.silverbp.android.recognition.NativeCloudClient
+import com.silverbp.android.recognition.ReasoningEffort
 import com.silverbp.android.recognition.RecognitionBackend
+import com.silverbp.android.recognition.supportsReasoning
 import com.silverbp.android.recognition.VisionBackendOverride
 import com.silverbp.android.recognition.XaiConfig
 import com.silverbp.android.security.KeystoreStringCipher
@@ -63,6 +69,8 @@ class UserSettingsRepository internal constructor(
         val OPENAI_MODEL = stringPreferencesKey("openai_model")
         val ANTHROPIC_KEY = stringPreferencesKey("anthropic_api_key")
         val ANTHROPIC_MODEL = stringPreferencesKey("anthropic_model")
+        fun customId(backend: RecognitionBackend) = stringPreferencesKey("custom_model_${backend.raw}")
+        fun effort(id: String) = stringPreferencesKey("chat_effort_$id")
         val XAI_KEY = stringPreferencesKey("xai_api_key")
         val XAI_KEY_VERSION = longPreferencesKey("xai_key_version")
         val COACH_VOICE_MODE = stringPreferencesKey("coach_voice_mode")
@@ -135,10 +143,16 @@ class UserSettingsRepository internal constructor(
         return reveal(stored).takeIf { NativeCloudClient.isValidApiKey(it, backend) }.orEmpty()
     }
 
-    val flow: Flow<UserSettings> = dataStore.data.map { prefs ->
+    private val reasoningIds = assistantProviders.flatMap { backend ->
+        backend.catalogIds().filter { supportsReasoning(backend, it) }
+    }
+
+    val flow: Flow<UserSettings> = dataStore.data.map { readSettings(it) }
+
+    private fun readSettings(prefs: Preferences): UserSettings {
         val backend = prefs.backend()
         val geminiKey = prefs.apiKey(Keys.GEMINI_KEY, RecognitionBackend.Cloud)
-        UserSettings(
+        return UserSettings(
             guideline = prefs[Keys.GUIDELINE]
                 ?.let { runCatching { HypertensionGuideline.fromRaw(it) }.getOrNull() }
                 ?: HypertensionGuideline.Taiwan2022,
@@ -157,6 +171,13 @@ class UserSettingsRepository internal constructor(
             openAiModel = prefs[Keys.OPENAI_MODEL].orEmpty().ifBlank { NativeCloudClient.DEFAULT_OPENAI_MODEL },
             anthropicApiKey = prefs.apiKey(Keys.ANTHROPIC_KEY, RecognitionBackend.Anthropic),
             anthropicModel = prefs[Keys.ANTHROPIC_MODEL].orEmpty().ifBlank { NativeCloudClient.DEFAULT_ANTHROPIC_MODEL },
+            customModels = assistantProviders.mapNotNull { provider ->
+                prefs[Keys.customId(provider)]?.takeIf(NativeCloudClient::isValidModelId)?.let { provider to it }
+            }.toMap(),
+            chatEfforts = reasoningIds.mapNotNull { id ->
+                val saved = prefs[Keys.effort(id)]
+                ReasoningEffort.entries.find { it.name == saved }?.let { id to it }
+            }.toMap(),
             xaiKeyVersion = prefs[Keys.XAI_KEY_VERSION]?.takeIf {
                 KeystoreStringCipher.isEncrypted(prefs[Keys.XAI_KEY].orEmpty())
             } ?: 0L,
@@ -258,6 +279,44 @@ class UserSettingsRepository internal constructor(
         dataStore.edit { it[Keys.MODEL_ID] = id }
     }
 
+    private fun MutablePreferences.saveModel(backend: RecognitionBackend, id: String) {
+        val key = when (backend) {
+            RecognitionBackend.Cloud -> Keys.GEMINI_MODEL
+            RecognitionBackend.OpenAI -> Keys.OPENAI_MODEL
+            RecognitionBackend.Anthropic -> Keys.ANTHROPIC_MODEL
+            RecognitionBackend.Local -> Keys.MODEL_ID
+            RecognitionBackend.XAI -> return // fixed text model
+            RecognitionBackend.AICore -> error("System-managed model")
+        }
+        if (backend.isCloud) {
+            // Also preserve IDs from before the picker existed or restored via settings sync.
+            val custom = listOfNotNull(id, this[key]).firstOrNull {
+                it !in backend.catalogIds() && NativeCloudClient.isValidModelId(it)
+            }
+            if (custom != null) this[Keys.customId(backend)] = custom
+        }
+        this[key] = id
+    }
+
+    /** Revalidate the directory inside the same edit that switches the app and resets F06 grants. */
+    internal suspend fun selectChatModel(
+        model: ChatModel,
+        effort: ReasoningEffort?,
+        downloaded: () -> Set<String>,
+    ) {
+        dataStore.edit { prefs ->
+            val local = if (model.backend == RecognitionBackend.Local) downloaded() else emptySet()
+            val item = readSettings(prefs).chatModelDirectory(local).find(model)
+            require(item != null && item.available)
+            if (effort != null) {
+                require(item.effort != null)
+                prefs[Keys.effort(model.id)] = effort.name
+            }
+            prefs.saveModel(model.backend, model.id)
+            prefs.selectBackend(model.backend)
+        }
+    }
+
     /** Null fields are unchanged. An empty key explicitly deletes the stored credential. */
     suspend fun setCloudProvider(
         backend: RecognitionBackend,
@@ -267,11 +326,11 @@ class UserSettingsRepository internal constructor(
         // Only onboarding submits a new key and its explicit confirmation in one edit.
         confirmGeminiPaid: Boolean = false,
     ) {
-        val (credential, model) = when (backend) {
-            RecognitionBackend.Cloud -> Keys.GEMINI_KEY to Keys.GEMINI_MODEL
-            RecognitionBackend.OpenAI -> Keys.OPENAI_KEY to Keys.OPENAI_MODEL
-            RecognitionBackend.Anthropic -> Keys.ANTHROPIC_KEY to Keys.ANTHROPIC_MODEL
-            RecognitionBackend.XAI -> Keys.XAI_KEY to null
+        val credential = when (backend) {
+            RecognitionBackend.Cloud -> Keys.GEMINI_KEY
+            RecognitionBackend.OpenAI -> Keys.OPENAI_KEY
+            RecognitionBackend.Anthropic -> Keys.ANTHROPIC_KEY
+            RecognitionBackend.XAI -> Keys.XAI_KEY
             else -> error("Expected a cloud provider")
         }
         require(key.isNullOrEmpty() || NativeCloudClient.isValidApiKey(key, backend))
@@ -294,7 +353,7 @@ class UserSettingsRepository internal constructor(
                     if (prefs.backend() == backend) prefs.resetCloudGrants()
                 }
             }
-            if (modelId != null && model != null) prefs[model] = modelId
+            if (modelId != null) prefs.saveModel(backend, modelId)
             if (select) prefs.selectBackend(backend)
         }
     }

@@ -2,6 +2,9 @@ package com.silverbp.android.ui.chat
 
 import androidx.lifecycle.viewModelScope
 import com.silverbp.android.chat.ChatMessage
+import com.silverbp.android.chat.ChatModel
+import com.silverbp.android.chat.ChatModelAction
+import com.silverbp.android.chat.activeChatModel
 import com.silverbp.android.chat.ChatRepository
 import com.silverbp.android.chat.HealthCategory
 import com.silverbp.android.chat.HealthContextPolicy
@@ -10,7 +13,9 @@ import com.silverbp.android.chat.HealthContextScope
 import com.silverbp.android.chat.HealthContextSection
 import com.silverbp.android.chat.MemoryChatDao
 import com.silverbp.android.core.db.ChatMessageEntity
+import com.silverbp.android.recognition.ModelCatalog
 import com.silverbp.android.recognition.ModelLoadPhase
+import com.silverbp.android.recognition.ReasoningEffort
 import com.silverbp.android.recognition.ModelLoadStatus
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.chat.ChatRecognizer
@@ -45,10 +50,13 @@ class ChatViewModelTest {
     private val dao = MemoryChatDao()
     private val saved = MutableStateFlow(UserSettings(
         recognitionBackend = RecognitionBackend.Cloud, chatPersona = "persona", geminiPaidConfirmed = true,
+        geminiApiKey = "AIza-test", openAiApiKey = "sk-test", anthropicApiKey = "sk-ant-test",
     ))
     private val writes = mutableListOf<HealthContextPolicy>()
     private val calls = mutableListOf<List<ChatMessage>>()
     private val backends = mutableListOf<RecognitionBackend>()
+    private val requests = mutableListOf<Pair<ChatModel, ReasoningEffort>>()
+    private var downloads = setOf(ModelCatalog.default.id)
     private var reads = 0
     private lateinit var vm: ChatViewModel
 
@@ -86,7 +94,20 @@ class ChatViewModelTest {
                     identifier = "private name",
                 )
             },
+            downloadedModels = { downloads },
+            saveModel = { model, effort ->
+                val old = saved.value
+                saved.value = old.copy(
+                    recognitionBackend = model.backend,
+                    geminiModel = if (model.backend == RecognitionBackend.Cloud) model.id else old.geminiModel,
+                    openAiModel = if (model.backend == RecognitionBackend.OpenAI) model.id else old.openAiModel,
+                    chatEfforts = if (effort == null) old.chatEfforts else old.chatEfforts + (model.id to effort),
+                    chatHealthPolicy = if (model.backend == old.recognitionBackend) old.chatHealthPolicy
+                        else old.chatHealthPolicy.copy(reviewBeforeSend = true),
+                )
+            },
             recognizerFor = { settings ->
+                requests += settings.activeChatModel to settings.chatReasoningEffort
                 backends.add(settings.recognitionBackend)
                 object : ChatRecognizer {
                     override fun isReady() = true
@@ -108,17 +129,121 @@ class ChatViewModelTest {
     @Test fun geminiGateOverridesReviewWithoutLosingTheDraft() = runTest {
         saved.value = saved.value.copy(geminiPaidConfirmed = false)
         start()
+        vm.editDraft("draft")
         vm.send("draft")
-        vm.confirmReview(preview(), remember = true)
         runCurrent()
+        assertNull(vm.ui.value.review)
+        assertEquals(0, reads)
         assertTrue(dao.rows.isEmpty() && backends.isEmpty() && writes.isEmpty())
         assertEquals("draft", vm.ui.value.draft)
         assertEquals("error", vm.ui.value.errorMessage)
         saved.value = saved.value.copy(geminiPaidConfirmed = true)
+        runCurrent()
         vm.send("draft")
         vm.confirmReview(preview(), remember = false)
         runCurrent()
         assertEquals(listOf(RecognitionBackend.Cloud), backends)
+    }
+
+    @Test fun pickerSwitchesNextRequestPreservingSessionAndDraftButNotCrossProviderHistory() = runTest {
+        start(defaults.copy(reviewBeforeSend = false))
+        vm.send("first")
+        runCurrent()
+        val session = requireNotNull(vm.ui.value.sessionId)
+        // MemoryChatDao.observeMessages emits the initial snapshot only. Read the stored turns.
+        val prior = dao.messagesFor(session)
+        assertEquals(2, prior.size)
+        vm.editDraft("second")
+        val astra = ChatModel(RecognitionBackend.OpenAI, "gpt-6.3-astra")
+        assertEquals(ChatModelAction.Select, vm.selectModel(astra, ReasoningEffort.ExtraHigh))
+        assertFalse(vm.ui.value.canSend("second"))
+        vm.send("second")
+        runCurrent()
+        assertEquals(listOf(RecognitionBackend.Cloud), backends)
+        assertEquals(session, vm.ui.value.sessionId)
+        assertEquals(prior, dao.messagesFor(session))
+        assertEquals("second", vm.ui.value.draft)
+        assertEquals(astra, vm.ui.value.models!!.active.model)
+        vm.send("second")
+        val approved = preview()
+        assertEquals(RecognitionBackend.OpenAI, approved.backend)
+        vm.confirmReview(approved, remember = false)
+        runCurrent()
+        assertEquals(astra to ReasoningEffort.ExtraHigh, requests.last())
+        assertEquals(listOf("second"), calls.last().drop(1).map { it.text })
+        assertEquals(4, dao.messagesFor(session).size)
+    }
+
+    @Test fun switchingToUnconfirmedGeminiBlocksEvenAutomaticSendingAndRequiresFreshReview() = runTest {
+        saved.value = saved.value.copy(geminiPaidConfirmed = false)
+        start(defaults.copy(reviewBeforeSend = false), RecognitionBackend.OpenAI)
+        val neon = ChatModel(RecognitionBackend.Cloud, "gemini-4-neon")
+        vm.editDraft("draft")
+        assertEquals(ChatModelAction.ConfirmGemini, vm.selectModel(neon, ReasoningEffort.High))
+        runCurrent()
+        assertEquals(ChatModelAction.ConfirmGemini, vm.ui.value.models!!.active.action)
+        assertFalse(vm.ui.value.canSend("draft"))
+        vm.send("draft")
+        runCurrent()
+        assertTrue(dao.rows.isEmpty() && calls.isEmpty() && writes.isEmpty())
+        assertEquals(0, reads)
+        saved.value = saved.value.copy(geminiPaidConfirmed = true)
+        runCurrent()
+        assertTrue(calls.isEmpty())
+        vm.send("draft")
+        val fresh = preview()
+        assertTrue(calls.isEmpty())
+        vm.confirmReview(fresh, remember = false)
+        runCurrent()
+        assertEquals(neon to ReasoningEffort.High, requests.single())
+    }
+
+    @Test fun refreshedMissingCredentialsAndFilesOnlyNavigateToSettings() = runTest {
+        start()
+        val local = ChatModel(RecognitionBackend.Local, ModelCatalog.default.id)
+        val custom = ChatModel(RecognitionBackend.OpenAI, "saved-custom")
+        assertTrue(vm.ui.value.models!!.find(local)!!.available)
+        downloads = emptySet()
+        saved.value = saved.value.copy(openAiApiKey = "", openAiModel = custom.id)
+        vm.refreshModels()
+        runCurrent()
+        assertEquals(ChatModelAction.OpenSettings, vm.selectModel(local))
+        assertEquals(ChatModelAction.OpenSettings, vm.selectModel(custom))
+        assertEquals(ChatModelAction.OpenSettings, vm.selectModel(ChatModel(RecognitionBackend.XAI, "grok-4.7")))
+        runCurrent()
+        assertEquals(RecognitionBackend.Cloud, saved.value.recognitionBackend)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test fun switchingToXaiKeepsPhotoRemovableButBlocksSendingUntilCleared() = runTest {
+        saved.value = saved.value.copy(xaiKeyVersion = 1)
+        start()
+        vm.stageImage("cached-photo")
+        val grok = ChatModel(RecognitionBackend.XAI, "grok-4.7")
+        vm.selectModel(grok)
+        runCurrent()
+        assertEquals("cached-photo", vm.ui.value.stagedImagePath)
+        assertFalse(vm.ui.value.canSend("draft"))
+        vm.send("draft")
+        assertNull(vm.ui.value.review)
+        vm.clearStagedImage()
+        vm.send("draft")
+        vm.confirmReview(preview(), remember = false)
+        runCurrent()
+        assertEquals(grok, requests.single().first)
+        assertTrue(calls.single().none { it.imagePath != null })
+    }
+
+    @Test fun changingModelWithinProviderInvalidatesOpenPreview() = runTest {
+        start()
+        vm.send("draft")
+        val stale = preview()
+        saved.value = saved.value.copy(geminiModel = "gemini-4-carbon")
+        runCurrent()
+        assertNull(vm.ui.value.review)
+        vm.confirmReview(stale, remember = true)
+        runCurrent()
+        assertTrue(writes.isEmpty() && calls.isEmpty())
     }
 
     @Test fun xaiRejectsPhotosAndKeyReplacementInvalidatesReviewAndHistory() = runTest {

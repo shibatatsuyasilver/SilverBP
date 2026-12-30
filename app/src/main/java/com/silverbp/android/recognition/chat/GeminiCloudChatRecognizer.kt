@@ -12,6 +12,7 @@ import com.silverbp.android.recognition.GeminiGenConfig
 import com.silverbp.android.recognition.GeminiInlineData
 import com.silverbp.android.recognition.GeminiPart
 import com.silverbp.android.recognition.GeminiUsagePolicy
+import com.silverbp.android.recognition.ReasoningEffort
 import com.silverbp.android.recognition.decodeFileWithExif
 import com.silverbp.android.recognition.geminiGenerationConfig
 import com.silverbp.android.settings.UserSettings
@@ -53,8 +54,10 @@ internal class GeminiCloudChatRecognizer(
         .writeTimeout(30, TimeUnit.SECONDS)
         .build(),
     paidConfirmed: Boolean = false,
+    effort: ReasoningEffort? = null,
     currentSettings: suspend () -> UserSettings = GeminiUsagePolicy::currentSettings,
 ) : ChatRecognizer {
+    internal val generationConfig = geminiGenerationConfig(modelId, chatEffort = effort)
     private val contentClient = GeminiContentClient(apiKey, modelId, paidConfirmed, client, currentSettings)
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -86,7 +89,7 @@ internal class GeminiCloudChatRecognizer(
             systemInstruction = if (systemText.isNotBlank()) {
                 GeminiContent(parts = listOf(GeminiPart(text = systemText)))
             } else null,
-            generationConfig = geminiGenerationConfig(modelId),
+            generationConfig = generationConfig,
         )
         val payload = json.encodeToString(ChatRequest.serializer(), body)
 

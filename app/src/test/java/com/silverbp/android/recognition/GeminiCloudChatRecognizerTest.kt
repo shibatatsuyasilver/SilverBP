@@ -84,6 +84,65 @@ class GeminiCloudChatRecognizerTest {
         }
     }
 
+    @Test fun assistantLevelsRespectEachGeminiModelAndKeepPhotoRequestsUnchanged() {
+        for (id in GeminiCloudRecognizer.SUPPORTED_MODELS) {
+            val xhigh = id == "gemini-4-neon" || id == "gemini-helium"
+            assertTrue(supportsReasoning(RecognitionBackend.Cloud, id))
+            assertEquals(xhigh, supportsExtraHigh(RecognitionBackend.Cloud, id))
+            val levels = listOf("LOW", "MEDIUM", "HIGH", if (xhigh) "XHIGH" else "HIGH")
+            var previousLimit = 0
+            for ((effort, level) in ReasoningEffort.entries.zip(levels)) {
+                val config = geminiGenerationConfig(id, chatEffort = effort)
+                assertEquals(level, config.thinkingConfig?.thinkingLevel)
+                assertNull(config.thinkingConfig?.thinkingBudget)
+                assertTrue(config.maxOutputTokens > previousLimit)
+                previousLimit = config.maxOutputTokens
+                assertEquals(
+                    Json.encodeToString(geminiGenerationConfig(id, 256)),
+                    Json.encodeToString(geminiGenerationConfig(id, 256, effort)),
+                )
+            }
+        }
+        for (id in listOf("custom", "gemini-4-custom", "gemini-3.2-custom")) {
+            assertFalse(supportsReasoning(RecognitionBackend.Cloud, id))
+            assertNull(geminiGenerationConfig(id, chatEffort = ReasoningEffort.ExtraHigh).thinkingConfig)
+        }
+    }
+
+    @Test fun factoryAppliesOnlyTheSelectedModelsEffortAndOnlyInAssistant() {
+        val settings = confirmed.copy(
+            geminiModel = "gemini-4-neon",
+            chatEfforts = mapOf("gemini-4-neon" to ReasoningEffort.ExtraHigh, "gemini-4-carbon" to ReasoningEffort.Medium),
+        )
+        fun assistantLevel(selection: UserSettings) =
+            (ChatRecognizerFactory.forAssistant(selection) as GeminiCloudChatRecognizer)
+                .generationConfig.thinkingConfig?.thinkingLevel
+
+        assertEquals("XHIGH", assistantLevel(settings))
+        assertEquals("MEDIUM", assistantLevel(settings.copy(geminiModel = "gemini-4-carbon")))
+        val coach = ChatRecognizerFactory.forSettings(settings, RecognitionBackend.Cloud) as GeminiCloudChatRecognizer
+        assertEquals("LOW", coach.generationConfig.thinkingConfig?.thinkingLevel)
+        assertFalse(ChatRecognizerFactory.forAssistant(settings.copy(geminiPaidConfirmed = false)).isReady())
+    }
+
+    @Test fun selectedThinkingLevelSurvivesStreamingFallback() = runTest {
+        val sent = mutableListOf<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            sent += Buffer().also { chain.request().body!!.writeTo(it) }.readUtf8()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(if (sent.size == 1) 405 else 200).message("test").body(answer.toResponseBody()).build()
+        }.build()
+        val recognizer = GeminiCloudChatRecognizer(
+            "test-key", "gemini-4-neon", client, paidConfirmed = true, effort = ReasoningEffort.ExtraHigh,
+        ) { confirmed }
+        assertEquals(listOf("answer"), recognizer.chat(messages).toList())
+        assertEquals(2, sent.size)
+        assertEquals(sent[0], sent[1])
+        val config = JSONObject(sent[0]).getJSONObject("generationConfig").getJSONObject("thinkingConfig")
+        assertEquals("XHIGH", config.getString("thinkingLevel"))
+        assertFalse(config.has("thinkingBudget"))
+    }
+
     @Test fun streamingAndFallbackNeverReturnThoughtParts() = runTest {
         val mixed = """{"candidates":[{"content":{"parts":[{"thought":true,"text":"hidden"},{"text":"answer"}]}}]}"""
         for (stream in listOf(true, false)) {

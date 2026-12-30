@@ -48,7 +48,7 @@ internal class NativeCloudClient(
     private val ready = isValidApiKey(apiKey, provider) && isValidModelId(model)
     private val transport = NativeCloudTransport(provider, client)
 
-    fun chatRecognizer(): ChatRecognizer = object : ChatRecognizer {
+    fun chatRecognizer(effort: ReasoningEffort = ReasoningEffort.Low): ChatRecognizer = object : ChatRecognizer {
         override fun isReady() = ready
         override fun supportsImages() = true
 
@@ -63,7 +63,7 @@ internal class NativeCloudClient(
             } catch (_: Exception) {
                 throw SerializationException("Cannot attach image")
             }
-            emit(transport.complete(apiKey, model, chat.system, chat.turns, jpeg))
+            emit(transport.complete(apiKey, model, chat.system, chat.turns, jpeg, effort))
         }.flowOn(Dispatchers.IO)
     }
 

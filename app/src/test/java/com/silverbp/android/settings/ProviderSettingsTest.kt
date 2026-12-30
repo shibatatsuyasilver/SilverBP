@@ -1,16 +1,27 @@
 package com.silverbp.android.settings
 
+import android.content.ContextWrapper
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.silverbp.android.chat.ChatMessage
+import com.silverbp.android.chat.ChatModel
+import com.silverbp.android.chat.ChatModelAction
 import com.silverbp.android.chat.HealthCategory
 import com.silverbp.android.chat.HealthContextPolicy
 import com.silverbp.android.chat.HealthContextScope
+import com.silverbp.android.chat.activeChatModel
+import com.silverbp.android.chat.chatModelDirectory
+import com.silverbp.android.recognition.GeminiPaidTierRequired
+import com.silverbp.android.recognition.ModelCatalog
+import com.silverbp.android.recognition.ModelDownloader
 import com.silverbp.android.recognition.NativeCloudClient
+import com.silverbp.android.recognition.ReasoningEffort
 import com.silverbp.android.recognition.RecognitionBackend
+import com.silverbp.android.recognition.chat.ChatRecognizerFactory
 import com.silverbp.android.security.KeystoreStringCipher
 import com.silverbp.android.sync.SettingsKvSyncMapper
 import com.silverbp.android.sync.engine.HlcClock
@@ -25,9 +36,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class ProviderSettingsTest {
+    @get:Rule val tmp = TemporaryFolder()
+
     private val store = object : DataStore<Preferences> {
         override val data = MutableStateFlow(emptyPreferences())
         override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences =
@@ -52,6 +68,154 @@ class ProviderSettingsTest {
         includeIdentifiers = true,
         reviewBeforeSend = false,
     )
+
+    @Test fun pickerRemembersEffortPerModelAcrossProviderChangesAndReopening() = runTest {
+        val repo = repository()
+        repo.setCloudProvider(RecognitionBackend.OpenAI, "sk-test", select = true)
+        repo.setCloudProvider(RecognitionBackend.Anthropic, "sk-ant-test")
+        repo.setHealthContextPolicy(HealthContextScope.Chat, automatic, RecognitionBackend.OpenAI)
+        val astra = ChatModel(RecognitionBackend.OpenAI, "gpt-6.3-astra")
+        val sol = ChatModel(RecognitionBackend.OpenAI, "gpt-6.2-sol")
+        val opus = ChatModel(RecognitionBackend.Anthropic, "claude-opus-5-6")
+
+        repo.selectChatModel(astra, ReasoningEffort.ExtraHigh) { emptySet() }
+        repo.selectChatModel(sol, ReasoningEffort.Medium) { emptySet() }
+        assertEquals(automatic, repo.flow.first().chatHealthPolicy)
+        repo.selectChatModel(opus, ReasoningEffort.High) { emptySet() }
+        val reopened = repository()
+        val saved = reopened.flow.first()
+        assertEquals(opus, saved.activeChatModel)
+        assertEquals(opus.id, saved.anthropicModel)
+        assertEquals(sol.id, saved.openAiModel)
+        assertEquals(ReasoningEffort.High, saved.chatReasoningEffort)
+        val menu = saved.chatModelDirectory(emptySet())
+        assertEquals(ReasoningEffort.ExtraHigh, menu.find(astra)?.effort)
+        assertEquals(ReasoningEffort.Medium, menu.find(sol)?.effort)
+
+        reopened.selectChatModel(astra, null) { emptySet() }
+        val selected = repository().flow.first()
+        assertEquals(RecognitionBackend.OpenAI, selected.recognitionBackend)
+        assertEquals(astra.id, selected.openAiModel)
+        assertEquals(ReasoningEffort.ExtraHigh, selected.chatReasoningEffort)
+        assertEquals("sk-test", selected.openAiApiKey)
+    }
+
+    @Test fun customAndPrePickerIdsCanBeReselectedAfterSwitchingToTheCatalog() = runTest {
+        val repo = repository()
+        val openAi = RecognitionBackend.OpenAI
+        val anthropic = RecognitionBackend.Anthropic
+        repo.setCloudProvider(openAi, "sk-test")
+        store.edit { it[stringPreferencesKey("openai_model")] = "gpt-5.4-mini" }
+        repo.setCloudProvider(anthropic, "sk-ant-test", "my-claude")
+        repo.selectChatModel(ChatModel(openAi, "gpt-6.2-sol"), null) { emptySet() }
+        repo.selectChatModel(ChatModel(anthropic, "claude-sonnet-5-6"), null) { emptySet() }
+        val reopened = repository()
+        for (model in listOf(ChatModel(openAi, "gpt-5.4-mini"), ChatModel(anthropic, "my-claude"))) {
+            val row = checkNotNull(reopened.flow.first().chatModelDirectory(emptySet()).find(model))
+            assertTrue(row.available && row.custom)
+            assertNull(row.effort)
+            reopened.selectChatModel(model, null) { emptySet() }
+            assertEquals(model, repository().flow.first().activeChatModel)
+        }
+    }
+
+    @Test fun pickerRechecksKeysAndRejectsUnlistedModelsWithoutChangingSettings() = runTest {
+        val repo = repository()
+        val model = ChatModel(RecognitionBackend.OpenAI, "gpt-6.3-astra")
+        repo.setCloudProvider(model.backend, "sk-test")
+        assertTrue(checkNotNull(repo.flow.first().chatModelDirectory(emptySet()).find(model)).available)
+        repo.setCloudProvider(model.backend, "")
+        val before = store.data.value
+        for (row in repo.flow.first().chatModelDirectory(emptySet()).groups.values.flatten()) {
+            assertEquals(ChatModelAction.OpenSettings, row.action)
+            assertTrue(runCatching { repo.selectChatModel(row.model, null) { emptySet() } }.isFailure)
+        }
+        assertEquals(before, store.data.value)
+        repo.setCloudProvider(model.backend, "sk-test")
+        val restored = store.data.value
+        assertTrue(runCatching {
+            repo.selectChatModel(model.copy(id = "unsaved-model"), ReasoningEffort.High) { emptySet() }
+        }.isFailure)
+        assertEquals(restored, store.data.value)
+    }
+
+    @Test fun pickerChecksTheChosenGemmaFileAgainAtSelectionTime() = runTest {
+        val downloader = ModelDownloader(object : ContextWrapper(null) {
+            override fun getFilesDir(): File = tmp.root
+        })
+        fun downloaded() = ModelCatalog.variants.filter(downloader::isDownloaded).map { it.id }.toSet()
+        val variant = ModelCatalog.variants.first { it.id != ModelCatalog.default.id }
+        val target = downloader.targetFile(variant)
+        val model = ChatModel(RecognitionBackend.Local, variant.id)
+        val repo = repository()
+        repo.setCloudProvider(RecognitionBackend.OpenAI, "sk-test", select = true)
+        repo.setModelDownloaded(true)
+        target.parentFile?.mkdirs()
+        File(target.parentFile, "${target.name}.part").writeText("partial")
+        target.createNewFile()
+        assertTrue(runCatching { repo.selectChatModel(model, null, ::downloaded) }.isFailure)
+        target.writeText("downloaded")
+        val directory = repo.flow.first().chatModelDirectory(downloaded())
+        assertTrue(checkNotNull(directory.find(model)).available)
+        assertTrue(target.delete())
+        assertTrue(runCatching { repo.selectChatModel(model, null, ::downloaded) }.isFailure)
+        assertEquals(RecognitionBackend.OpenAI, repo.flow.first().recognitionBackend)
+        target.writeText("downloaded")
+        repo.selectChatModel(model, null, ::downloaded)
+        val selected = repository().flow.first()
+        assertEquals(RecognitionBackend.Local, selected.recognitionBackend)
+        assertEquals(variant.id, selected.selectedModelId)
+        assertNull(selected.chatModelDirectory(downloaded()).active.effort)
+    }
+
+    @Test fun pickerOnlyAcceptsTheFixedTextModelWithoutEffortForXai() = runTest {
+        val repo = repository()
+        val model = ChatModel(RecognitionBackend.XAI, "grok-4.7")
+        repo.setCloudProvider(model.backend, "xai-fixture")
+        val before = store.data.value
+        assertTrue(runCatching { repo.selectChatModel(model, ReasoningEffort.High) { emptySet() } }.isFailure)
+        assertTrue(runCatching { repo.selectChatModel(model.copy(id = "grok-voice-latest"), null) { emptySet() } }.isFailure)
+        assertEquals(before, store.data.value)
+        repo.selectChatModel(model, null) { emptySet() }
+        val saved = repository().flow.first()
+        assertEquals(model, saved.activeChatModel)
+        assertEquals("xai-fixture", repo.readXaiApiKey(saved.xaiKeyVersion))
+        val recognizer = ChatRecognizerFactory.forAssistant(saved)
+        assertTrue(recognizer.isReady())
+        assertFalse(recognizer.supportsImages())
+    }
+
+    @Test fun switchingToUnconfirmedGeminiBlocksChatAndRestoresBothPreSendReviews() = runTest {
+        val repo = repository()
+        val previous = RecognitionBackend.OpenAI
+        repo.setCloudProvider(previous, "sk-test", select = true)
+        for (scope in HealthContextScope.entries) repo.setHealthContextPolicy(scope, automatic, previous)
+        repo.setTrainingCloudConsent(true, previous)
+        val gemini = ChatModel(RecognitionBackend.Cloud, "gemini-4-neon")
+        repo.setCloudProvider(gemini.backend, "AIza-test")
+        repo.selectChatModel(gemini, ReasoningEffort.High) { emptySet() }
+        val selected = repository().flow.first()
+        assertEquals(gemini, selected.activeChatModel)
+        assertEquals(ReasoningEffort.High, selected.chatReasoningEffort)
+        assertFalse(selected.geminiPaidConfirmed)
+        assertEquals(ChatModelAction.ConfirmGemini, selected.chatModelDirectory(emptySet()).active.action)
+        assertFalse(selected.trainingCloudConsent)
+        for (scope in HealthContextScope.entries) {
+            assertEquals(automatic.copy(reviewBeforeSend = true), selected.healthPolicy(scope))
+            assertTrue(runCatching { repo.setHealthContextPolicy(scope, automatic, previous) }.isFailure)
+        }
+        val recognizer = ChatRecognizerFactory.forAssistant(selected)
+        assertFalse(recognizer.isReady())
+        val failure = runCatching {
+            recognizer.chat(listOf(ChatMessage(role = ChatMessage.Role.User, text = "test"))).first()
+        }.exceptionOrNull()
+        assertTrue(failure is GeminiPaidTierRequired)
+        repo.setGeminiPaidConfirmed(true, selected.geminiApiKey)
+        val confirmed = repository().flow.first()
+        assertEquals(ChatModelAction.Select, confirmed.chatModelDirectory(emptySet()).active.action)
+        assertTrue(ChatRecognizerFactory.forAssistant(confirmed).isReady())
+        assertTrue(confirmed.chatHealthPolicy.reviewBeforeSend)
+    }
 
     @Test fun onlyMissingOrBlankModelChoicesUseTheNewDefaults() = runTest {
         val keys = listOf("gemini_model", "openai_model", "anthropic_model").map { stringPreferencesKey(it) }

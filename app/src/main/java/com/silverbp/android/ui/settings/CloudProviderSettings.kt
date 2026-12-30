@@ -170,6 +170,7 @@ internal fun ProviderSettings(
     testConnection: suspend (RecognitionBackend, String, String) -> ProviderConnectionResult = ::testProviderConnection,
     testXai: suspend (Long) -> ProviderConnectionResult = ::testXaiConnection,
     browseXai: Boolean = false,
+    browseProvider: RecognitionBackend? = null,
     localControls: @Composable () -> Unit = {},
 ) {
     val active = settings.recognitionBackend
@@ -177,6 +178,7 @@ internal fun ProviderSettings(
     // backend on load/change, but never write it back from a scroll or tile selection.
     val initial = when {
         browseXai -> RecognitionBackend.XAI
+        browseProvider != null && browseProvider in deckProviders -> browseProvider
         active == RecognitionBackend.AICore -> RecognitionBackend.Local
         else -> active
     }

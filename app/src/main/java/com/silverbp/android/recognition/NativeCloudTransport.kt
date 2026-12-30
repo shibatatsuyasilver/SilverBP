@@ -28,9 +28,10 @@ internal class NativeCloudTransport(private val provider: RecognitionBackend, cl
         system: String,
         turns: List<ChatMessage>,
         jpeg: ByteArray? = null,
+        effort: ReasoningEffort = ReasoningEffort.Low,
     ): String {
         check(NativeCloudClient.isValidApiKey(apiKey, provider)) { "Cloud provider not configured" }
-        val body = nativeRequestBody(provider, model, system, turns, jpeg)
+        val body = nativeRequestBody(provider, model, system, turns, jpeg, effort)
         val request = Request.Builder().apply {
             when (provider) {
                 RecognitionBackend.OpenAI -> {

@@ -33,19 +33,24 @@ internal fun nativeRequestBody(
     system: String,
     turns: List<ChatMessage>,
     jpeg: ByteArray?,
+    effort: ReasoningEffort = ReasoningEffort.Low,
 ): String = buildJsonObject {
     put("model", model)
     when (provider) {
         RecognitionBackend.OpenAI -> {
             put("store", false)
-            put("max_completion_tokens", 4096)
-            if (model in NativeCloudClient.OPENAI_MODELS) put("reasoning_effort", "low")
+            if (supportsReasoning(provider, model)) {
+                put("max_completion_tokens", effort.tokenLimit)
+                put("reasoning_effort", effort.wireValue)
+            } else {
+                put("max_completion_tokens", 4096)
+            }
         }
         RecognitionBackend.Anthropic -> {
             // Adaptive thinking shares the output budget. Keep legacy and custom model requests unchanged.
-            if (model in NativeCloudClient.ANTHROPIC_MODELS) {
-                put("max_tokens", 4096)
-                putJsonObject("output_config") { put("effort", "low") }
+            if (supportsReasoning(provider, model)) {
+                put("max_tokens", effort.tokenLimit)
+                putJsonObject("output_config") { put("effort", effort.wireValue) }
             } else {
                 put("max_tokens", 2048)
             }

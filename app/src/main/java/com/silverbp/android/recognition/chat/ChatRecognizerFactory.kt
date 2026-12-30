@@ -4,6 +4,7 @@ import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.recognition.GeminiCloudRecognizer
 import com.silverbp.android.recognition.GeminiUsagePolicy
 import com.silverbp.android.recognition.NativeCloudClient
+import com.silverbp.android.recognition.ReasoningEffort
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.settings.UserSettings
 import kotlinx.coroutines.flow.first
@@ -20,23 +21,34 @@ object ChatRecognizerFactory {
     internal fun geminiChatModel(saved: String): String =
         if (saved.isBlank() || saved.startsWith("gemma-", ignoreCase = true)) DEFAULT_CHAT_MODEL else saved
 
-    suspend fun current(): ChatRecognizer = forSettings(ServiceLocator.userSettings.flow.first())
+    suspend fun current(): ChatRecognizer = forAssistant(ServiceLocator.userSettings.flow.first())
 
-    /** Pin the request to the backend shown at review, including the weekly override. */
+    fun forAssistant(settings: UserSettings): ChatRecognizer =
+        create(settings, settings.recognitionBackend, settings.chatReasoningEffort)
+
+    /** Coach and training keep their existing defaults, including the weekly backend override. */
     fun forSettings(
         settings: UserSettings,
         backend: RecognitionBackend = settings.recognitionBackend,
+    ): ChatRecognizer = create(settings, backend, effort = null)
+
+    private fun create(
+        settings: UserSettings,
+        backend: RecognitionBackend,
+        effort: ReasoningEffort?,
     ): ChatRecognizer {
         // The only override is Nano's on-device weekly report via Gemma.
         require(backend == settings.recognitionBackend ||
             (backend == RecognitionBackend.Local && settings.recognitionBackend == RecognitionBackend.AICore))
         return when (backend) {
-            RecognitionBackend.OpenAI, RecognitionBackend.Anthropic -> NativeCloudClient(settings).chatRecognizer()
+            RecognitionBackend.OpenAI, RecognitionBackend.Anthropic ->
+                NativeCloudClient(settings).chatRecognizer(effort ?: ReasoningEffort.Low)
             RecognitionBackend.XAI -> XaiTextClient(settings.xaiKeyVersion)
             RecognitionBackend.Cloud -> GeminiCloudChatRecognizer(
                 apiKey = settings.geminiApiKey,
                 modelId = geminiChatModel(settings.geminiModel),
                 paidConfirmed = GeminiUsagePolicy.allows(settings),
+                effort = effort,
             )
             RecognitionBackend.Local -> GemmaLocalChatRecognizer()
             RecognitionBackend.AICore -> AICoreChatRecognizer()

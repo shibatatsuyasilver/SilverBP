@@ -5,7 +5,12 @@ import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.silverbp.android.R
+import com.silverbp.android.chat.ChatModel
+import com.silverbp.android.chat.ChatModelAction
+import com.silverbp.android.chat.ChatModelDirectory
 import com.silverbp.android.chat.ChatMessage
+import com.silverbp.android.chat.activeChatModel
+import com.silverbp.android.chat.chatModelDirectory
 import com.silverbp.android.chat.ChatRepository
 import com.silverbp.android.chat.ChatSessionSummary
 import com.silverbp.android.chat.ChatTitleGenerator
@@ -18,7 +23,11 @@ import com.silverbp.android.chat.chatFailureMessage
 import com.silverbp.android.chat.chatOptional
 import com.silverbp.android.chat.whileAuthorized
 import com.silverbp.android.di.ServiceLocator
+import com.silverbp.android.recognition.ModelBootstrap
+import com.silverbp.android.recognition.ModelCatalog
+import com.silverbp.android.recognition.ModelDownloader
 import com.silverbp.android.recognition.ModelLoadPhase
+import com.silverbp.android.recognition.ReasoningEffort
 import com.silverbp.android.recognition.ModelLoadStatus
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.GeminiPaidTierRequired
@@ -88,6 +97,8 @@ data class ChatUiState(
     val modelPhase: ModelLoadPhase = ModelLoadPhase.Idle,
     val backend: RecognitionBackend = RecognitionBackend.Local,
     val activeXaiKeyVersion: Long = 0,
+    val models: ChatModelDirectory? = null,
+    val switchingModel: Boolean = false,
     val policy: HealthContextPolicy = HealthContextPolicy.defaults(HealthContextScope.Chat),
     val review: ChatReview? = null,
     val savingPolicy: Boolean = false,
@@ -101,10 +112,17 @@ data class ChatUiState(
 
     /** A ready session can send either text or an image, one request at a time. */
     fun canSend(input: String): Boolean {
-        if (isGenerating || savingPolicy || review != null || sessionId == null) return false
+        if (isGenerating || savingPolicy || switchingModel || review != null || sessionId == null) return false
+        if (models != null && models.active.action != ChatModelAction.Select) return false
+        if (stagedImagePath != null && !backend.supportsImages) return false
         if (input.isBlank() && stagedImagePath == null) return false
         return backend.isCloud || modelPhase == ModelLoadPhase.Ready
     }
+}
+
+private fun downloadedGemmaIds(): Set<String> {
+    val downloader = ModelDownloader(ServiceLocator.context)
+    return ModelCatalog.variants.filter(downloader::isDownloaded).mapTo(mutableSetOf()) { it.id }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -117,7 +135,16 @@ class ChatViewModel(
     },
     private val isPremium: () -> Boolean = { ServiceLocator.entitlementManager.isPremium() },
     private val recordsContextBuilder: HealthContextSource = RecordsContextBuilder(),
-    private val recognizerFor: (UserSettings) -> ChatRecognizer = { ChatRecognizerFactory.forSettings(it) },
+    private val recognizerFor: (UserSettings) -> ChatRecognizer = ChatRecognizerFactory::forAssistant,
+    private val downloadedModels: suspend () -> Set<String> = { withContext(Dispatchers.IO) { downloadedGemmaIds() } },
+    private val saveModel: suspend (ChatModel, ReasoningEffort?) -> Unit = { model, effort ->
+        ServiceLocator.userSettings.selectChatModel(model, effort, ::downloadedGemmaIds)
+        if (model.backend == RecognitionBackend.Local) {
+            // Never reuse a ready flag belonging to Nano or another Gemma variant.
+            ServiceLocator.modelLoadStatus.set(ModelLoadPhase.Loading)
+            ModelBootstrap.reloadCurrentVariant(ServiceLocator.context)
+        }
+    },
     private val string: (Int) -> String = { ServiceLocator.context.getString(it) },
 ) : ViewModel() {
 
@@ -132,6 +159,7 @@ class ChatViewModel(
     private val currentSessionId = MutableStateFlow<String?>(null)
 
     private var currentJob: Job? = null
+    private val refresh = MutableStateFlow(0)
 
     /**
      * Reserved for the model's output. Total budget = maxNumTokens − this.
@@ -168,34 +196,70 @@ class ChatViewModel(
         val sessionsFlow = repo.observeSessions().onStart { emit(emptyList()) }
 
         viewModelScope.launch {
-            combine(
-                currentSessionId,
-                messagesFlow,
-                sessionsFlow,
-                modelStatus.phase,
-                settings.map { Triple(it.recognitionBackend, it.chatHealthPolicy, it.activeXaiKeyVersion) }
-                    .distinctUntilChanged(),
-            ) { sid, msgs, sessions, phase, authorization ->
-                Quint(sid, msgs, sessions, phase, authorization)
-            }.collect { (sid, msgs, sessions, phase, authorization) ->
-                val (backend, policy, keyVersion) = authorization
+            combine(currentSessionId, messagesFlow, sessionsFlow, ::Triple).collect { (sid, msgs, sessions) ->
                 _ui.update {
                     it.copy(
-                        sessionId = sid,
-                        messages = msgs,
-                        sessions = sessions,
-                        modelPhase = phase,
-                        backend = backend,
-                        activeXaiKeyVersion = keyVersion,
-                        policy = policy,
+                        sessionId = sid, messages = msgs, sessions = sessions,
+                        review = if (sid == it.sessionId) it.review else null,
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            modelStatus.phase.collect { phase -> _ui.update { it.copy(modelPhase = phase) } }
+        }
+
+        viewModelScope.launch {
+            // Re-open the settings flow on refresh, including Keystore reads. File presence is
+            // independent of the last selected variant and the legacy modelDownloaded flag.
+            refresh.flatMapLatest {
+                combine(
+                    settings,
+                    modelStatus.phase.map { it::class }.distinctUntilChanged()
+                        .map { downloadedModels() },
+                ) { saved, files ->
+                    Triple(saved.chatModelDirectory(files), saved.chatHealthPolicy, saved.activeXaiKeyVersion)
+                }
+            }.distinctUntilChanged().collect { (models, policy, keyVersion) ->
+                val backend = models.active.model.backend
+                _ui.update {
+                    it.copy(
+                        models = models, backend = backend, activeXaiKeyVersion = keyVersion, policy = policy,
                         review = it.review?.takeIf { request ->
-                            request.backend == backend && request.defaults == policy && sid == it.sessionId &&
-                                keyVersion == it.activeXaiKeyVersion
+                            request.backend == backend && request.defaults == policy &&
+                                keyVersion == it.activeXaiKeyVersion && models.active == it.models?.active
                         },
                     )
                 }
             }
         }
+    }
+
+    fun refreshModels() = refresh.update { it + 1 }
+
+    /** Unavailable rows are navigation only, even if a stale popup is still on screen. */
+    fun selectModel(model: ChatModel, effort: ReasoningEffort? = null): ChatModelAction? {
+        val state = ui.value
+        if (state.switchingModel || state.isGenerating || state.savingPolicy || state.review != null) return null
+        val option = state.models?.find(model) ?: return ChatModelAction.OpenSettings
+        if (!option.available) return ChatModelAction.OpenSettings
+        if (effort != null && option.effort == null) return null
+        if (model.backend == RecognitionBackend.Local && modelStatus.isBusy) {
+            _ui.update { it.copy(errorMessage = string(R.string.chat_err_model_not_ready)) }
+            return null
+        }
+        _ui.update { it.copy(switchingModel = true) }
+        viewModelScope.launch {
+            try {
+                if (chatOptional { saveModel(model, effort) } == null) {
+                    refreshModels()
+                    _ui.update { it.copy(errorMessage = string(R.string.provider_save_error)) }
+                }
+            } finally {
+                _ui.update { it.copy(switchingModel = false) }
+            }
+        }
+        return option.action
     }
 
     fun editDraft(text: String) {
@@ -270,7 +334,9 @@ class ChatViewModel(
     /** With a draft, the badge offers a one-time send even if automatic review is off. */
     fun openReview() {
         val state = ui.value
-        if (state.isGenerating || state.savingPolicy || state.review != null || state.sessionId == null) return
+        if (state.models == null || state.sessionId == null || state.review != null ||
+            state.isGenerating || state.savingPolicy || state.switchingModel
+        ) return
         val review = ChatReview(state.canSend(state.draft), state.backend, state.policy, recordsContextBuilder)
         _ui.update { it.copy(review = review) }
     }
@@ -281,6 +347,11 @@ class ChatViewModel(
 
     fun send(text: String) {
         val state = ui.value
+        if (state.models == null) return
+        if (state.models.active.action == ChatModelAction.ConfirmGemini) {
+            _ui.update { it.copy(errorMessage = string(R.string.gemini_paid_required)) }
+            return
+        }
         if (!state.canSend(text)) return
         editDraft(text)
         if (state.policy.reviewBeforeSend) openReview() else startSend()
@@ -366,6 +437,10 @@ class ChatViewModel(
                 val settingsSnap = settings.first()
                 check(settingsSnap.recognitionBackend == state.backend && settingsSnap.chatHealthPolicy == state.policy)
                 check(settingsSnap.activeXaiKeyVersion == state.activeXaiKeyVersion)
+                check(settingsSnap.activeChatModel == state.models?.active?.model)
+                if (state.backend == RecognitionBackend.Local) {
+                    check(settingsSnap.activeChatModel.id in downloadedModels())
+                }
                 if (!GeminiUsagePolicy.allows(settingsSnap)) throw GeminiPaidTierRequired()
                 if (image != null && !state.backend.supportsImages) throw ImageProviderRequired()
                 if (remember && !persistPolicy(preview.policy, preview.backend)) return@launch
@@ -414,6 +489,7 @@ class ChatViewModel(
 
                 val latest = settings.first()
                 check(latest.recognitionBackend == preview.backend)
+                check(latest.activeChatModel == settingsSnap.activeChatModel)
                 check(latest.activeXaiKeyVersion == state.activeXaiKeyVersion)
                 if (!GeminiUsagePolicy.allows(latest)) throw GeminiPaidTierRequired()
                 val expectedPolicy = if (remember) preview.policy else state.policy
@@ -524,16 +600,3 @@ class ChatViewModel(
         stageImage(path)
     }
 }
-
-/**
- * Tiny tuple used inside the combine call. Stdlib `Pair`/`Triple` only go up
- * to 3 elements; rolling our own keeps the combine readable without pulling in
- * Arrow.
- */
-private data class Quint<A, B, C, D, E>(
-    val first: A,
-    val second: B,
-    val third: C,
-    val fourth: D,
-    val fifth: E,
-)

@@ -3,11 +3,13 @@ package com.silverbp.android.settings
 import com.silverbp.android.backup.auto.AutoBackupFrequency
 import com.silverbp.android.chat.HealthContextPolicy
 import com.silverbp.android.chat.HealthContextScope
+import com.silverbp.android.chat.activeChatModel
 import com.silverbp.android.coach.DayOfWeekMask
 import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.recognition.GeminiCloudRecognizer
 import com.silverbp.android.recognition.ModelCatalog
 import com.silverbp.android.recognition.NativeCloudClient
+import com.silverbp.android.recognition.ReasoningEffort
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.VisionBackendOverride
 import com.silverbp.android.recognition.XaiConfig
@@ -51,6 +53,10 @@ data class UserSettings(
     val anthropicModel: String = NativeCloudClient.DEFAULT_ANTHROPIC_MODEL,
     /** Zero means no saved credential. The key itself stays outside observable settings. */
     val xaiKeyVersion: Long = 0,
+    /** Last custom ID per provider remains selectable after switching to a catalog model. */
+    val customModels: Map<RecognitionBackend, String> = emptyMap(),
+    /** Built-in reasoning models have distinct IDs. Unknown custom IDs never receive these controls. */
+    val chatEfforts: Map<String, ReasoningEffort> = emptyMap(),
     val coachVoice: CoachVoiceSettings = CoachVoiceSettings(),
 
     /** LiteRT-LM KV-cache budget. Discrete options exposed in Settings: 1024 / 1536 / 2048 / 3072 / 4096. */
@@ -253,6 +259,8 @@ data class UserSettings(
 ) {
     // Never include keys, prompts, identifiers or health settings in diagnostic output.
     override fun toString(): String = "UserSettings(redacted)"
+
+    val chatReasoningEffort: ReasoningEffort get() = chatEfforts[activeChatModel.id] ?: ReasoningEffort.Low
 
     val xaiKeyConfigured: Boolean get() = xaiKeyVersion > 0
     internal val activeXaiKeyVersion: Long get() = if (recognitionBackend == RecognitionBackend.XAI) xaiKeyVersion else 0

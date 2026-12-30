@@ -185,13 +185,29 @@ internal class GeminiThinkingConfig(
 )
 
 /** Shared by streaming chat, its non-streaming fallback and all five JSON photo requests. */
-internal fun geminiGenerationConfig(modelId: String, photoTokenLimit: Int? = null): GeminiGenConfig {
+internal fun geminiGenerationConfig(
+    modelId: String,
+    photoTokenLimit: Int? = null,
+    chatEffort: ReasoningEffort? = null,
+): GeminiGenConfig {
+    if (chatEffort != null && photoTokenLimit == null && supportsReasoning(RecognitionBackend.Cloud, modelId)) {
+        // Carbon and Gemini 3 top out at HIGH. Give Extra High more room without sending an
+        // invalid enum or combining thinkingLevel with the legacy thinkingBudget field.
+        val level = if (chatEffort == ReasoningEffort.ExtraHigh && !supportsExtraHigh(RecognitionBackend.Cloud, modelId)) {
+            ReasoningEffort.High
+        } else chatEffort
+        return GeminiGenConfig(
+            maxOutputTokens = chatEffort.tokenLimit,
+            thinkingConfig = GeminiThinkingConfig(thinkingLevel = level.wireValue.uppercase()),
+        )
+    }
     val id = modelId.lowercase()
     val usesLevels = id == GeminiCloudRecognizer.DEFAULT_MODEL || id.startsWith("gemini-4-") ||
         id.startsWith("gemini-3.") || id.startsWith("gemini-3-")
-    // GenerateContent accepts one thinking control per request. Leave Lite and unknown models
-    // on their server defaults. Legacy Pro cannot use the zero budget supported by Flash.
+    // Keep the old OCR and Coach defaults. A custom chat ID that happens to share a prefix
+    // with Gemini 3 or 4 may reject thinkingLevel. Legacy Pro cannot use Flash's zero budget.
     val thinking = when {
+        chatEffort != null && photoTokenLimit == null && usesLevels -> null
         "-lite" in id -> null
         id == GeminiCloudRecognizer.DEFAULT_MODEL -> GeminiThinkingConfig(thinkingLevel = "MINIMAL")
         usesLevels -> GeminiThinkingConfig(thinkingLevel = "LOW")

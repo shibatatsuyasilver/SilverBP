@@ -104,6 +104,44 @@ class NativeCloudClientTest {
         """{"stop_reason":"end_turn","content":[{"type":"text","text":${JSONObject.quote(text)}}]}"""
     }
 
+    @Test fun assistantEffortIsEncodedForEveryNativePresetAndNeverAppliedToOcr() = runBlocking {
+        for (provider in providers) {
+            val ids = if (provider == OpenAI) NativeCloudClient.OPENAI_MODELS else NativeCloudClient.ANTHROPIC_MODELS
+            val fixture = Fixture().apply { body = answer(provider, "ok") }
+            fun JSONObject.effort() = if (provider == OpenAI) getString("reasoning_effort")
+                else getJSONObject("output_config").getString("effort")
+            for (id in ids) {
+                assertTrue(supportsReasoning(provider, id))
+                assertTrue(supportsExtraHigh(provider, id))
+                val config = if (provider == OpenAI) settings.copy(openAiModel = id)
+                    else settings.copy(recognitionBackend = provider, anthropicModel = id)
+                val client = NativeCloudClient(config, fixture.http)
+                var previousLimit = 0
+                for ((effort, expected) in ReasoningEffort.entries.zip(listOf("low", "medium", "high", "xhigh"))) {
+                    assertEquals("ok", client.chatRecognizer(effort).chat(listOf(user)).single())
+                    val body = fixture.sent.last().payload()
+                    assertEquals(expected, body.effort())
+                    val limit = body.getInt(if (provider == OpenAI) "max_completion_tokens" else "max_tokens")
+                    assertTrue(limit > previousLimit)
+                    previousLimit = limit
+                    assertFalse(body.has("thinking") || body.has("reasoning"))
+                }
+                client.analyzeJpeg(jpeg, "photo")
+                assertEquals("low", fixture.sent.last().payload().effort())
+            }
+        }
+    }
+
+    @Test fun unknownModelsAndTextOnlyGrokNeverReceiveAssistantOptions() {
+        for ((provider, id) in listOf(OpenAI to "custom", Anthropic to "custom", XAI to XaiConfig.TEXT_MODEL)) {
+            assertFalse(supportsReasoning(provider, id))
+            val original = nativeRequestBody(provider, id, "", listOf(user), null)
+            assertEquals(original, nativeRequestBody(provider, id, "", listOf(user), null, ReasoningEffort.ExtraHigh))
+        }
+        for (variant in ModelCatalog.variants) assertFalse(supportsReasoning(RecognitionBackend.Local, variant.id))
+        assertFalse(supportsReasoning(RecognitionBackend.AICore, "nano"))
+    }
+
     @Test
     fun xaiUsesOnlyItsOwnKeyAndTextModelForReviewedMessages() = runBlocking {
         val fixture = Fixture().apply { body = answer(XAI, "ok") }

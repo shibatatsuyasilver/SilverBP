@@ -102,6 +102,7 @@ fun AdvancedSettingsScreen(
     onClose: () -> Unit = {},
     vm: SettingsViewModel = viewModel(),
     browseXai: Boolean = false,
+    browseProvider: RecognitionBackend? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -202,6 +203,7 @@ fun AdvancedSettingsScreen(
         ) {
             ProviderSettings(
                 browseXai = browseXai,
+                browseProvider = browseProvider,
                 settings = state,
                 localDownloaded = localDownloaded,
                 onActivate = vm::setRecognitionBackend,

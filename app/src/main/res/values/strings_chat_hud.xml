@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hud_title">AI Assistant</string>
+    <string name="hud_copy">Copy reply</string>
+    <string name="hud_safety">For health information only. This is not a diagnosis.</string>
+    <string name="hud_prompt">Ask about blood pressure, exercise or food…</string>
+    <string name="hud_plan">Plan tomorrow’s workout</string>
+    <string name="hud_trend">7-day BP trend</string>
+    <string name="hud_access">Access %1$d/%2$d · %3$s</string>
+    <string name="hud_byok">BYOK</string>
+    <string name="hud_today">Today %1$s</string>
+    <string name="hud_switch">Switch model</string>
+    <string name="hud_dismiss">Close model picker</string>
+    <string name="hud_models">Models</string>
+    <string name="hud_instant">Instant switch</string>
+    <string name="hud_refresh">Refresh model list</string>
+    <string name="hud_manage">Manage AI providers</string>
+    <string name="hud_status">BYOK · Health categories enabled %1$d/%2$d</string>
+    <string name="hud_gemini">GOOGLE GEMINI</string>
+    <string name="hud_openai">OPENAI</string>
+    <string name="hud_anthropic">ANTHROPIC</string>
+    <string name="hud_xai">XAI GROK</string>
+    <string name="hud_local">LOCAL GEMMA</string>
+    <string name="hud_new">New</string>
+    <string name="hud_locked">No saved key</string>
+    <string name="hud_settings">Go to settings</string>
+    <string name="hud_photo_only">Photo recognition only</string>
+    <string name="hud_text">Text only</string>
+    <string name="hud_custom">Custom</string>
+    <string name="hud_info">About %1$s</string>
+    <string name="hud_info_gemini">Uses your Gemini API key for messages and optional photos. Confirm the paid tier before sending.</string>
+    <string name="hud_info_openai">Uses OpenAI Chat Completions for messages and optional photos. You can adjust reasoning for each model.</string>
+    <string name="hud_info_anthropic">Claude processes messages and optional photos. Reasoning and the visible reply share the output limit.</string>
+    <string name="hud_info_xai">Grok in Chat accepts text only, including any approved health summary. Photos and audio are not sent to xAI here.</string>
+    <string name="hud_info_local">Runs on your device without a cloud API key. Download the model in AI providers before using it.</string>
+    <string name="hud_info_custom">Your saved model ID. Photo support depends on the model. The assistant uses its default reasoning settings.</string>
+    <string name="hud_effort">Reasoning effort</string>
+    <string name="hud_choose_effort">Reasoning effort for %1$s</string>
+    <string name="hud_low">Low</string>
+    <string name="hud_medium">Medium</string>
+    <string name="hud_high">High</string>
+    <string name="hud_extra">Extra High</string>
+    <string name="hud_low_detail">Fast answers for everyday questions</string>
+    <string name="hud_medium_detail">Balance speed and depth</string>
+    <string name="hud_high_detail">Explore blood pressure trends and training load in depth</string>
+    <string name="hud_extra_detail">For complex health and training plans. Costs may increase.</string>
+    <string name="hud_extra_limited">Uses High with a larger output limit. Costs may increase.</string>
+    <string name="hud_effort_note">Applies from the next reply. Your chat history is kept.</string>
+    <string name="hud_paid">Gemini paid tier confirmed</string>
+    <string name="hud_confirm">Confirm your Gemini paid tier</string>
+    <string-array name="hud_english_levels" translatable="false"><item>Low</item><item>Medium</item><item>High</item><item>Extra High</item></string-array>
+</resources>

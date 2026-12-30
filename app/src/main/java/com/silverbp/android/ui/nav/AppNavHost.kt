@@ -55,6 +55,7 @@ import com.silverbp.android.core.search.ReadingType
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.exercise.RunState
 import com.silverbp.android.legal.CURRENT_PRIVACY_POLICY_VERSION
+import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.ui.achievements.MedalsScreen
 import com.silverbp.android.ui.backup.BackupScreen
 import com.silverbp.android.ui.backup.BackupViewModel
@@ -701,9 +702,13 @@ fun AppNavHost() {
                 browseXai = true,
             )
         }
-        composable(Routes.SETTINGS_ADVANCED) {
+        composable(
+            "${Routes.SETTINGS_ADVANCED}?provider={provider}",
+            arguments = listOf(navArgument("provider") { type = NavType.StringType; nullable = true }),
+        ) { entry ->
             com.silverbp.android.ui.settings.AdvancedSettingsScreen(
                 onClose = { rootNav.popBackStack() },
+                browseProvider = entry.arguments?.getString("provider")?.let(RecognitionBackend::fromRaw),
             )
         }
         composable(Routes.BACKUP) { entry ->
@@ -747,7 +752,14 @@ fun AppNavHost() {
             com.silverbp.android.ui.premium.PremiumScreen(onClose = { rootNav.popBackStack() })
         }
         composable(Routes.CHAT) {
-            ChatScreen(onBack = { rootNav.popBackStack() })
+            ChatScreen(
+                onBack = { rootNav.popBackStack() },
+                onProviders = { provider ->
+                    val route = provider?.let { "${Routes.SETTINGS_ADVANCED}?provider=${it.raw}" }
+                        ?: Routes.SETTINGS_ADVANCED
+                    rootNav.navigate(route) { launchSingleTop = true }
+                },
+            )
         }
         composable(Routes.NUTRITION_CONFIRM_NEW) {
             NutritionConfirmScreen(
