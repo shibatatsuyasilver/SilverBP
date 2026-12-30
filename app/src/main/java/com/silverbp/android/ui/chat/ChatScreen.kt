@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MonitorWeight
@@ -56,6 +57,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -101,6 +103,7 @@ import kotlinx.coroutines.launch
 fun ChatScreen(
     onBack: () -> Unit,
     onProviders: (RecognitionBackend?) -> Unit,
+    onVoiceCoach: (() -> Unit)?,
     vm: ChatViewModel = viewModel(),
 ) {
     val state by vm.ui.collectAsStateWithLifecycle()
@@ -288,7 +291,7 @@ fun ChatScreen(
             }
             ChatInputBar(
                 state, expanded, onInputChange = vm::editDraft, onClearImage = vm::clearStagedImage,
-                onAttach = { showAttachSheet = true }, onGallery = openGallery,
+                onAttach = { showAttachSheet = true }, onGallery = openGallery, onVoiceCoach = onVoiceCoach,
                 onToggle = {
                     focus.clearFocus()
                     if (!expanded) vm.refreshModels()
@@ -519,14 +522,15 @@ private fun ChatInputBar(
     onClearImage: () -> Unit,
     onAttach: () -> Unit,
     onGallery: () -> Unit,
+    onVoiceCoach: (() -> Unit)?,
     onToggle: () -> Unit,
     onSend: () -> Unit,
     onCancel: () -> Unit,
 ) {
     val colors = hudColors()
     Column(
-        Modifier.widthIn(max = 620.dp).fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)
-            .hudPanel(colors, HudPanel.Composer).padding(horizontal = 10.dp, vertical = 10.dp),
+        Modifier.widthIn(max = 620.dp).fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
+            .hudPanel(colors, HudPanel.Composer).padding(horizontal = 8.dp, vertical = 10.dp),
     ) {
         if (!expanded) state.stagedImagePath?.let { path ->
             StagedImageStrip(path, onClearImage)
@@ -549,18 +553,31 @@ private fun ChatInputBar(
         )
         Spacer(Modifier.height(6.dp))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val wide = maxWidth >= 350.dp && LocalDensity.current.fontScale <= 1.1f
+            // The attachment menu always offers gallery. Keep at least 180dp for the model pill.
+            val controlsWidth = if (onVoiceCoach != null) 144.dp else 96.dp
+            val showGallery = maxWidth - controlsWidth >= 180.dp + 48.dp && LocalDensity.current.fontScale <= 1.1f
+            val pillWidth = maxWidth - controlsWidth - (if (showGallery) 48.dp else 0.dp)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 ModelPill(
                     state.models?.active, expanded,
                     enabled = state.models != null && !state.isGenerating && !state.switchingModel && !state.savingPolicy,
+                    compact = pillWidth < 200.dp,
                     onToggle = onToggle, modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onAttach, enabled = !expanded, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Filled.AttachFile, stringResource(R.string.a11y_attach), Modifier.rotate(35f), colors.ice)
                 }
-                if (wide) IconButton(onClick = onGallery, enabled = !expanded, modifier = Modifier.size(48.dp)) {
+                if (showGallery) IconButton(onClick = onGallery, enabled = !expanded, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Outlined.Image, stringResource(R.string.chat_attach_gallery), tint = colors.ice)
+                }
+                if (onVoiceCoach != null) {
+                    IconButton(
+                        onClick = onVoiceCoach, enabled = !expanded, shape = RectangleShape,
+                        modifier = Modifier.size(48.dp).alpha(if (expanded) .63f else 1f),
+                    ) {
+                        Icon(Icons.Filled.GraphicEq, stringResource(R.string.voice_coach),
+                            Modifier.size(42.dp).hudPanel(colors, HudPanel.Voice).padding(7.dp), colors.amber)
+                    }
                 }
                 val cancel = state.isGenerating
                 val enabled = !expanded && (cancel || (state.models != null && state.canSend(state.draft)))

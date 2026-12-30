@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -61,6 +62,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.withResumed
+import com.silverbp.android.R
 import com.silverbp.android.chat.HealthCategory
 import com.silverbp.android.coach.voice.VoiceError
 import com.silverbp.android.coach.voice.VoiceOptions
@@ -68,7 +70,6 @@ import com.silverbp.android.coach.voice.VoicePhase
 import com.silverbp.android.coach.voice.VoiceReview
 import com.silverbp.android.coach.voice.VoiceSessionController
 import com.silverbp.android.coach.voice.VoiceState
-import com.silverbp.android.coach.voice.observeVoiceOwner
 import com.silverbp.android.di.ServiceLocator
 import com.silverbp.android.recognition.XaiConfig
 import com.silverbp.android.settings.VoiceMode
@@ -76,42 +77,26 @@ import com.silverbp.android.ui.components.ExpressivePrimaryButton
 import com.silverbp.android.ui.components.StandardCard
 import com.silverbp.android.ui.member.MemberSwitcherChip
 import java.util.Locale
-import kotlinx.coroutines.flow.combine
 import kotlin.math.roundToInt
-
-private enum class Entry { OtherMember, NoKey, General, Ready }
 
 @Composable
 internal fun CoachVoiceEntry(onVoice: () -> Unit, onSettings: () -> Unit, onMembers: () -> Unit) {
-    val entry by remember {
-        combine(observeVoiceOwner(), ServiceLocator.userSettings.flow) { owner, settings ->
-            when {
-                !settings.enableCoach -> null
-                owner == null -> Entry.OtherMember
-                !settings.coachVoiceEligible -> Entry.NoKey
-                settings.coachHealthPolicy.enabledCategories.none {
-                    it == HealthCategory.Exercise || it == HealthCategory.BloodPressure
-                } -> Entry.General
-                else -> Entry.Ready
-            }
-        }
-    }.collectAsStateWithLifecycle(initialValue = null)
-    val mode = entry ?: return
+    val entry = rememberCoachVoiceEntry(onVoice, onSettings) ?: return
     StandardCard(title = "Grok Voice · AI 語音教練") {
-        if (mode == Entry.OtherMember) {
+        if (entry.mode == VoiceEntryMode.OtherMember) {
             Text("語音教練僅供本人使用，請切換至本人。")
             val selected by ServiceLocator.currentMemberStore.storedId.collectAsStateWithLifecycle(initialValue = null)
             MemberSwitcherChip(selected.orEmpty(), onMembers)
         } else {
-            Text(when (mode) {
-                Entry.NoKey -> "即時語音需要您自己的 xAI API 金鑰"
-                Entry.General -> "可進行一般對話，尚未允許附加健康摘要"
+            Text(when (entry.mode) {
+                VoiceEntryMode.NoKey -> "即時語音需要您自己的 xAI API 金鑰"
+                VoiceEntryMode.General -> "可進行一般對話，尚未允許附加健康摘要"
                 else -> "和 AI 教練聊聊最近的運動與血壓"
             })
             Text("台灣國語 · 每分鐘約 US$0.08", style = MaterialTheme.typography.bodyMedium)
             ExpressivePrimaryButton(
-                text = if (mode == Entry.NoKey) "設定 xAI 金鑰" else "開始語音對話",
-                onClick = if (mode == Entry.NoKey) onSettings else onVoice,
+                text = if (entry.mode == VoiceEntryMode.NoKey) "設定 xAI 金鑰" else "開始語音對話",
+                onClick = entry.onClick,
                 icon = Icons.Filled.GraphicEq,
                 fillWidth = true,
             )
@@ -299,7 +284,7 @@ private fun EndScreen(state: VoiceState, close: () -> Unit, settings: () -> Unit
             VoiceError.Emergency, VoiceError.Owner -> Unit
             else -> Button(onClick = retry) { Text("重新檢閱並開始") }
         }
-        OutlinedButton(onClick = close) { Text("返回教練", color = Color.White) }
+        OutlinedButton(onClick = close) { Text(stringResource(R.string.a11y_back), color = Color.White) }
     }
 }
 

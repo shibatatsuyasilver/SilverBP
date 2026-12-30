@@ -78,6 +78,7 @@ import com.silverbp.android.ui.coach.CoachWeeklyReportScreen
 import com.silverbp.android.ui.coach.MedicationEditScreen
 import com.silverbp.android.ui.coach.MedicationManageScreen
 import com.silverbp.android.ui.coach.MedicationTimelineScreen
+import com.silverbp.android.ui.coach.rememberCoachVoiceEntry
 import com.silverbp.android.ui.confirm.ConfirmGlucoseScreen
 import com.silverbp.android.ui.confirm.ConfirmReadingScreen
 import com.silverbp.android.ui.confirm.ConfirmReadingViewModel
@@ -142,6 +143,9 @@ private fun NavHostController.finishMeasurement() {
 private fun NavHostController.openTraining(route: String) {
     if (previousBackStackEntry?.destination?.route == route) popBackStack() else navigate(route)
 }
+
+private fun NavHostController.openCoachVoice() = navigate(Routes.COACH_VOICE) { launchSingleTop = true }
+private fun NavHostController.openXaiSettings() = navigate(Routes.SETTINGS_XAI) { launchSingleTop = true }
 
 private const val WORKOUT_BP_RESULT = "workoutBpReadingId"
 
@@ -752,8 +756,10 @@ fun AppNavHost() {
             com.silverbp.android.ui.premium.PremiumScreen(onClose = { rootNav.popBackStack() })
         }
         composable(Routes.CHAT) {
+            val voice = rememberCoachVoiceEntry(rootNav::openCoachVoice, rootNav::openXaiSettings)
             ChatScreen(
                 onBack = { rootNav.popBackStack() },
+                onVoiceCoach = voice?.onClick,
                 onProviders = { provider ->
                     val route = provider?.let { "${Routes.SETTINGS_ADVANCED}?provider=${it.raw}" }
                         ?: Routes.SETTINGS_ADVANCED
@@ -1052,8 +1058,8 @@ private fun NavGraphBuilder.tabsGraph(rootNav: NavHostController, tabsNav: NavHo
     }
     composable(TabDestination.Coach.route) {
         CoachScreen(
-            onVoice = { rootNav.navigate(Routes.COACH_VOICE) { launchSingleTop = true } },
-            onXaiSettings = { rootNav.navigate(Routes.SETTINGS_XAI) },
+            onVoice = rootNav::openCoachVoice,
+            onXaiSettings = rootNav::openXaiSettings,
             onMembers = { rootNav.navigate(Routes.MEMBER_MANAGE) },
             onTraining = { rootNav.navigate(Routes.TRAINING_ANALYSIS) },
             onOpenSchedule = { rootNav.navigate(Routes.TRAINING_SCHEDULE) },

@@ -142,8 +142,7 @@ object Routes {
     const val CHAT = "chat"
 
     // Coach sub-routes hosted by the root NavHost (hide bottom bar while active).
-    // Entry points are inside the Coach tab; later iterations may also link from
-    // notifications via deep links.
+    // Voice also has a shortcut in the assistant composer.
     const val COACH_VOICE = "coach/voice"
     const val SETTINGS_XAI = "settings/advanced/xai"
     const val COACH_WEEKLY_REPORT = "coach/weekly-report"

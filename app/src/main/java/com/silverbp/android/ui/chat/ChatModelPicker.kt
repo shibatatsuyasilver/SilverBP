@@ -148,6 +148,7 @@ internal fun ModelPill(
     option: ChatModelOption?,
     expanded: Boolean,
     enabled: Boolean,
+    compact: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -157,12 +158,13 @@ internal fun ModelPill(
         modifier.hudPanel(colors, if (expanded) HudPanel.PillOpen else HudPanel.Pill)
             .clip(RoundedCornerShape(11.dp))
             .clickable(enabled = enabled, role = Role.DropdownList, onClickLabel = action, onClick = onToggle)
-            .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+            .heightIn(min = 48.dp).padding(horizontal = if (compact) 6.dp else 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp),
     ) {
         if (option != null) {
             Box {
-                option.Mark(Modifier.size(22.dp))
+                option.Mark(Modifier.size(if (compact) 18.dp else 22.dp))
                 Spacer(Modifier.size(6.dp).align(Alignment.BottomStart)
                     .background(if (option.available) colors.success else colors.amber, CircleShape))
             }
@@ -178,7 +180,8 @@ internal fun ModelPill(
             )
             if (option != null && option.available && !option.custom) OptionTag(option)
         }
-        Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(19.dp).rotate(if (expanded) 180f else 0f), colors.ice)
+        Icon(Icons.Filled.KeyboardArrowDown, null,
+            Modifier.size(if (compact) 16.dp else 19.dp).rotate(if (expanded) 180f else 0f), colors.ice)
     }
 }
 

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="hud_title">AI Assistant</string>
+    <string name="voice_coach">Voice coach</string>
+    <string name="voice_coach_self_only">Switch to your own profile to use Voice coach.</string>
     <string name="hud_copy">Copy reply</string>
     <string name="hud_safety">For health information only. This is not a diagnosis.</string>
     <string name="hud_prompt">Ask about blood pressure, exercise or food…</string>

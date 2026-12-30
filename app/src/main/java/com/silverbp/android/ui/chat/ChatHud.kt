@@ -57,7 +57,7 @@ private val Day = HudColors(
 internal fun hudColors() = if (MaterialTheme.colorScheme.background.luminance() < .5f) Night else Day
 
 internal enum class HudPanel {
-    Navbar, Question, Reply, Composer, Pill, PillOpen, Directory, Effort, Selected, Shortcut, Send,
+    Navbar, Question, Reply, Composer, Pill, PillOpen, Directory, Effort, Selected, Shortcut, Voice, Send,
 }
 
 /** Record only the artwork. Text, selection and streaming updates never become part of the layer. */
@@ -229,7 +229,19 @@ internal fun Modifier.hudPanel(colors: HudColors, panel: HudPanel) = artwork { w
         else -> 12f
     }.let { CornerRadius(it) }
     val corner = if (panel == HudPanel.Question) CornerRadius(5f) else radius
-    val outline = Path().apply { addRoundRect(RoundRect(0f, 0f, w, h, radius, corner, radius, radius)) }
+    val outline = Path().apply {
+        if (panel == HudPanel.Voice) {
+            moveTo(0f, 0f)
+            lineTo(w - 9f, 0f)
+            lineTo(w, 9f)
+            lineTo(w, h)
+            lineTo(9f, h)
+            lineTo(0f, h - 9f)
+            close()
+        } else {
+            addRoundRect(RoundRect(0f, 0f, w, h, radius, corner, radius, radius))
+        }
+    }
     fun tones(start: Long, end: Long, dayStart: Long = 0xf5ffffff, dayEnd: Long = 0xf9edf6ff) =
         if (dark) listOf(Color(start), Color(end)) else listOf(Color(dayStart), Color(dayEnd))
     val fill = when (panel) {
@@ -241,12 +253,12 @@ internal fun Modifier.hudPanel(colors: HudColors, panel: HudPanel) = artwork { w
         HudPanel.PillOpen -> tones(0xff164466, 0xff102740, 0xffc5def1, 0xffeefaff)
         HudPanel.Directory -> tones(0xfa0f1d33, 0xfa081123)
         HudPanel.Effort -> tones(0xfa132640, 0xfd0b162a)
-        HudPanel.Selected -> tones(0xff433124, 0xff292528, 0xffffe4bc, 0xfffff7e9)
+        HudPanel.Selected, HudPanel.Voice -> tones(0xff433124, 0xff292528, 0xffffe4bc, 0xfffff7e9)
         HudPanel.Shortcut -> tones(0xd9112943, 0xee0b192f)
         HudPanel.Send -> tones(0xffbceeff, 0xff38bdf8, 0xff005172, 0xff00344b)
     }
     val edge = when (panel) {
-        HudPanel.Selected -> colors.amber.copy(.64f)
+        HudPanel.Selected, HudPanel.Voice -> colors.amber.copy(.64f)
         HudPanel.Effort, HudPanel.Directory, HudPanel.Pill -> colors.cyan.copy(.61f)
         HudPanel.PillOpen, HudPanel.Send -> colors.cyan
         HudPanel.Navbar -> colors.rule
@@ -265,6 +277,17 @@ internal fun Modifier.hudPanel(colors: HudColors, panel: HudPanel) = artwork { w
         }
     }
     drawPath(outline, edge, style = Stroke(if (panel == HudPanel.PillOpen) 1.4f else 1f))
+    if (panel == HudPanel.Voice) {
+        val brackets = Path().apply {
+            moveTo(1f, 11f)
+            lineTo(1f, 1f)
+            lineTo(11f, 1f)
+            moveTo(w - 11f, h - 1f)
+            lineTo(w - 1f, h - 1f)
+            lineTo(w - 1f, h - 11f)
+        }
+        drawPath(brackets, colors.amber, style = Stroke(2f))
+    }
     if (framed) drawFrame(colors, panel, w, h)
     if (panel == HudPanel.Question) {
         val light = Brush.horizontalGradient(listOf(colors.ice.copy(0f), colors.ice), w - 86f, w - 12f)

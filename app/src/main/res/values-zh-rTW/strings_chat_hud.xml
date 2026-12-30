@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="hud_title">AI 助理</string>
+    <string name="voice_coach">語音教練</string>
+    <string name="voice_coach_self_only">語音教練僅供本人使用，請切換至本人。</string>
     <string name="hud_copy">複製回覆</string>
     <string name="hud_safety">僅供健康參考，非醫療診斷</string>
     <string name="hud_prompt">詢問血壓趨勢、運動或飲食建議⋯</string>
