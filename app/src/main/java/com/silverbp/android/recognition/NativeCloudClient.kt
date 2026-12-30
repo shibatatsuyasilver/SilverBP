@@ -63,7 +63,7 @@ internal class NativeCloudClient(
             } catch (_: Exception) {
                 throw SerializationException("Cannot attach image")
             }
-            emit(transport.complete(apiKey, model, chat.system, chat.turns, jpeg, effort))
+            transport.streamWithFallback(this, { apiKey }, model, chat, jpeg, effort)
         }.flowOn(Dispatchers.IO)
     }
 

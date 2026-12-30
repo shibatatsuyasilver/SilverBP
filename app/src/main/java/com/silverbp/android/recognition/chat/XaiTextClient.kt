@@ -28,6 +28,6 @@ internal class XaiTextClient(
         require(messages.none { it.imagePath != null }) { "xAI only accepts text" }
         val chat = NativeChatTurns(messages)
         // A deleted or replaced key yields an empty value and the transport rejects the request.
-        emit(transport.complete(readKey(keyVersion), XaiConfig.TEXT_MODEL, chat.system, chat.turns))
+        transport.streamWithFallback(this, { readKey(keyVersion) }, XaiConfig.TEXT_MODEL, chat)
     }.flowOn(Dispatchers.IO)
 }

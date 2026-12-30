@@ -27,6 +27,13 @@ class ResponseLimitsTest {
         assertThrows(IOException::class.java) { source.readLimitedLine(remaining) }
     }
 
+    @Test fun `unterminated final SSE line is opt-in and still bounded in bytes`() {
+        val source = Buffer().writeUtf8("病歷")
+        assertThrows(IOException::class.java) { source.readLimitedLine(6) }
+        assertThrows(IOException::class.java) { source.readLimitedLine(5, allowUnterminated = true) }
+        assertEquals("病歷" to 6L, source.readLimitedLine(6, allowUnterminated = true))
+    }
+
     @Test fun `exact limit UTF8 response remains readable`() {
         "病歷".toResponseBody("application/json".toMediaType()).use {
             assertEquals("病歷", it.readLimitedText(6))

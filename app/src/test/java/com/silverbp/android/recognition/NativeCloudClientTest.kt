@@ -10,14 +10,19 @@ import com.silverbp.android.recognition.chat.ChatHttpException
 import com.silverbp.android.recognition.chat.XaiTextClient
 import com.silverbp.android.settings.UserSettings
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.single
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -49,7 +54,7 @@ class NativeCloudClientTest {
         user.copy(imagePath = "latest-image"),
     )
 
-    private class Fixture {
+    private class Fixture(val beforeRequest: Fixture.(Int) -> Unit = {}) {
         val sent = mutableListOf<Request>()
         var status = 200
         var body = ""
@@ -57,6 +62,7 @@ class NativeCloudClientTest {
 
         val http = OkHttpClient.Builder().addInterceptor { chain ->
             sent += chain.request()
+            beforeRequest(sent.size)
             failure?.let { throw it }
             Response.Builder()
                 .request(chain.request()).protocol(Protocol.HTTP_1_1)
@@ -67,6 +73,14 @@ class NativeCloudClientTest {
     }
 
     private fun Request.payload() = JSONObject(Buffer().also { body!!.writeTo(it) }.readUtf8())
+
+    private fun assertStreamingBody(original: JSONObject, streaming: JSONObject) {
+        assertFalse(original.has("stream"))
+        assertEquals(
+            Json.parseToJsonElement(original.put("stream", true).toString()),
+            Json.parseToJsonElement(streaming.toString()),
+        )
+    }
 
     @Test fun presetsUseProviderSpecificEffortOptionsWithoutChangingLegacyRequests() {
         fun payload(provider: RecognitionBackend, id: String) =
@@ -104,10 +118,27 @@ class NativeCloudClientTest {
         """{"stop_reason":"end_turn","content":[{"type":"text","text":${JSONObject.quote(text)}}]}"""
     }
 
+    private fun stream(provider: RecognitionBackend, vararg parts: String) = buildString {
+        fun event(data: String) { append("data: $data\n\n") }
+        if (provider == Anthropic) {
+            event("""{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"hidden"}}""")
+            for (text in parts) {
+                event("""{"type":"content_block_delta","delta":{"type":"text_delta","text":${JSONObject.quote(text)}}}""")
+            }
+            event("""{"type":"message_delta","delta":{"stop_reason":"end_turn"}}""")
+            event("""{"type":"message_stop"}""")
+        } else {
+            for (text in parts) event("""{"choices":[{"delta":{"content":${JSONObject.quote(text)}}}]}""")
+            event("""{"choices":[{"delta":{},"finish_reason":"stop"}]}""")
+            event("[DONE]")
+        }
+    }
+
     @Test fun assistantEffortIsEncodedForEveryNativePresetAndNeverAppliedToOcr() = runBlocking {
+        val chat = NativeChatTurns(history)
         for (provider in providers) {
             val ids = if (provider == OpenAI) NativeCloudClient.OPENAI_MODELS else NativeCloudClient.ANTHROPIC_MODELS
-            val fixture = Fixture().apply { body = answer(provider, "ok") }
+            val fixture = Fixture()
             fun JSONObject.effort() = if (provider == OpenAI) getString("reasoning_effort")
                 else getJSONObject("output_config").getString("effort")
             for (id in ids) {
@@ -115,20 +146,26 @@ class NativeCloudClientTest {
                 assertTrue(supportsExtraHigh(provider, id))
                 val config = if (provider == OpenAI) settings.copy(openAiModel = id)
                     else settings.copy(recognitionBackend = provider, anthropicModel = id)
-                val client = NativeCloudClient(config, fixture.http)
+                val client = NativeCloudClient(config, fixture.http) { jpeg }
+                fixture.body = stream(provider, "o", "k")
                 var previousLimit = 0
                 for ((effort, expected) in ReasoningEffort.entries.zip(listOf("low", "medium", "high", "xhigh"))) {
-                    assertEquals("ok", client.chatRecognizer(effort).chat(listOf(user)).single())
+                    assertEquals(listOf("o", "k"), client.chatRecognizer(effort).chat(history).toList())
                     val body = fixture.sent.last().payload()
+                    val original = JSONObject(nativeRequestBody(provider, id, chat.system, chat.turns, jpeg, effort))
+                    assertStreamingBody(original, body)
                     assertEquals(expected, body.effort())
                     val limit = body.getInt(if (provider == OpenAI) "max_completion_tokens" else "max_tokens")
                     assertTrue(limit > previousLimit)
                     previousLimit = limit
                     assertFalse(body.has("thinking") || body.has("reasoning"))
                 }
+                fixture.body = answer(provider, "ok")
                 client.analyzeJpeg(jpeg, "photo")
                 assertEquals("low", fixture.sent.last().payload().effort())
+                assertFalse(fixture.sent.last().payload().has("stream"))
             }
+            assertEquals(ids.size * (ReasoningEffort.entries.size + 1), fixture.sent.size)
         }
     }
 
@@ -144,7 +181,7 @@ class NativeCloudClientTest {
 
     @Test
     fun xaiUsesOnlyItsOwnKeyAndTextModelForReviewedMessages() = runBlocking {
-        val fixture = Fixture().apply { body = answer(XAI, "ok") }
+        val fixture = Fixture().apply { body = stream(XAI, "o", "k") }
         var lookups = 0
         val client = XaiTextClient(9, fixture.http) { version ->
             assertEquals(9L, version)
@@ -155,7 +192,7 @@ class NativeCloudClientTest {
         assertFalse(client.supportsImages())
         val response = client.chat(history.map { it.copy(imagePath = null) })
         assertEquals(0, lookups)
-        assertEquals("ok", response.single())
+        assertEquals(listOf("o", "k"), response.toList())
         assertEquals(1, lookups)
         val sent = fixture.sent.single()
         assertEquals("POST", sent.method)
@@ -169,7 +206,8 @@ class NativeCloudClientTest {
         val body = sent.payload()
         assertEquals("grok-4.7", body.getString("model"))
         assertEquals(4096, body.getInt("max_completion_tokens"))
-        assertEquals(setOf("model", "max_completion_tokens", "messages"), body.keys().asSequence().toSet())
+        assertTrue(body.getBoolean("stream"))
+        assertEquals(setOf("model", "max_completion_tokens", "messages", "stream"), body.keys().asSequence().toSet())
         val turns = body.getJSONArray("messages")
         assertEquals(4, turns.length())
         assertEquals("system", turns.getJSONObject(0).getString("role"))
@@ -215,21 +253,23 @@ class NativeCloudClientTest {
 
     @Test
     fun openAiUsesOnlyBearerAndEncodesLatestUserPhotoAsDataUrl() = runBlocking {
-        val fixture = Fixture().apply { body = answer(OpenAI, "answer") }
+        val fixture = Fixture().apply { body = stream(OpenAI, "ans", "wer") }
         val model = NativeCloudClient(settings.copy(openAiModel = "selected-openai"), fixture.http) {
             assertEquals("latest-image", it)
             jpeg
         }.chatRecognizer()
-        assertEquals("answer", model.chat(history).single())
+        assertEquals(listOf("ans", "wer"), model.chat(history).toList())
         val sent = fixture.sent.single()
         assertEquals("POST", sent.method)
         assertEquals("https://api.openai.com/v1/chat/completions", sent.url.toString())
+        assertTrue(sent.body!!.isOneShot())
         assertEquals("Bearer sk-proj-synthetic", sent.header("Authorization"))
         assertNull(sent.header("x-api-key"))
         assertNull(sent.header("x-goog-api-key"))
         assertNull(sent.header("anthropic-version"))
         assertEquals("application/json; charset=utf-8", sent.body!!.contentType().toString())
         val body = sent.payload()
+        assertTrue(body.getBoolean("stream"))
         assertEquals("selected-openai", body.getString("model"))
         assertFalse(body.has("reasoning_effort"))
         assertFalse(body.getBoolean("store"))
@@ -251,24 +291,23 @@ class NativeCloudClientTest {
 
     @Test
     fun anthropicUsesTopLevelSystemAndBase64AndOnlyReturnsTextBlocks() = runBlocking {
-        val fixture = Fixture().apply {
-            body = """{"stop_reason":"end_turn","content":[{"type":"thinking","thinking":"hidden"},
-                {"type":"text","text":"hel"},{"type":"text","text":"lo"}]}"""
-        }
+        val fixture = Fixture().apply { body = stream(Anthropic, "hel", "lo") }
         val config = settings.copy(recognitionBackend = Anthropic, anthropicModel = "selected-claude")
         val model = NativeCloudClient(config, fixture.http) {
             assertEquals("latest-image", it)
             jpeg
         }.chatRecognizer()
-        assertEquals("hello", model.chat(history).single())
+        assertEquals(listOf("hel", "lo"), model.chat(history).toList())
         val sent = fixture.sent.single()
         assertEquals("POST", sent.method)
         assertEquals("https://api.anthropic.com/v1/messages", sent.url.toString())
+        assertTrue(sent.body!!.isOneShot())
         assertNull(sent.header("Authorization"))
         assertNull(sent.header("x-goog-api-key"))
         assertEquals("sk-ant-synthetic", sent.header("x-api-key"))
         assertEquals("2023-06-01", sent.header("anthropic-version"))
         val body = sent.payload()
+        assertTrue(body.getBoolean("stream"))
         assertEquals("selected-claude", body.getString("model"))
         assertFalse(body.has("output_config"))
         assertTrue(body.getInt("max_tokens") > 0)
@@ -293,13 +332,14 @@ class NativeCloudClientTest {
     @Test
     fun textOnlyTurnsUseProviderDefaultsWithoutAttachingOtherSettings() = runBlocking {
         for (provider in providers) {
-            val fixture = Fixture().apply { body = answer(provider, "ok") }
+            val fixture = Fixture().apply { body = stream(provider, "o", "k") }
             val config = settings.copy(recognitionBackend = provider, openAiModel = "", anthropicModel = "")
             val model = NativeCloudClient(config, fixture.http).chatRecognizer()
             assertTrue(model.isReady())
             assertTrue(model.supportsImages())
-            assertEquals("ok", model.chat(listOf(user)).single())
+            assertEquals(listOf("o", "k"), model.chat(listOf(user)).toList())
             val body = fixture.sent.single().payload()
+            assertTrue(body.getBoolean("stream"))
             assertEquals(if (provider == OpenAI) "gpt-6.2-sol" else "claude-sonnet-5-6", body.getString("model"))
             assertFalse(body.has("system"))
             assertFalse(body.toString().contains(settings.systemPrompt))
@@ -318,6 +358,7 @@ class NativeCloudClientTest {
                 fixture.body = answer(provider, result)
                 val text = client.analyzeJpeg(jpeg, prompt)
                 val body = fixture.sent.last().payload()
+                assertFalse(body.has("stream"))
                 val turns = body.getJSONArray("messages")
                 val system = if (provider == OpenAI) turns.getJSONObject(0).getString("content") else body.getString("system")
                 assertEquals(prompt, system)
@@ -430,6 +471,78 @@ class NativeCloudClientTest {
     }
 
     @Test
+    fun onlyUnsupportedStreamingOrEarlyIoRetriesOnceWithTheSameReviewedTurn() = runBlocking {
+        for (provider in providers + XAI) {
+            for (code in listOf(400, 404, 405, 501, null)) {
+                val fixture = Fixture { attempt ->
+                    status = if (attempt == 1) code ?: throw IOException("private") else 200
+                    body = answer(provider, "complete answer")
+                }
+                val model = if (provider == XAI) XaiTextClient(9, fixture.http) { "xai-synthetic" } else {
+                    NativeCloudClient(settings.copy(recognitionBackend = provider), fixture.http) { jpeg }
+                        .chatRecognizer(ReasoningEffort.High)
+                }
+                val messages = if (provider == XAI) history.map { it.copy(imagePath = null) } else history
+                assertEquals(listOf("complete answer"), model.chat(messages).toList())
+                assertEquals(2, fixture.sent.size)
+                val (stream, fallback) = fixture.sent
+                assertTrue(stream.body!!.isOneShot() && fallback.body!!.isOneShot())
+                assertEquals(stream.url, fallback.url)
+                assertEquals("text/event-stream", stream.header("Accept"))
+                assertNull(fallback.header("Accept"))
+                assertStreamingBody(fallback.payload(), stream.payload())
+            }
+        }
+    }
+
+    @Test
+    fun eofBeforeAnswerFallsBackOnceAndOnlyStreamingAddsACallTimeout() = runBlocking {
+        val timeouts = mutableListOf<Long>()
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            timeouts += chain.call().timeout().timeoutNanos()
+            val body = if (timeouts.size == 1) ": heartbeat\n\n" else answer(XAI, "complete")
+            Response.Builder()
+                .request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(body.toResponseBody()).build()
+        }.build()
+        val model = XaiTextClient(9, http) { "xai-synthetic" }
+        assertEquals(listOf("complete"), model.chat(listOf(user)).toList())
+        assertEquals(listOf(TimeUnit.MINUTES.toNanos(10), 0L), timeouts)
+    }
+
+    @Test
+    fun localAndCollectorFailuresAreNotRetriedAsTransportErrors() = runBlocking {
+        val broken = Fixture { throw IllegalStateException("private") }
+        val model = XaiTextClient(9, broken.http) { "xai-synthetic" }
+        val failure = runCatching { model.chat(listOf(user)).toList() }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertFalse(failure.toString().contains("private"))
+        assertEquals(1, broken.sent.size)
+
+        val fixture = Fixture().apply { body = stream(XAI, "first", "second") }
+        val client = XaiTextClient(9, fixture.http) { "xai-synthetic" }
+        val sentinel = IOException("collector failed")
+        // Collect on the producer's dispatcher so the failure propagates directly through emit.
+        withContext(Dispatchers.IO) {
+            val error = runCatching { client.chat(listOf(user)).collect { throw sentinel } }.exceptionOrNull()
+            assertSame(sentinel, error)
+        }
+        assertEquals(1, fixture.sent.size)
+    }
+
+    @Test
+    fun xaiDoesNotRetryWithARevokedKey() = runBlocking {
+        val fixture = Fixture().apply { status = 405 }
+        val model = XaiTextClient(9, fixture.http) { version ->
+            assertEquals(9L, version)
+            if (fixture.sent.isEmpty()) "xai-synthetic" else ""
+        }
+        val failure = runCatching { model.chat(listOf(user)).toList() }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertEquals(1, fixture.sent.size)
+    }
+
+    @Test
     fun networkFailuresAndOversizedBodiesAreSanitized() = runBlocking {
         for (provider in providers) {
             val fixture = Fixture().apply { body = "x".repeat(MAX_CLOUD_RESPONSE_BYTES.toInt() + 1) }
@@ -449,13 +562,17 @@ class NativeCloudClientTest {
             }
             val imageFailure = runCatching { client.analyzeJpeg(jpeg, "private") }.exceptionOrNull()
             assertEquals(BpExtractionError.NetworkError, imageFailure)
-            assertEquals(4, fixture.sent.size)
+            // Only chat gets a single non-streaming retry on an I/O failure before output.
+            assertEquals(
+                listOf(true, false, false, true, false, false),
+                fixture.sent.map { it.payload().has("stream") },
+            )
         }
     }
 
     @Test
     fun cancellationClosesBlockingCallsWithoutRetry() = runBlocking {
-        for (provider in providers) {
+        for (provider in providers + XAI) {
             val started = CompletableDeferred<Unit>()
             val count = AtomicInteger()
             val http = OkHttpClient.Builder().addInterceptor { chain ->
@@ -466,8 +583,9 @@ class NativeCloudClientTest {
                 check(chain.call().isCanceled())
                 throw IOException("private")
             }.build()
-            val client = NativeCloudClient(settings.copy(recognitionBackend = provider), http)
-            val job = launch { client.chatRecognizer().chat(listOf(user)).single() }
+            val model = if (provider == XAI) XaiTextClient(1, http) { "xai-synthetic" }
+                else NativeCloudClient(settings.copy(recognitionBackend = provider), http).chatRecognizer()
+            val job = launch { model.chat(listOf(user)).toList() }
             withTimeout(3000) {
                 started.await()
                 job.cancelAndJoin()

@@ -34,8 +34,10 @@ internal fun nativeRequestBody(
     turns: List<ChatMessage>,
     jpeg: ByteArray?,
     effort: ReasoningEffort = ReasoningEffort.Low,
+    stream: Boolean = false,
 ): String = buildJsonObject {
     put("model", model)
+    if (stream) put("stream", true)
     when (provider) {
         RecognitionBackend.OpenAI -> {
             put("store", false)
@@ -118,7 +120,7 @@ internal fun nativeResponseText(provider: RecognitionBackend, raw: String): Stri
             message.string("content")
         }
         RecognitionBackend.Anthropic -> {
-            require(response.string("stop_reason") in setOf("end_turn", "stop_sequence"))
+            requireAnthropicStop(response.string("stop_reason"))
             response.getValue("content").jsonArray.mapNotNull { part ->
                 val block = part.jsonObject
                 if (block.string("type") == "text") block.string("text") else null
@@ -132,5 +134,9 @@ internal fun nativeResponseText(provider: RecognitionBackend, raw: String): Stri
     throw SerializationException("Invalid cloud response")
 }
 
-private fun JsonObject.string(name: String): String =
+internal fun requireAnthropicStop(reason: String) {
+    require(reason == "end_turn" || reason == "stop_sequence")
+}
+
+internal fun JsonObject.string(name: String): String =
     getValue(name).jsonPrimitive.also { require(it.isString) }.content
