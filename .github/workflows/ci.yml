@@ -22,8 +22,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
 
+      # Only setup-gradle should cache Gradle User Home.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
