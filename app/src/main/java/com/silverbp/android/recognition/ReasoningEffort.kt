@@ -5,7 +5,10 @@ enum class ReasoningEffort(internal val wireValue: String, internal val tokenLim
     Low("low", 4096),
     Medium("medium", 8192),
     High("high", 16384),
-    ExtraHigh("xhigh", 32768),
+    ExtraHigh("xhigh", 32768);
+
+    internal fun normalizedFor(backend: RecognitionBackend, modelId: String): ReasoningEffort =
+        if (this == ExtraHigh && !supportsExtraHigh(backend, modelId)) High else this
 }
 
 /** Keep custom IDs on their existing defaults. A similar name is no guarantee of API support. */

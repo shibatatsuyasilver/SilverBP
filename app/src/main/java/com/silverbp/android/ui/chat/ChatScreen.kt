@@ -14,6 +14,12 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -59,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -185,6 +192,7 @@ fun ChatScreen(
     }
 
     var expanded by remember { mutableStateOf(false) }
+    var openGeneration by remember { mutableIntStateOf(0) }
     val colors = hudColors()
     val directory = state.models
     val active = directory?.active
@@ -270,31 +278,52 @@ fun ChatScreen(
                     }
                     ChatMessageList(state, onSuggestion = vm::editDraft, modifier = Modifier.weight(1f).fillMaxWidth())
                 }
-                SnackbarHost(snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
-                if (expanded && directory != null) {
-                    Box(Modifier.matchParentSize().background(colors.dim)
-                        .clickable(remember { MutableInteractionSource() }, indication = null,
-                            onClickLabel = stringResource(R.string.hud_dismiss)) { expanded = false })
-                    ChatModelPicker(
-                        directory, categoryCount,
-                        onSelect = { model, effort ->
-                            expanded = false
-                            if (vm.selectModel(model, effort) == ChatModelAction.OpenSettings) onProviders(model.backend)
-                        },
-                        onRefresh = vm::refreshModels,
-                        onManage = { expanded = false; onProviders(null) },
-                        onDismiss = { expanded = false },
-                        modifier = Modifier.align(Alignment.BottomCenter)
-                            .padding(horizontal = 10.dp, vertical = 10.dp),
-                    )
+                if (directory != null) {
+                    val reduce = reducePickerMotion()
+                    val origin = TransformOrigin(.24f, 1f)
+                    val appear = fadeIn(tween<Float>(125))
+                    val disappear = fadeOut(tween<Float>(155))
+                    androidx.compose.animation.AnimatedVisibility(expanded, Modifier.matchParentSize(), enter = appear, exit = disappear) {
+                        Box(Modifier.fillMaxSize().background(colors.dim)
+                            .clickable(remember { MutableInteractionSource() }, indication = null,
+                                onClickLabel = stringResource(R.string.hud_dismiss)) { expanded = false })
+                    }
+                    androidx.compose.animation.AnimatedVisibility(
+                        expanded, Modifier.align(Alignment.BottomCenter),
+                        enter = if (reduce) appear else appear + scaleIn(
+                            spring(dampingRatio = .76f, stiffness = 380f), initialScale = .13f, transformOrigin = origin,
+                        ),
+                        exit = if (reduce) disappear else disappear + scaleOut(
+                            tween(190), targetScale = .13f, transformOrigin = origin,
+                        ),
+                    ) {
+                        ChatModelPicker(
+                            directory, categoryCount,
+                            onSelect = { model, effort ->
+                                expanded = false
+                                if (vm.selectModel(model, effort) == ChatModelAction.OpenSettings) onProviders(model.backend)
+                            },
+                            onEffortChange = vm::setModelEffort,
+                            onRefresh = vm::refreshModels,
+                            onManage = { expanded = false; onProviders(null) },
+                            onDismiss = { expanded = false },
+                            openGeneration = openGeneration,
+                            effortSyncNonce = state.effortSyncNonce,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        )
+                    }
                 }
+                SnackbarHost(snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
             }
             ChatInputBar(
                 state, expanded, onInputChange = vm::editDraft, onClearImage = vm::clearStagedImage,
                 onAttach = { showAttachSheet = true }, onGallery = openGallery, onVoiceCoach = onVoiceCoach,
                 onToggle = {
                     focus.clearFocus()
-                    if (!expanded) vm.refreshModels()
+                    if (!expanded) {
+                        openGeneration++
+                        vm.refreshModels()
+                    }
                     expanded = !expanded
                 },
                 onSend = { vm.send(input) }, onCancel = vm::cancelGeneration,

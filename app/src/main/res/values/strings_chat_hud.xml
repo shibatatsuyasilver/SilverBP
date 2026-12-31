@@ -14,16 +14,14 @@
     <string name="hud_switch">Switch model</string>
     <string name="hud_dismiss">Close model picker</string>
     <string name="hud_models">Models</string>
-    <string name="hud_instant">Instant switch</string>
     <string name="hud_refresh">Refresh model list</string>
     <string name="hud_manage">Manage AI providers</string>
     <string name="hud_status">BYOK · Health categories enabled %1$d/%2$d</string>
-    <string name="hud_gemini">GOOGLE GEMINI</string>
-    <string name="hud_openai">OPENAI</string>
-    <string name="hud_anthropic">ANTHROPIC</string>
-    <string name="hud_xai">XAI GROK</string>
-    <string name="hud_local">LOCAL GEMMA</string>
-    <string name="hud_new">New</string>
+    <string name="hud_gemini">Gemini</string>
+    <string name="hud_openai">OpenAI</string>
+    <string name="hud_anthropic">Anthropic</string>
+    <string name="hud_xai">xAI</string>
+    <string name="hud_local">Local</string>
     <string name="hud_locked">No saved key</string>
     <string name="hud_settings">Go to settings</string>
     <string name="hud_photo_only">Photo recognition only</string>
@@ -46,9 +44,21 @@
     <string name="hud_medium_detail">Balance speed and depth</string>
     <string name="hud_high_detail">Explore blood pressure trends and training load in depth</string>
     <string name="hud_extra_detail">For complex health and training plans. Costs may increase.</string>
-    <string name="hud_extra_limited">Uses High with a larger output limit. Costs may increase.</string>
     <string name="hud_effort_note">Applies from the next reply. Your chat history is kept.</string>
     <string name="hud_paid">Gemini paid tier confirmed</string>
     <string name="hud_confirm">Confirm your Gemini paid tier</string>
-    <string-array name="hud_english_levels" translatable="false"><item>Low</item><item>Medium</item><item>High</item><item>Extra High</item></string-array>
+    <string name="hud_images">Images</string>
+    <string name="hud_xai_flagship">xAI flagship model</string>
+    <string name="hud_next_model">Next model</string>
+    <string name="hud_previous_model">Previous model</string>
+    <string name="hud_increase_effort">Increase effort</string>
+    <string name="hud_decrease_effort">Decrease effort</string>
+    <string name="hud_moon">Moon</string>
+    <string name="hud_planet">Planet</string>
+    <string name="hud_sun">Sun</string>
+    <string name="hud_galaxy">Galaxy</string>
+    <string name="hud_black_hole">Black hole</string>
+    <string name="hud_element_tile">Periodic table element</string>
+    <string name="hud_nebula">Nebula</string>
+    <string name="hud_body_description">%1$s, %2$s, %3$s, %4$s</string>
 </resources>

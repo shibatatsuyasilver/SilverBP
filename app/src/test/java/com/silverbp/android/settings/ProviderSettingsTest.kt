@@ -69,6 +69,30 @@ class ProviderSettingsTest {
         reviewBeforeSend = false,
     )
 
+    @Test fun effortOnlyEditPreservesActiveModelAndHealthGrants() = runTest {
+        val repo = repository()
+        repo.setCloudProvider(RecognitionBackend.OpenAI, "sk-test", select = true)
+        repo.setHealthContextPolicy(HealthContextScope.Chat, automatic, RecognitionBackend.OpenAI)
+        val before = repo.flow.first().activeChatModel
+        val preview = ChatModel(RecognitionBackend.Anthropic, "claude-opus-5-6")
+        repo.setChatEffort(preview, ReasoningEffort.ExtraHigh)
+        val reopened = repository().flow.first()
+        assertEquals(before, reopened.activeChatModel)
+        assertEquals(automatic, reopened.chatHealthPolicy)
+        assertEquals(ReasoningEffort.ExtraHigh, reopened.chatEfforts[preview.id])
+    }
+
+    @Test fun legacyCarbonExtraHighReadsAsHighForThePickerAndAssistant() = runTest {
+        val id = "gemini-4-carbon"
+        repository().setCloudProvider(RecognitionBackend.Cloud, "AIza-test", id, select = true)
+        store.edit { it[stringPreferencesKey("chat_effort_$id")] = "ExtraHigh" }
+
+        val saved = repository().flow.first()
+        assertEquals(ReasoningEffort.High, saved.chatEfforts[id])
+        assertEquals(ReasoningEffort.High, saved.chatModelDirectory(emptySet()).active.effort)
+        assertEquals(ReasoningEffort.High, saved.chatReasoningEffort)
+    }
+
     @Test fun pickerRemembersEffortPerModelAcrossProviderChangesAndReopening() = runTest {
         val repo = repository()
         repo.setCloudProvider(RecognitionBackend.OpenAI, "sk-test", select = true)
@@ -217,7 +241,39 @@ class ProviderSettingsTest {
         assertTrue(confirmed.chatHealthPolicy.reviewBeforeSend)
     }
 
-    @Test fun onlyMissingOrBlankModelChoicesUseTheNewDefaults() = runTest {
+    @Test fun retiredGeminiChoicesAndSavedCustomIdsMigrateToHeliumOnReadAndRestore() = runTest {
+        val cloud = RecognitionBackend.Cloud
+        val repo = repository()
+        repo.setCloudProvider(cloud, key = "AIza-test", select = true)
+        for (id in listOf("gemini-3.8-flash", "gemini-3.5-flash-lite")) {
+            store.edit {
+                it[stringPreferencesKey("gemini_model")] = id
+                it[stringPreferencesKey("custom_model_cloud")] = id
+                it[stringPreferencesKey("custom_model_openai")] = id
+            }
+            val saved = repository().flow.first()
+            assertEquals("gemini-helium", saved.geminiModel)
+            assertEquals("gemini-helium", saved.customModels[cloud])
+            assertEquals(id, saved.customModels[RecognitionBackend.OpenAI])
+            assertEquals(ChatModelAction.ConfirmGemini, saved.chatModelDirectory(emptySet()).active.action)
+            assertEquals(KvValue.T("gemini-helium"), repo.snapshotKv()["gemini_model"])
+            repo.applyKvSingle("gemini_model", KvValue.T(id))
+            assertEquals("gemini-helium", store.data.value[stringPreferencesKey("gemini_model")])
+        }
+    }
+
+    @Test fun switchingAwayFromRetiredGeminiDoesNotOverwriteAnExistingCustomModel() = runTest {
+        store.edit {
+            it[stringPreferencesKey("gemini_model")] = "gemini-3.8-flash"
+            it[stringPreferencesKey("custom_model_cloud")] = "private-model"
+        }
+        repository().setCloudProvider(RecognitionBackend.Cloud, modelId = "gemini-4-carbon")
+        val saved = repository().flow.first()
+        assertEquals("gemini-4-carbon", saved.geminiModel)
+        assertEquals("private-model", saved.customModels[RecognitionBackend.Cloud])
+    }
+
+    @Test fun missingOrBlankChoicesUseDefaultsWhileOtherLegacyModelsRemainUnchanged() = runTest {
         val keys = listOf("gemini_model", "openai_model", "anthropic_model").map { stringPreferencesKey(it) }
         suspend fun models() = repository().flow.first().let { listOf(it.geminiModel, it.openAiModel, it.anthropicModel) }
         val defaults = listOf("gemini-helium", "gpt-6.2-sol", "claude-sonnet-5-6")

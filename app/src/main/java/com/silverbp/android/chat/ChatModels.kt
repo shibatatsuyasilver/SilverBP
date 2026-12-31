@@ -47,6 +47,11 @@ internal val UserSettings.activeChatModel: ChatModel
         return ChatModel(recognitionBackend, effective)
     }
 
+internal fun UserSettings.chatEffortFor(model: ChatModel): ReasoningEffort? {
+    if (!supportsReasoning(model.backend, model.id)) return null
+    return chatEfforts[model.id]?.normalizedFor(model.backend, model.id) ?: ReasoningEffort.Low
+}
+
 enum class ChatModelAction { Select, ConfirmGemini, OpenSettings }
 
 data class ChatModelOption(
@@ -85,14 +90,14 @@ internal fun UserSettings.chatModelDirectory(downloaded: Set<String>): ChatModel
             backend == RecognitionBackend.Cloud && !geminiPaidConfirmed -> ChatModelAction.ConfirmGemini
             else -> ChatModelAction.Select
         }
-        val effort = if (supportsReasoning(backend, id)) chatEfforts[id] ?: ReasoningEffort.Low else null
-        return ChatModelOption(model, action, effort, custom)
+        return ChatModelOption(model, action, chatEffortFor(model), custom)
     }
 
     val groups = assistantProviders.associateWith { backend ->
         val catalog = backend.catalogIds()
         val extras = listOfNotNull(savedId(backend), customModels[backend])
             .filter { backend.isCloud && backend != RecognitionBackend.XAI && NativeCloudClient.isValidModelId(it) }
+            .map { if (backend == RecognitionBackend.Cloud) GeminiCloudRecognizer.migrateRetiredModel(it) else it }
         (catalog + extras).distinct().map { option(ChatModel(backend, it), it !in catalog) }
     }
     val selected = groups[active.backend]?.find { it.model == active }

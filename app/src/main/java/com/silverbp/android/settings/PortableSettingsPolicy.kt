@@ -6,6 +6,7 @@ import com.silverbp.android.coach.DayOfWeekMask
 import com.silverbp.android.core.GlucoseUnit
 import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.core.WeightUnit
+import com.silverbp.android.recognition.GeminiCloudRecognizer
 import com.silverbp.android.recognition.NativeCloudClient
 import com.silverbp.android.recognition.VisionBackendOverride
 import java.nio.ByteBuffer
@@ -78,7 +79,9 @@ internal object PortableSettingsPolicy {
         } else null
         is KvValue.T -> when {
             key !in strings -> null
-            key in cloudModels -> value.takeIf { NativeCloudClient.isValidModelId(it.value) }
+            key in cloudModels -> value.takeIf { NativeCloudClient.isValidModelId(it.value) }?.let {
+                if (key == "gemini_model") KvValue.T(GeminiCloudRecognizer.migrateRetiredModel(it.value)) else it
+            }
             // Restore the chosen categories, never permission to skip the destination review.
             key == CHAT_HEALTH_POLICY || key == COACH_HEALTH_POLICY ->
                 HealthContextPolicy.decode(value.value)?.let { KvValue.T(it.copy(reviewBeforeSend = true).encode()) }

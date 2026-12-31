@@ -19,7 +19,8 @@ object ChatRecognizerFactory {
 
     // Legacy Gemma cloud selections were OCR-only because they can expose reasoning in chat.
     internal fun geminiChatModel(saved: String): String =
-        if (saved.isBlank() || saved.startsWith("gemma-", ignoreCase = true)) DEFAULT_CHAT_MODEL else saved
+        if (saved.isBlank() || saved.startsWith("gemma-", ignoreCase = true)) DEFAULT_CHAT_MODEL
+        else GeminiCloudRecognizer.migrateRetiredModel(saved)
 
     suspend fun current(): ChatRecognizer = forAssistant(ServiceLocator.userSettings.flow.first())
 

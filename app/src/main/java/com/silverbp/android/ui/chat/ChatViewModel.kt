@@ -99,6 +99,7 @@ data class ChatUiState(
     val activeXaiKeyVersion: Long = 0,
     val models: ChatModelDirectory? = null,
     val switchingModel: Boolean = false,
+    val effortSyncNonce: Int = 0,
     val policy: HealthContextPolicy = HealthContextPolicy.defaults(HealthContextScope.Chat),
     val review: ChatReview? = null,
     val savingPolicy: Boolean = false,
@@ -146,6 +147,9 @@ class ChatViewModel(
         }
     },
     private val string: (Int) -> String = { ServiceLocator.context.getString(it) },
+    private val saveEffort: suspend (ChatModel, ReasoningEffort) -> Unit = { model, effort ->
+        ServiceLocator.userSettings.setChatEffort(model, effort)
+    },
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(ChatUiState())
@@ -159,6 +163,7 @@ class ChatViewModel(
     private val currentSessionId = MutableStateFlow<String?>(null)
 
     private var currentJob: Job? = null
+    private var pendingModelSave: Job? = null
     private val refresh = MutableStateFlow(0)
 
     /**
@@ -227,7 +232,9 @@ class ChatViewModel(
                         models = models, backend = backend, activeXaiKeyVersion = keyVersion, policy = policy,
                         review = it.review?.takeIf { request ->
                             request.backend == backend && request.defaults == policy &&
-                                keyVersion == it.activeXaiKeyVersion && models.active == it.models?.active
+                                keyVersion == it.activeXaiKeyVersion &&
+                                models.active.model == it.models?.active?.model &&
+                                models.active.action == it.models.active.action
                         },
                     )
                 }
@@ -236,6 +243,15 @@ class ChatViewModel(
     }
 
     fun refreshModels() = refresh.update { it + 1 }
+
+    /** The carousel may be previewing a different provider. Only a body tap selects it. */
+    fun setModelEffort(model: ChatModel, effort: ReasoningEffort) {
+        val state = ui.value
+        if (state.switchingModel || state.isGenerating || state.savingPolicy || state.review != null) return
+        val option = state.models?.find(model) ?: return
+        if (effort !in effortLevelsFor(model, option.effort != null)) return
+        enqueueModelSave { saveEffort(model, effort) }
+    }
 
     /** Unavailable rows are navigation only, even if a stale popup is still on screen. */
     fun selectModel(model: ChatModel, effort: ReasoningEffort? = null): ChatModelAction? {
@@ -248,18 +264,31 @@ class ChatViewModel(
             _ui.update { it.copy(errorMessage = string(R.string.chat_err_model_not_ready)) }
             return null
         }
-        _ui.update { it.copy(switchingModel = true) }
-        viewModelScope.launch {
+        enqueueModelSave(switching = true) { saveModel(model, effort) }
+        return option.action
+    }
+
+    // Serialize rapid edits so joining the last save also waits for every earlier choice.
+    private fun enqueueModelSave(switching: Boolean = false, save: suspend () -> Unit) {
+        val previous = pendingModelSave
+        if (switching) _ui.update { it.copy(switchingModel = true) }
+        pendingModelSave = viewModelScope.launch {
             try {
-                if (chatOptional { saveModel(model, effort) } == null) {
+                previous?.join()
+                if (chatOptional { save() } == null) {
                     refreshModels()
-                    _ui.update { it.copy(errorMessage = string(R.string.provider_save_error)) }
+                    // An unchanged directory won't emit again after a failed write.
+                    _ui.update {
+                        it.copy(
+                            effortSyncNonce = it.effortSyncNonce + 1,
+                            errorMessage = string(R.string.provider_save_error),
+                        )
+                    }
                 }
             } finally {
-                _ui.update { it.copy(switchingModel = false) }
+                if (switching) _ui.update { it.copy(switchingModel = false) }
             }
         }
-        return option.action
     }
 
     fun editDraft(text: String) {
@@ -426,6 +455,7 @@ class ChatViewModel(
             var assistantId: String? = null
             val acc = StringBuilder()
             try {
+                pendingModelSave?.join()
                 // Resolve the exact preview before writing a turn. Re-check consent
                 // after asynchronous reads, including a restore/backend change.
                 val preview = reviewed ?: if (state.policy.enabledCategories.isEmpty()) {

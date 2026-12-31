@@ -4,6 +4,7 @@ import com.silverbp.android.backup.auto.AutoBackupFrequency
 import com.silverbp.android.chat.HealthContextPolicy
 import com.silverbp.android.chat.HealthContextScope
 import com.silverbp.android.chat.activeChatModel
+import com.silverbp.android.chat.chatEffortFor
 import com.silverbp.android.coach.DayOfWeekMask
 import com.silverbp.android.core.HypertensionGuideline
 import com.silverbp.android.recognition.GeminiCloudRecognizer
@@ -260,7 +261,7 @@ data class UserSettings(
     // Never include keys, prompts, identifiers or health settings in diagnostic output.
     override fun toString(): String = "UserSettings(redacted)"
 
-    val chatReasoningEffort: ReasoningEffort get() = chatEfforts[activeChatModel.id] ?: ReasoningEffort.Low
+    val chatReasoningEffort: ReasoningEffort get() = chatEffortFor(activeChatModel) ?: ReasoningEffort.Low
 
     val xaiKeyConfigured: Boolean get() = xaiKeyVersion > 0
     internal val activeXaiKeyVersion: Long get() = if (recognitionBackend == RecognitionBackend.XAI) xaiKeyVersion else 0

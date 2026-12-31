@@ -27,6 +27,7 @@ import com.silverbp.android.recognition.ModelCatalog
 import com.silverbp.android.recognition.NativeCloudClient
 import com.silverbp.android.recognition.ReasoningEffort
 import com.silverbp.android.recognition.RecognitionBackend
+import com.silverbp.android.recognition.supportsExtraHigh
 import com.silverbp.android.recognition.supportsReasoning
 import com.silverbp.android.recognition.VisionBackendOverride
 import com.silverbp.android.recognition.XaiConfig
@@ -136,6 +137,15 @@ class UserSettingsRepository internal constructor(
 
     private fun Preferences.backend() = RecognitionBackend.fromRaw(this[Keys.BACKEND].orEmpty())
 
+    // A custom deployment with the same ID on another provider is unrelated to Gemini.
+    private fun Preferences.modelId(key: Preferences.Key<String>): String? {
+        val id = this[key] ?: return null
+        return when (key) {
+            Keys.GEMINI_MODEL, Keys.customId(RecognitionBackend.Cloud) -> GeminiCloudRecognizer.migrateRetiredModel(id)
+            else -> id
+        }
+    }
+
     private fun Preferences.apiKey(key: Preferences.Key<String>, backend: RecognitionBackend): String {
         val stored = this[key] ?: return ""
         // Only Gemini predates Keystore storage.
@@ -143,8 +153,8 @@ class UserSettingsRepository internal constructor(
         return reveal(stored).takeIf { NativeCloudClient.isValidApiKey(it, backend) }.orEmpty()
     }
 
-    private val reasoningIds = assistantProviders.flatMap { backend ->
-        backend.catalogIds().filter { supportsReasoning(backend, it) }
+    private val reasoningModels = assistantProviders.flatMap { backend ->
+        backend.catalogIds().filter { supportsReasoning(backend, it) }.map { ChatModel(backend, it) }
     }
 
     val flow: Flow<UserSettings> = dataStore.data.map { readSettings(it) }
@@ -166,17 +176,17 @@ class UserSettingsRepository internal constructor(
             selectedModelId = prefs[Keys.MODEL_ID] ?: ModelCatalog.default.id,
             geminiApiKey = geminiKey,
             geminiPaidConfirmed = geminiKey.isNotEmpty() && prefs[Keys.GEMINI_PAID_CONFIRMED] == true,
-            geminiModel = prefs[Keys.GEMINI_MODEL].orEmpty().ifBlank { GeminiCloudRecognizer.DEFAULT_MODEL },
+            geminiModel = prefs.modelId(Keys.GEMINI_MODEL).orEmpty().ifBlank { GeminiCloudRecognizer.DEFAULT_MODEL },
             openAiApiKey = prefs.apiKey(Keys.OPENAI_KEY, RecognitionBackend.OpenAI),
             openAiModel = prefs[Keys.OPENAI_MODEL].orEmpty().ifBlank { NativeCloudClient.DEFAULT_OPENAI_MODEL },
             anthropicApiKey = prefs.apiKey(Keys.ANTHROPIC_KEY, RecognitionBackend.Anthropic),
             anthropicModel = prefs[Keys.ANTHROPIC_MODEL].orEmpty().ifBlank { NativeCloudClient.DEFAULT_ANTHROPIC_MODEL },
             customModels = assistantProviders.mapNotNull { provider ->
-                prefs[Keys.customId(provider)]?.takeIf(NativeCloudClient::isValidModelId)?.let { provider to it }
+                prefs.modelId(Keys.customId(provider))?.takeIf(NativeCloudClient::isValidModelId)?.let { provider to it }
             }.toMap(),
-            chatEfforts = reasoningIds.mapNotNull { id ->
+            chatEfforts = reasoningModels.mapNotNull { (provider, id) ->
                 val saved = prefs[Keys.effort(id)]
-                ReasoningEffort.entries.find { it.name == saved }?.let { id to it }
+                ReasoningEffort.entries.find { it.name == saved }?.let { id to it.normalizedFor(provider, id) }
             }.toMap(),
             xaiKeyVersion = prefs[Keys.XAI_KEY_VERSION]?.takeIf {
                 KeystoreStringCipher.isEncrypted(prefs[Keys.XAI_KEY].orEmpty())
@@ -288,14 +298,22 @@ class UserSettingsRepository internal constructor(
             RecognitionBackend.XAI -> return // fixed text model
             RecognitionBackend.AICore -> error("System-managed model")
         }
+        val selected = if (backend == RecognitionBackend.Cloud) GeminiCloudRecognizer.migrateRetiredModel(id) else id
         if (backend.isCloud) {
             // Also preserve IDs from before the picker existed or restored via settings sync.
-            val custom = listOfNotNull(id, this[key]).firstOrNull {
+            val custom = listOfNotNull(selected, modelId(key)).firstOrNull {
                 it !in backend.catalogIds() && NativeCloudClient.isValidModelId(it)
             }
             if (custom != null) this[Keys.customId(backend)] = custom
         }
-        this[key] = id
+        this[key] = selected
+    }
+
+    /** Editing a model's preference must never change the destination or its health-data grants. */
+    internal suspend fun setChatEffort(model: ChatModel, effort: ReasoningEffort) {
+        require(supportsReasoning(model.backend, model.id))
+        require(effort != ReasoningEffort.ExtraHigh || supportsExtraHigh(model.backend, model.id))
+        dataStore.edit { it[Keys.effort(model.id)] = effort.name }
     }
 
     /** Revalidate the directory inside the same edit that switches the app and resets F06 grants. */
@@ -310,7 +328,7 @@ class UserSettingsRepository internal constructor(
             require(item != null && item.available)
             if (effort != null) {
                 require(item.effort != null)
-                prefs[Keys.effort(model.id)] = effort.name
+                prefs[Keys.effort(model.id)] = effort.normalizedFor(model.backend, model.id).name
             }
             prefs.saveModel(model.backend, model.id)
             prefs.selectBackend(model.backend)
@@ -614,7 +632,7 @@ class UserSettingsRepository internal constructor(
         prefs[Keys.APP_THEME_MODE]?.let { out[Keys.APP_THEME_MODE.name] = KvValue.T(it) }
         prefs[Keys.MODEL_ID]?.let { out[Keys.MODEL_ID.name] = KvValue.T(it) }
         for (key in listOf(Keys.GEMINI_MODEL, Keys.OPENAI_MODEL, Keys.ANTHROPIC_MODEL)) {
-            prefs[key]?.takeIf(NativeCloudClient::isValidModelId)?.let { out[key.name] = KvValue.T(it) }
+            prefs.modelId(key)?.takeIf(NativeCloudClient::isValidModelId)?.let { out[key.name] = KvValue.T(it) }
         }
         prefs[Keys.VISION_OVERRIDE]?.let { out[Keys.VISION_OVERRIDE.name] = KvValue.T(it) }
         prefs[Keys.PRIMARY_GOAL]?.let { out[Keys.PRIMARY_GOAL.name] = KvValue.T(it) }

@@ -40,7 +40,7 @@ class GeminiCloudChatRecognizerTest {
     private val messages = listOf(ChatMessage(role = ChatMessage.Role.User, text = "test"))
     private val answer = """{"candidates":[{"content":{"parts":[{"text":"answer"}]}}]}"""
 
-    @Test fun selectedModelIsUsedForChatExceptForLegacyGemmaPhotoModels() {
+    @Test fun chatKeepsCurrentAndCustomIdsAndFallsBackForBlankOrGemmaPhotoIds() {
         assertEquals("gemini-helium", ChatRecognizerFactory.geminiChatModel(""))
         assertEquals("gemini-helium", ChatRecognizerFactory.geminiChatModel("gemma-4-31b-it"))
         for (id in GeminiCloudRecognizer.SUPPORTED_MODELS + listOf("gemini-2.5-flash", "custom-model")) {
@@ -48,29 +48,39 @@ class GeminiCloudChatRecognizerTest {
         }
     }
 
+    @Test fun retiredFlashModelsResolveToHeliumAndUseItsSavedEffort() {
+        val retired = setOf("gemini-3.8-flash", "gemini-3.5-flash-lite")
+        assertEquals(retired, GeminiCloudRecognizer.RETIRED_MODELS)
+        for (id in retired) {
+            assertEquals("gemini-helium", ChatRecognizerFactory.geminiChatModel(id))
+            val settings = confirmed.copy(
+                geminiModel = id,
+                chatEfforts = mapOf(id to ReasoningEffort.Low, "gemini-helium" to ReasoningEffort.ExtraHigh),
+            )
+            val assistant = ChatRecognizerFactory.forAssistant(settings) as GeminiCloudChatRecognizer
+            assertEquals("XHIGH", assistant.generationConfig.thinkingConfig?.thinkingLevel)
+            val coach = ChatRecognizerFactory.forSettings(settings) as GeminiCloudChatRecognizer
+            assertEquals("MINIMAL", coach.generationConfig.thinkingConfig?.thinkingLevel)
+        }
+    }
+
     @Test fun currentGeminiModelsUseLevelsForChatAndJsonPhotosWithoutSamplingOverrides() {
         val levels = mapOf(
             "gemini-helium" to "MINIMAL",
-            "gemini-4-neon" to "LOW",
             "gemini-4-carbon" to "LOW",
-            "gemini-3.8-flash" to "LOW",
-            "gemini-3.5-flash-lite" to null,
+            "gemini-4-neon" to "LOW",
         )
         assertEquals(levels.keys.toList(), GeminiCloudRecognizer.SUPPORTED_MODELS)
         for ((id, level) in levels) {
-            assertEquals(level != null, GeminiCloudChatRecognizer.supportsThinkingConfig(id))
+            assertTrue(GeminiCloudChatRecognizer.supportsThinkingConfig(id))
             for (limit in listOf(null, 256, 800)) {
                 val config = JSONObject(Json.encodeToString(geminiGenerationConfig(id, limit)))
                 assertEquals(limit != null, config.has("response_mime_type"))
                 if (limit != null) assertEquals("application/json", config.getString("response_mime_type"))
                 assertFalse(config.has("topP") || config.has("temperature"))
-                if (level == null) {
-                    assertFalse(config.has("thinkingConfig"))
-                } else {
-                    val thinking = config.getJSONObject("thinkingConfig")
-                    assertEquals(level, thinking.getString("thinkingLevel"))
-                    assertFalse(thinking.has("thinkingBudget"))
-                }
+                val thinking = config.getJSONObject("thinkingConfig")
+                assertEquals(level, thinking.getString("thinkingLevel"))
+                assertFalse(thinking.has("thinkingBudget"))
             }
         }
     }
@@ -85,18 +95,17 @@ class GeminiCloudChatRecognizerTest {
     }
 
     @Test fun assistantLevelsRespectEachGeminiModelAndKeepPhotoRequestsUnchanged() {
+        val limits = mapOf("LOW" to 4096, "MEDIUM" to 8192, "HIGH" to 16384, "XHIGH" to 32768)
         for (id in GeminiCloudRecognizer.SUPPORTED_MODELS) {
             val xhigh = id == "gemini-4-neon" || id == "gemini-helium"
             assertTrue(supportsReasoning(RecognitionBackend.Cloud, id))
             assertEquals(xhigh, supportsExtraHigh(RecognitionBackend.Cloud, id))
             val levels = listOf("LOW", "MEDIUM", "HIGH", if (xhigh) "XHIGH" else "HIGH")
-            var previousLimit = 0
             for ((effort, level) in ReasoningEffort.entries.zip(levels)) {
                 val config = geminiGenerationConfig(id, chatEffort = effort)
                 assertEquals(level, config.thinkingConfig?.thinkingLevel)
                 assertNull(config.thinkingConfig?.thinkingBudget)
-                assertTrue(config.maxOutputTokens > previousLimit)
-                previousLimit = config.maxOutputTokens
+                assertEquals(limits.getValue(level), config.maxOutputTokens)
                 assertEquals(
                     Json.encodeToString(geminiGenerationConfig(id, 256)),
                     Json.encodeToString(geminiGenerationConfig(id, 256, effort)),

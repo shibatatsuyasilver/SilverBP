@@ -20,6 +20,7 @@ import com.silverbp.android.recognition.ModelLoadStatus
 import com.silverbp.android.recognition.RecognitionBackend
 import com.silverbp.android.recognition.chat.ChatRecognizer
 import com.silverbp.android.settings.UserSettings
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -72,6 +73,7 @@ class ChatViewModelTest {
         backend: RecognitionBackend = RecognitionBackend.Cloud,
         failRead: Boolean = false,
         failWrite: Boolean = false,
+        beforeEffortSave: suspend (ReasoningEffort) -> Unit = {},
     ) {
         saved.value = saved.value.copy(chatHealthPolicy = policy, recognitionBackend = backend)
         vm = ChatViewModel(
@@ -95,6 +97,11 @@ class ChatViewModelTest {
                 )
             },
             downloadedModels = { downloads },
+            saveEffort = { model, effort ->
+                beforeEffortSave(effort)
+                if (failWrite) error("private input")
+                saved.value = saved.value.copy(chatEfforts = saved.value.chatEfforts + (model.id to effort))
+            },
             saveModel = { model, effort ->
                 val old = saved.value
                 saved.value = old.copy(
@@ -143,6 +150,98 @@ class ChatViewModelTest {
         vm.confirmReview(preview(), remember = false)
         runCurrent()
         assertEquals(listOf(RecognitionBackend.Cloud), backends)
+    }
+
+    @Test fun liveEffortPersistsForActiveAndPreviewedModelsWithoutSelecting() = runTest {
+        start(defaults.copy(reviewBeforeSend = false))
+        vm.editDraft("draft")
+        val active = saved.value.activeChatModel
+        val astra = ChatModel(RecognitionBackend.OpenAI, "gpt-6.3-astra")
+        vm.setModelEffort(active, ReasoningEffort.Medium)
+        vm.setModelEffort(astra, ReasoningEffort.High)
+        vm.setModelEffort(astra, ReasoningEffort.ExtraHigh)
+        runCurrent()
+        val directory = requireNotNull(vm.ui.value.models)
+        assertEquals(active, directory.active.model)
+        assertEquals(ReasoningEffort.Medium, directory.active.effort)
+        assertEquals(ReasoningEffort.ExtraHigh, directory.find(astra)?.effort)
+        assertFalse(vm.ui.value.switchingModel)
+        assertFalse(saved.value.chatHealthPolicy.reviewBeforeSend)
+        assertEquals("draft", vm.ui.value.draft)
+        vm.selectModel(astra)
+        runCurrent()
+        assertEquals(astra, saved.value.activeChatModel)
+        assertEquals(ReasoningEffort.ExtraHigh, saved.value.chatReasoningEffort)
+    }
+
+    @Test fun liveEffortHonorsCapabilitiesAndLeavesGeminiGated() = runTest {
+        saved.value = saved.value.copy(geminiPaidConfirmed = false, xaiKeyVersion = 1)
+        start()
+        vm.setModelEffort(ChatModel(RecognitionBackend.XAI, "grok-4.7"), ReasoningEffort.High)
+        vm.setModelEffort(ChatModel(RecognitionBackend.Cloud, "gemini-4-carbon"), ReasoningEffort.ExtraHigh)
+        vm.setModelEffort(saved.value.activeChatModel, ReasoningEffort.High)
+        runCurrent()
+        assertEquals(mapOf("gemini-helium" to ReasoningEffort.High), saved.value.chatEfforts)
+        assertEquals(ChatModelAction.ConfirmGemini, vm.ui.value.models!!.active.action)
+        assertFalse(vm.ui.value.canSend("draft"))
+    }
+
+    @Test fun immediateSendWaitsForRapidEffortEditsInOrder() = runTest {
+        val firstSave = CompletableDeferred<Unit>()
+        start(defaults.copy(reviewBeforeSend = false), beforeEffortSave = {
+            if (it == ReasoningEffort.Medium) firstSave.await()
+        })
+        val active = saved.value.activeChatModel
+        vm.setModelEffort(active, ReasoningEffort.Medium)
+        vm.setModelEffort(active, ReasoningEffort.High)
+        vm.send("draft")
+        runCurrent()
+        assertTrue(requests.isEmpty() && dao.rows.isEmpty())
+        assertEquals("draft", vm.ui.value.draft)
+
+        firstSave.complete(Unit)
+        runCurrent()
+        assertEquals(active to ReasoningEffort.High, requests.single())
+        assertEquals(ReasoningEffort.High, saved.value.chatReasoningEffort)
+    }
+
+    @Test fun confirmingModelCannotBeOverwrittenByAnEarlierEffortEdit() = runTest {
+        val firstSave = CompletableDeferred<Unit>()
+        start(beforeEffortSave = { firstSave.await() })
+        val neon = ChatModel(RecognitionBackend.Cloud, "gemini-4-neon")
+        vm.setModelEffort(neon, ReasoningEffort.Medium)
+        vm.selectModel(neon, ReasoningEffort.High)
+        runCurrent()
+        assertTrue(vm.ui.value.switchingModel)
+
+        firstSave.complete(Unit)
+        runCurrent()
+        assertFalse(vm.ui.value.switchingModel)
+        assertEquals(neon, saved.value.activeChatModel)
+        assertEquals(ReasoningEffort.High, saved.value.chatReasoningEffort)
+    }
+
+    @Test fun effortSaveCompletingDuringReviewKeepsTheApprovedPreviewValid() = runTest {
+        start()
+        val active = saved.value.activeChatModel
+        vm.setModelEffort(active, ReasoningEffort.High)
+        vm.send("draft")
+        val approved = preview()
+        runCurrent()
+        assertEquals(ReasoningEffort.High, vm.ui.value.models!!.active.effort)
+        vm.confirmReview(approved, remember = false)
+        runCurrent()
+        assertEquals(active to ReasoningEffort.High, requests.single())
+    }
+
+    @Test fun failedEffortSaveSignalsRollbackWhenDirectoryIsUnchanged() = runTest {
+        start(failWrite = true)
+        val before = vm.ui.value
+        vm.setModelEffort(saved.value.activeChatModel, ReasoningEffort.High)
+        runCurrent()
+        assertEquals(before.models, vm.ui.value.models)
+        assertEquals(before.effortSyncNonce + 1, vm.ui.value.effortSyncNonce)
+        assertEquals("error", vm.ui.value.errorMessage)
     }
 
     @Test fun pickerSwitchesNextRequestPreservingSessionAndDraftButNotCrossProviderHistory() = runTest {

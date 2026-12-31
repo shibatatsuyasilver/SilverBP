@@ -79,11 +79,12 @@ class GeminiCloudRecognizer(
         const val DEFAULT_MODEL = "gemini-helium"
         val SUPPORTED_MODELS = listOf(
             DEFAULT_MODEL,
-            "gemini-4-neon",
             "gemini-4-carbon",
-            "gemini-3.8-flash",
-            "gemini-3.5-flash-lite",
+            "gemini-4-neon",
         )
+        val RETIRED_MODELS = setOf("gemini-3.8-flash", "gemini-3.5-flash-lite")
+
+        fun migrateRetiredModel(id: String): String = if (id in RETIRED_MODELS) DEFAULT_MODEL else id
     }
 }
 
@@ -191,13 +192,9 @@ internal fun geminiGenerationConfig(
     chatEffort: ReasoningEffort? = null,
 ): GeminiGenConfig {
     if (chatEffort != null && photoTokenLimit == null && supportsReasoning(RecognitionBackend.Cloud, modelId)) {
-        // Carbon and Gemini 3 top out at HIGH. Give Extra High more room without sending an
-        // invalid enum or combining thinkingLevel with the legacy thinkingBudget field.
-        val level = if (chatEffort == ReasoningEffort.ExtraHigh && !supportsExtraHigh(RecognitionBackend.Cloud, modelId)) {
-            ReasoningEffort.High
-        } else chatEffort
+        val level = chatEffort.normalizedFor(RecognitionBackend.Cloud, modelId)
         return GeminiGenConfig(
-            maxOutputTokens = chatEffort.tokenLimit,
+            maxOutputTokens = level.tokenLimit,
             thinkingConfig = GeminiThinkingConfig(thinkingLevel = level.wireValue.uppercase()),
         )
     }

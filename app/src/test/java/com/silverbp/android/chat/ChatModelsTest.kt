@@ -74,6 +74,20 @@ class ChatModelsTest {
         }
     }
 
+    @Test fun rawExtraHighResolvesPerModelInTheDirectoryAndActiveSettings() {
+        val carbon = "gemini-4-carbon"
+        val neon = "gemini-4-neon"
+        val settings = configured.copy(
+            recognitionBackend = Cloud,
+            geminiModel = carbon,
+            chatEfforts = mapOf(carbon to ReasoningEffort.ExtraHigh, neon to ReasoningEffort.ExtraHigh),
+        )
+        val directory = settings.chatModelDirectory(emptySet())
+        assertEquals(ReasoningEffort.High, directory.active.effort)
+        assertEquals(ReasoningEffort.High, settings.chatReasoningEffort)
+        assertEquals(ReasoningEffort.ExtraHigh, directory.find(ChatModel(Cloud, neon))?.effort)
+    }
+
     @Test fun refreshingKeysAndFilesDistinguishesSetupFromGeminiConfirmation() {
         val settings = UserSettings(recognitionBackend = Cloud, modelDownloaded = true)
         val empty = settings.chatModelDirectory(emptySet())
@@ -99,6 +113,25 @@ class ChatModelsTest {
         assertTrue(directory.active.model.id.isBlank())
         assertFalse(directory.groups.values.flatten().any { it.custom })
         assertEquals("grok-4.7", directory.groups.getValue(XAI).single().model.id)
+    }
+
+    @Test fun retiredGeminiSelectionsAndCustomIdsNeverReappearInTheGeminiDirectory() {
+        for (id in listOf("gemini-3.8-flash", "gemini-3.5-flash-lite")) {
+            val settings = configured.copy(
+                recognitionBackend = Cloud,
+                geminiModel = id,
+                customModels = mapOf(Cloud to id, OpenAI to id),
+                chatEfforts = mapOf("gemini-helium" to ReasoningEffort.High),
+            )
+            val directory = settings.chatModelDirectory(emptySet())
+            assertEquals(ChatModel(Cloud, "gemini-helium"), directory.active.model)
+            assertEquals(Select, directory.active.action)
+            assertEquals(ReasoningEffort.High, directory.active.effort)
+            val rows = directory.groups.getValue(Cloud)
+            assertEquals(GeminiCloudRecognizer.SUPPORTED_MODELS, rows.map { it.model.id })
+            assertFalse(rows.any { it.custom })
+            assertTrue(checkNotNull(directory.find(ChatModel(OpenAI, id))).custom)
+        }
     }
 
     @Test fun legacyGemmaOcrSelectionUsesTheEffectiveGeminiChatTarget() {
